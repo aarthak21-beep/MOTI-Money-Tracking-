@@ -6,6 +6,8 @@ type Snapshot = { date: string; expiry?: string; kind?: 'DAILY' | 'EOD'; spot: n
 const CHAIN_KEY = 'banknifty-options';
 const HISTORY_KEY = 'banknifty-history';
 const STRATEGIES_KEY = 'banknifty-strategies';
+const PAPER_TRADES_KEY = 'banknifty-paper-trades';
+type PaperTrade = { id:string; date:string; expiry:string; strike:number; type:'CE'|'PE'; entry:number; qty:number; status:'OPEN'|'CLOSED'; exit?:number; closedAt?:string };
 type StrategyKind = 'BULL_CALL' | 'BEAR_PUT' | 'STRADDLE' | 'STRANGLE' | 'IRON_CONDOR';
 type StrategyLeg = { side: 'BUY' | 'SELL'; type: 'CE' | 'PE'; strike: number; premium: number };
 type SavedStrategy = { id: string; date: string; expiry: string; kind: StrategyKind; lots: number; legs: StrategyLeg[]; spot: number; };
@@ -18,6 +20,8 @@ export const BankNiftyAdvancedAnalytics: React.FC = () => {
   const [rows, setRows] = useState<Row[]>([]);
   const [history, setHistory] = useState<Snapshot[]>([]);
   const [savedStrategies, setSavedStrategies] = useState<SavedStrategy[]>([]);
+  const [paperTrades, setPaperTrades] = useState<PaperTrade[]>([]);
+  const [estimatedCharges, setEstimatedCharges] = useState('0');
   const [strategyKind, setStrategyKind] = useState<StrategyKind>('BULL_CALL');
   const [strategyLots, setStrategyLots] = useState('1');
   const [strategySaveStatus, setStrategySaveStatus] = useState('');
@@ -31,16 +35,18 @@ export const BankNiftyAdvancedAnalytics: React.FC = () => {
     let active = true;
     const reload = async () => {
       try {
-        const [chainData, historyData, strategyData] = await Promise.all([
+        const [chainData, historyData, strategyData, paperTradeData] = await Promise.all([
           loadScannerData<Row[]>(CHAIN_KEY),
           loadScannerData<Snapshot[]>(HISTORY_KEY),
           loadScannerData<SavedStrategy[]>(STRATEGIES_KEY),
+          loadScannerData<PaperTrade[]>(PAPER_TRADES_KEY),
         ]);
         if (!active) return;
         setRows(chainData || []);
         setHistory(historyData || []);
         setSavedStrategies(strategyData || []);
-      } catch { if (active) { setRows([]); setHistory([]); setSavedStrategies([]); } }
+        setPaperTrades(paperTradeData || []);
+      } catch { if (active) { setRows([]); setHistory([]); setSavedStrategies([]); setPaperTrades([]); } }
     };
     void reload();
     const timer = window.setInterval(() => { void reload(); }, 15000);
@@ -294,6 +300,20 @@ export const BankNiftyAdvancedAnalytics: React.FC = () => {
     const points=Array.from(new Set([0,item.spot*2,...item.legs.map(l=>l.strike)])).map(payoffAt);
     return {...item,maxProfit:Math.max(...points),maxLoss:Math.min(...points),netPremium:item.legs.reduce((n,l)=>n+(l.side==='BUY'?l.premium:-l.premium),0)*LOT_SIZE*item.lots};
   }),[savedStrategies]);
+  const journalStats = useMemo(() => {
+    const closed=paperTrades.filter(t=>t.status==='CLOSED'&&Number.isFinite(t.exit)&&Number.isFinite(t.entry)&&t.qty>0);
+    const open=paperTrades.filter(t=>t.status==='OPEN');
+    const chargesPerTrade=Math.max(0,Number(estimatedCharges)||0);
+    const results=closed.map(t=>({trade:t,gross:((t.exit||0)-t.entry)*t.qty,net:((t.exit||0)-t.entry)*t.qty-chargesPerTrade}));
+    const wins=results.filter(x=>x.net>0),losses=results.filter(x=>x.net<0);
+    const grossProfit=wins.reduce((n,x)=>n+x.net,0),grossLoss=Math.abs(losses.reduce((n,x)=>n+x.net,0));
+    const sorted=[...results].sort((a,b)=>(a.trade.closedAt||a.trade.date).localeCompare(b.trade.closedAt||b.trade.date));
+    let streak=0,maxStreak=0; sorted.forEach(x=>{if(x.net<0){streak++;maxStreak=Math.max(maxStreak,streak);}else if(x.net>0)streak=0;});
+    const dailyMap=new Map<string,number>(); results.forEach(x=>{const day=x.trade.closedAt||x.trade.date;dailyMap.set(day,(dailyMap.get(day)||0)+x.net);});
+    const daily=Array.from(dailyMap.entries()).map(([date,pnl])=>({date,pnl})).sort((a,b)=>b.date.localeCompare(a.date));
+    const byType=(type:'CE'|'PE')=>results.filter(x=>x.trade.type===type).reduce((n,x)=>n+x.net,0);
+    return {closed:closed.length,open:open.length,wins:wins.length,losses:losses.length,winRate:closed.length?wins.length/closed.length*100:0,net:results.reduce((n,x)=>n+x.net,0),gross:results.reduce((n,x)=>n+x.gross,0),avgWin:wins.length?grossProfit/wins.length:0,avgLoss:losses.length?grossLoss/losses.length:0,profitFactor:grossLoss>0?grossProfit/grossLoss:grossProfit>0?null:0,maxLossStreak:maxStreak,daily,cePnl:byType('CE'),pePnl:byType('PE'),openRisk:open.reduce((n,t)=>n+t.entry*t.qty,0),charges:closed.length*chargesPerTrade};
+  },[paperTrades,estimatedCharges]);
   const ivRows = useMemo(() => chain.filter(r => Number.isFinite(r.iv) && (r.iv || 0) > 0).sort((a,b) => Math.abs(a.strike-spot)-Math.abs(b.strike-spot)), [chain, spot]);
   const atmIv = useMemo(() => ({ ce: ivRows.find(r => r.type === 'CE'), pe: ivRows.find(r => r.type === 'PE') }), [ivRows]);
   const ivSkew = atmIv.ce && atmIv.pe ? (atmIv.pe.iv || 0) - (atmIv.ce.iv || 0) : null;
@@ -437,6 +457,31 @@ export const BankNiftyAdvancedAnalytics: React.FC = () => {
         <p className="mt-2 text-[10px] text-slate-500">Max Profit/Max Loss expiry payoff curve वर आधारित; Long Straddle/Strangle मध्ये upside theoretically unlimited. Charges, STT, slippage, margin आणि early exit/time value समाविष्ट नाही. Strategy फक्त cloud मध्ये save होते; localStorage नाही.</p>
         {strategySaveStatus ? <p className="mt-2 text-xs text-cyan-200">{strategySaveStatus}</p> : null}
         {savedStrategies.length ? <div className="mt-3"><p className="mb-2 text-xs font-bold text-slate-300">Saved Cloud Strategies · {savedStrategies.length}</p><div className="space-y-1">{savedStrategies.slice(0,5).map(item=><div key={item.id} className="flex flex-wrap justify-between gap-2 rounded-lg bg-[#080f1b] px-3 py-2 text-xs"><span className="text-white">{item.kind.replace('_',' ')} · {item.expiry} · {item.lots} lot(s)</span><span className="text-slate-400">{new Date(item.date).toLocaleString('en-IN')}</span></div>)}</div></div>:null}
+      </section>
+      <section className={panel}>
+        <h3 className="text-sm font-bold text-white">BANKNIFTY · Paper Trade Journal & Performance</h3>
+        <p className="mt-1 text-xs text-slate-400">Scanner मधील Cloud Paper Journal वरून realized performance.</p>
+        <div className="mt-3 flex flex-wrap items-end gap-3">
+          <label className="flex flex-col gap-1 text-xs text-slate-400">Estimated charges / closed trade (₹)<input className={input+' w-44'} type="number" min="0" step="1" value={estimatedCharges} onChange={e=>setEstimatedCharges(e.target.value)} /></label>
+          <span className="text-[10px] text-slate-500">तुमचा अंदाज; actual brokerage/STT auto-fetch होत नाही. फक्त dashboard गणनेसाठी.</span>
+        </div>
+        <div className="mt-3 grid gap-2 grid-cols-2 sm:grid-cols-4">
+          <div className="rounded-lg bg-[#080f1b] p-3"><p className="text-[10px] text-slate-400">Closed / Open</p><b className="text-white">{journalStats.closed} / {journalStats.open}</b></div>
+          <div className="rounded-lg bg-[#080f1b] p-3"><p className="text-[10px] text-slate-400">Net Realized P&amp;L</p><b className={journalStats.net>=0?'text-emerald-200':'text-rose-200'}>₹{fmt(journalStats.net)}</b></div>
+          <div className="rounded-lg bg-[#080f1b] p-3"><p className="text-[10px] text-slate-400">Win Rate</p><b className="text-white">{journalStats.closed?journalStats.winRate.toFixed(1)+'%':'—'}</b></div>
+          <div className="rounded-lg bg-[#080f1b] p-3"><p className="text-[10px] text-slate-400">Profit Factor</p><b className="text-white">{journalStats.profitFactor===null?'∞':journalStats.closed?fmt(journalStats.profitFactor):'—'}</b></div>
+        </div>
+        <div className="mt-2 grid gap-2 grid-cols-2 sm:grid-cols-4">
+          <div className="rounded-lg bg-[#080f1b] p-3"><p className="text-[10px] text-slate-400">Average Win</p><b className="text-emerald-200">₹{fmt(journalStats.avgWin)}</b></div>
+          <div className="rounded-lg bg-[#080f1b] p-3"><p className="text-[10px] text-slate-400">Average Loss</p><b className="text-rose-200">₹{fmt(journalStats.avgLoss)}</b></div>
+          <div className="rounded-lg bg-[#080f1b] p-3"><p className="text-[10px] text-slate-400">Max Consecutive Losses</p><b className="text-white">{journalStats.maxLossStreak}</b></div>
+          <div className="rounded-lg bg-[#080f1b] p-3"><p className="text-[10px] text-slate-400">Open Premium Exposure</p><b className="text-amber-200">₹{fmt(journalStats.openRisk)}</b></div>
+        </div>
+        <div className="mt-3 grid gap-2 sm:grid-cols-2"><div className="rounded-lg bg-[#080f1b] p-3"><p className="text-xs text-slate-400">CE realized P&amp;L</p><b className={journalStats.cePnl>=0?'text-emerald-200':'text-rose-200'}>₹{fmt(journalStats.cePnl)}</b></div><div className="rounded-lg bg-[#080f1b] p-3"><p className="text-xs text-slate-400">PE realized P&amp;L</p><b className={journalStats.pePnl>=0?'text-emerald-200':'text-rose-200'}>₹{fmt(journalStats.pePnl)}</b></div></div>
+        <div className="mt-4"><p className="mb-2 text-xs font-bold text-slate-300">Daily Realized P&amp;L</p>
+          {!journalStats.daily.length ? <p className="text-xs text-amber-200">Cloud Paper Journal मध्ये अजून closed trades नाहीत.</p> : <div className="overflow-x-auto"><table className="w-full text-left text-xs"><thead className="text-[10px] text-slate-500"><tr><th className="py-2">Closed Date</th><th>Net P&amp;L</th></tr></thead><tbody>{journalStats.daily.map(day=><tr key={day.date} className="border-t border-slate-800"><td className="py-2">{day.date}</td><td className={day.pnl>=0?'text-emerald-200':'text-rose-200'}>₹{fmt(day.pnl)}</td></tr>)}</tbody></table></div>}
+        </div>
+        <p className="mt-3 text-[10px] text-slate-500">Journal मध्ये स्वतंत्र strategy label नाही; म्हणून CE/PE breakdown आहे, strategy-wise नाही. Net P&amp;L = gross realized P&amp;L − estimated charges/trade. Open trades चे floating P&amp;L नाही. डेटा Cloud मधून; localStorage नाही.</p>
       </section>
       <section className={panel}>
         <h3 className="text-sm font-bold text-white">BANKNIFTY · Strategy Risk Analyzer</h3>
