@@ -1,4 +1,4 @@
-const SCANNERS = new Set(['swing', 'nifty-options', 'smart-money', 'banknifty-options', 'banknifty-history', 'banknifty-paper-trades']);
+const SCANNERS = new Set(['swing', 'nifty-options', 'smart-money', 'banknifty-options', 'banknifty-history', 'banknifty-paper-trades', 'banknifty-strategies']);
 
 function normalizeSwingDate(value) {
   const raw = String(value ?? '').trim();
