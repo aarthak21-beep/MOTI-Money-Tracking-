@@ -181,6 +181,28 @@ export const BankNiftyAdvancedAnalytics: React.FC = () => {
     return { resistance: buildSide('CE'), support: buildSide('PE') };
   }, [chain, snapshots, selectedExpiry, spot]);
 
+  const breakoutWarning = useMemo(() => {
+    const priorRows = latest?.rows.filter(r => r.expiry === selectedExpiry) || [];
+    const priorMap = new Map(priorRows.map(r => [r.strike + '|' + r.type, r]));
+    const assess = (level: {strike:number; score:number} | undefined, type:'CE'|'PE') => {
+      if (!level || !spot) return null;
+      const current = chain.find(r => r.strike === level.strike && r.type === type);
+      const prior = priorMap.get(level.strike + '|' + type);
+      const oiPct = prior && prior.oi > 0 ? (current ? current.oi - prior.oi : 0) / prior.oi * 100 : null;
+      const volumeRatio = prior && prior.volume > 0 && current ? current.volume / prior.volume : null;
+      const distancePct = Math.abs(spot - level.strike) / level.strike * 100;
+      const crossed = type === 'CE' ? spot >= level.strike : spot <= level.strike;
+      const oiUnwinding = oiPct !== null && oiPct <= -3;
+      const volumeSurge = volumeRatio !== null && volumeRatio >= 1.2;
+      const near = distancePct <= 0.4;
+      const confirmed = crossed && oiUnwinding && volumeSurge;
+      return { strike:level.strike, score:level.score, distancePct, oiPct, volumeRatio, near, crossed, confirmed, status: confirmed ? (type === 'CE' ? 'POSSIBLE BREAKOUT' : 'POSSIBLE BREAKDOWN') : near || crossed ? 'WATCH' : 'WAIT' };
+    };
+    const resistance = assess(supportResistance.resistance.find(r => r.strike >= spot), 'CE');
+    const support = assess(supportResistance.support.filter(r => r.strike <= spot).sort((a,b) => b.strike-a.strike)[0], 'PE');
+    return { resistance, support };
+  }, [chain, latest, selectedExpiry, spot, supportResistance]);
+
   const ivRows = useMemo(() => chain.filter(r => Number.isFinite(r.iv) && (r.iv || 0) > 0).sort((a,b) => Math.abs(a.strike-spot)-Math.abs(b.strike-spot)), [chain, spot]);
   const atmIv = useMemo(() => ({ ce: ivRows.find(r => r.type === 'CE'), pe: ivRows.find(r => r.type === 'PE') }), [ivRows]);
   const ivSkew = atmIv.ce && atmIv.pe ? (atmIv.pe.iv || 0) - (atmIv.ce.iv || 0) : null;
@@ -224,6 +246,21 @@ export const BankNiftyAdvancedAnalytics: React.FC = () => {
           </div>
         </div>
         <p className="mt-2 text-[10px] text-slate-500">Score हा तुलना करण्यासाठीचा heuristic आहे, statistical probability किंवा guaranteed support/resistance नाही. उपलब्ध strikes आणि ₹300 पर्यंतचे LTP contracts यांपुरतेच.</p>
+      </section>
+      <section className={panel}>
+        <h3 className="text-sm font-bold text-white">Breakout / Breakdown Early Warning</h3>
+        <p className="mt-1 text-xs text-slate-400">Nearest saved resistance/support जवळ Spot आणि latest saved snapshot मधील OI/Volume बदल तपासतो.</p>
+        <div className="mt-3 grid gap-3 md:grid-cols-2">
+          {([{label:'Resistance · CE',item:breakoutWarning.resistance,kind:'CE'},{label:'Support · PE',item:breakoutWarning.support,kind:'PE'}] as const).map(({label,item,kind}) => <div key={label} className="rounded-xl bg-[#080f1b] p-3">
+            <p className="text-xs font-bold text-slate-300">{label}</p>
+            {!item ? <p className="mt-2 text-xs text-slate-500">संबंधित Strike उपलब्ध नाही.</p> : <>
+              <div className="mt-2 flex items-center justify-between gap-2"><b className="text-lg text-white">{fmt(item.strike)}</b><b className={item.confirmed ? (kind==='CE'?'text-emerald-300':'text-rose-300') : item.status==='WATCH'?'text-amber-200':'text-slate-400'}>{item.status}</b></div>
+              <p className="mt-1 text-xs text-slate-400">Spot पासून अंतर {item.distancePct.toFixed(2)}% · Strength {item.score}/100</p>
+              <p className="mt-1 text-xs text-slate-400">OI बदल {item.oiPct===null?'—':item.oiPct.toFixed(1)+'%'} · Volume ratio {item.volumeRatio===null?'—':item.volumeRatio.toFixed(2)+'x'}</p>
+            </>}
+          </div>)}
+        </div>
+        <p className="mt-2 text-[10px] text-slate-500">POSSIBLE BREAKOUT साठी Resistance cross + CE OI किमान 3% घट + Volume 1.2x; Breakdown साठी Support cross + PE OI घट + Volume surge. Prior snapshot नसल्यास confirmation उपलब्ध नाही. हा heuristic alert आहे, entry signal नाही.</p>
       </section>
       <div className="grid gap-4 lg:grid-cols-2">
         <section className={panel}>
