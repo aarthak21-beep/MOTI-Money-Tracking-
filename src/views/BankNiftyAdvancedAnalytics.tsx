@@ -151,6 +151,36 @@ export const BankNiftyAdvancedAnalytics: React.FC = () => {
     const wins=tests.filter(t=>t.correct).length;
     return {tests:tests.slice(-15).reverse(),total:tests.length,accuracy:tests.length?wins/tests.length*100:0,avgMove:tests.length?tests.reduce((s,t)=>s+t.direction*t.movePct,0)/tests.length:0};
   },[snapshots,selectedExpiry]);
+  const supportResistance = useMemo(() => {
+    const historyByDay = snapshots;
+    const buildSide = (type: 'CE' | 'PE') => {
+      const current = new Map<number, Row[]>();
+      chain.filter(r => r.type === type && r.ltp > 0 && r.ltp <= 300 && Math.abs(r.strike - spot) <= 1200)
+        .forEach(r => current.set(r.strike, [...(current.get(r.strike) || []), r]));
+      const candidates = Array.from(current.entries()).map(([strike, items]) => {
+        const oi = items.reduce((n, r) => n + r.oi, 0);
+        const changeOi = items.reduce((n, r) => n + r.changeOi, 0);
+        const volume = items.reduce((n, r) => n + r.volume, 0);
+        const priorDays = historyByDay.filter(day => day.rows.some(r => r.expiry === selectedExpiry && r.type === type && r.strike === strike && r.ltp > 0 && r.ltp <= 300)).length;
+        const oiDays = historyByDay.filter(day => day.rows.some(r => r.expiry === selectedExpiry && r.type === type && r.strike === strike && r.ltp > 0 && r.ltp <= 300 && r.oi > 0)).length;
+        return { strike, oi, changeOi, volume, days: oiDays, observations: priorDays + 1 };
+      });
+      const maxOi = Math.max(1, ...candidates.map(r => r.oi));
+      const maxPositiveChange = Math.max(1, ...candidates.map(r => Math.max(0, r.changeOi)));
+      const maxVolume = Math.max(1, ...candidates.map(r => r.volume));
+      return candidates.map(r => {
+        const persistence = Math.min(1, r.days / 3);
+        const oiScore = r.oi / maxOi * 35;
+        const changeScore = Math.max(0, r.changeOi) / maxPositiveChange * 30;
+        const volumeScore = r.volume / maxVolume * 15;
+        const persistenceScore = persistence * 20;
+        const score = Math.round(oiScore + changeScore + volumeScore + persistenceScore);
+        return { ...r, score, persistenceDays: r.days };
+      }).sort((a, b) => b.score - a.score).slice(0, 5);
+    };
+    return { resistance: buildSide('CE'), support: buildSide('PE') };
+  }, [chain, snapshots, selectedExpiry, spot]);
+
   const ivRows = useMemo(() => chain.filter(r => Number.isFinite(r.iv) && (r.iv || 0) > 0).sort((a,b) => Math.abs(a.strike-spot)-Math.abs(b.strike-spot)), [chain, spot]);
   const atmIv = useMemo(() => ({ ce: ivRows.find(r => r.type === 'CE'), pe: ivRows.find(r => r.type === 'PE') }), [ivRows]);
   const ivSkew = atmIv.ce && atmIv.pe ? (atmIv.pe.iv || 0) - (atmIv.ce.iv || 0) : null;
@@ -180,6 +210,21 @@ export const BankNiftyAdvancedAnalytics: React.FC = () => {
       </select>
     </div>
     {!chain.length ? <div className={panel}><p className="text-sm text-amber-200">Advanced analytics साठी BANKNIFTY Option Chain CSV upload करा.</p></div> : <>
+      <section className={panel}>
+        <h3 className="text-sm font-bold text-white">Support–Resistance Strength Map</h3>
+        <p className="mt-1 text-xs text-slate-400">CE OI = संभाव्य Resistance · PE OI = संभाव्य Support. Score हा OI, सकारात्मक Change OI, Volume आणि saved snapshots मधील सातत्य यांचा heuristic आहे.</p>
+        <div className="mt-3 grid gap-4 md:grid-cols-2">
+          <div>
+            <p className="mb-2 text-xs font-bold text-rose-200">Resistance · CE</p>
+            {supportResistance.resistance.length ? supportResistance.resistance.slice(0,3).map(r => <div key={r.strike} className="mb-2 rounded-lg bg-[#080f1b] p-3"><div className="flex items-center justify-between text-xs"><b className="text-white">{fmt(r.strike)} CE</b><b className="text-rose-200">{r.score}/100</b></div><div className="mt-2 h-1.5 overflow-hidden rounded-full bg-slate-700"><div className="h-full bg-rose-400" style={{width:r.score+'%'}} /></div><p className="mt-1 text-[10px] text-slate-400">OI {fmt(r.oi)} · Change OI {fmt(r.changeOi)} · {r.persistenceDays} prior days</p></div>) : <p className="text-xs text-slate-500">पुरेसा CE डेटा उपलब्ध नाही.</p>}
+          </div>
+          <div>
+            <p className="mb-2 text-xs font-bold text-emerald-200">Support · PE</p>
+            {supportResistance.support.length ? supportResistance.support.slice(0,3).map(r => <div key={r.strike} className="mb-2 rounded-lg bg-[#080f1b] p-3"><div className="flex items-center justify-between text-xs"><b className="text-white">{fmt(r.strike)} PE</b><b className="text-emerald-200">{r.score}/100</b></div><div className="mt-2 h-1.5 overflow-hidden rounded-full bg-slate-700"><div className="h-full bg-emerald-400" style={{width:r.score+'%'}} /></div><p className="mt-1 text-[10px] text-slate-400">OI {fmt(r.oi)} · Change OI {fmt(r.changeOi)} · {r.persistenceDays} prior days</p></div>) : <p className="text-xs text-slate-500">पुरेसा PE डेटा उपलब्ध नाही.</p>}
+          </div>
+        </div>
+        <p className="mt-2 text-[10px] text-slate-500">Score हा तुलना करण्यासाठीचा heuristic आहे, statistical probability किंवा guaranteed support/resistance नाही. उपलब्ध strikes आणि ₹300 पर्यंतचे LTP contracts यांपुरतेच.</p>
+      </section>
       <div className="grid gap-4 lg:grid-cols-2">
         <section className={panel}>
           <h3 className="text-sm font-bold text-white">1 · Max Pain Calculator</h3>
