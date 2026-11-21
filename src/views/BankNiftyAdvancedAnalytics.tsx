@@ -271,6 +271,29 @@ export const BankNiftyAdvancedAnalytics: React.FC = () => {
     } catch { setStrategySaveStatus('Cloud save अयशस्वी. Login/connection तपासा; local copy ठेवलेली नाही.'); }
   };
 
+  const riskAnalysis = useMemo(() => {
+    if (!strategyPayoff || !strategyLegs.length || !spot) return null;
+    const risk = Math.max(0, Math.abs(Math.min(0, strategyPayoff.maxLoss)));
+    const reward = strategyPayoff.maxProfit;
+    const rr = reward === null ? null : risk > 0 ? reward / risk : null;
+    const debit = Math.max(0, strategyPayoff.netPremium);
+    const payoffAt = (underlying:number) => strategyLegs.reduce((sum,leg) => {
+      const intrinsic=leg.type==='CE'?Math.max(0,underlying-leg.strike):Math.max(0,leg.strike-underlying);
+      return sum+(leg.side==='BUY'?intrinsic-leg.premium:leg.premium-intrinsic);
+    },0)*LOT_SIZE*lotsForStrategy;
+    const scenarios=[-500,-200,-100,0,100,200,500].map(delta=>({delta,level:Math.max(0,spot+delta),pnl:payoffAt(Math.max(0,spot+delta))}));
+    const levels=Array.from(new Set([0,spot*2,...strategyLegs.map(l=>l.strike)])).sort((a,b)=>a-b);
+    const sampled=levels.map(payoffAt);
+    return {risk,reward,rr,debit,scenarios,maxProfitSampled:Math.max(...sampled),maxLossSampled:Math.min(...sampled)};
+  },[strategyPayoff,strategyLegs,spot,lotsForStrategy]);
+  const savedStrategyComparison = useMemo(() => savedStrategies.slice(0,10).map(item => {
+    const payoffAt=(underlying:number)=>item.legs.reduce((sum,leg)=>{
+      const intrinsic=leg.type==='CE'?Math.max(0,underlying-leg.strike):Math.max(0,leg.strike-underlying);
+      return sum+(leg.side==='BUY'?intrinsic-leg.premium:leg.premium-intrinsic);
+    },0)*LOT_SIZE*item.lots;
+    const points=Array.from(new Set([0,item.spot*2,...item.legs.map(l=>l.strike)])).map(payoffAt);
+    return {...item,maxProfit:Math.max(...points),maxLoss:Math.min(...points),netPremium:item.legs.reduce((n,l)=>n+(l.side==='BUY'?l.premium:-l.premium),0)*LOT_SIZE*item.lots};
+  }),[savedStrategies]);
   const ivRows = useMemo(() => chain.filter(r => Number.isFinite(r.iv) && (r.iv || 0) > 0).sort((a,b) => Math.abs(a.strike-spot)-Math.abs(b.strike-spot)), [chain, spot]);
   const atmIv = useMemo(() => ({ ce: ivRows.find(r => r.type === 'CE'), pe: ivRows.find(r => r.type === 'PE') }), [ivRows]);
   const ivSkew = atmIv.ce && atmIv.pe ? (atmIv.pe.iv || 0) - (atmIv.ce.iv || 0) : null;
@@ -414,6 +437,22 @@ export const BankNiftyAdvancedAnalytics: React.FC = () => {
         <p className="mt-2 text-[10px] text-slate-500">Max Profit/Max Loss expiry payoff curve वर आधारित; Long Straddle/Strangle मध्ये upside theoretically unlimited. Charges, STT, slippage, margin आणि early exit/time value समाविष्ट नाही. Strategy फक्त cloud मध्ये save होते; localStorage नाही.</p>
         {strategySaveStatus ? <p className="mt-2 text-xs text-cyan-200">{strategySaveStatus}</p> : null}
         {savedStrategies.length ? <div className="mt-3"><p className="mb-2 text-xs font-bold text-slate-300">Saved Cloud Strategies · {savedStrategies.length}</p><div className="space-y-1">{savedStrategies.slice(0,5).map(item=><div key={item.id} className="flex flex-wrap justify-between gap-2 rounded-lg bg-[#080f1b] px-3 py-2 text-xs"><span className="text-white">{item.kind.replace('_',' ')} · {item.expiry} · {item.lots} lot(s)</span><span className="text-slate-400">{new Date(item.date).toLocaleString('en-IN')}</span></div>)}</div></div>:null}
+      </section>
+      <section className={panel}>
+        <h3 className="text-sm font-bold text-white">BANKNIFTY · Strategy Risk Analyzer</h3>
+        <p className="mt-1 text-xs text-slate-400">निवडलेल्या Paper Strategy साठी risk/reward, premium capital estimate आणि Spot what-if.</p>
+        {!riskAnalysis ? <p className="mt-3 text-xs text-amber-200">आधी Strategy Builder मध्ये valid legs निवडा.</p> : <>
+          <div className="mt-3 grid gap-2 sm:grid-cols-4">
+            <div className="rounded-lg bg-[#080f1b] p-3"><p className="text-[10px] text-slate-400">Risk / Reward</p><b className="text-white">{riskAnalysis.rr===null?'Unlimited / —':'1 : '+fmt(riskAnalysis.rr)}</b></div>
+            <div className="rounded-lg bg-[#080f1b] p-3"><p className="text-[10px] text-slate-400">Max Loss · sampled</p><b className="text-rose-200">₹{fmt(Math.abs(riskAnalysis.maxLossSampled))}</b></div>
+            <div className="rounded-lg bg-[#080f1b] p-3"><p className="text-[10px] text-slate-400">Max Profit · sampled</p><b className="text-emerald-200">₹{fmt(riskAnalysis.maxProfitSampled)}</b></div>
+            <div className="rounded-lg bg-[#080f1b] p-3"><p className="text-[10px] text-slate-400">Premium Debit</p><b className="text-cyan-200">₹{fmt(riskAnalysis.debit)}</b></div>
+          </div>
+          <p className="mt-2 text-[10px] text-slate-500">Premium Debit म्हणजे net premium outlay (credit असल्यास ₹0). Exchange/broker margin येथे calculate केलेले नाही.</p>
+          <div className="mt-4"><p className="mb-2 text-xs font-bold text-slate-300">Spot What-if · Expiry P&amp;L</p><div className="overflow-x-auto"><table className="w-full text-left text-xs"><thead className="text-[10px] text-slate-500"><tr><th className="py-2">Spot Change</th><th>Scenario Spot</th><th>Expiry P&amp;L</th><th>Risk State</th></tr></thead><tbody>{riskAnalysis.scenarios.map(row=><tr key={row.delta} className="border-t border-slate-800"><td className="py-2">{row.delta>0?'+':''}{row.delta}</td><td>{fmt(row.level)}</td><td className={row.pnl>=0?'text-emerald-200':'text-rose-200'}>{row.pnl>0?'+':''}₹{fmt(row.pnl)}</td><td className={row.pnl<0?'text-rose-200':'text-slate-300'}>{row.pnl<0?'LOSS ZONE':row.pnl>0?'PROFIT ZONE':'BREAKEVEN'}</td></tr>)}</tbody></table></div></div>
+          <p className="mt-3 text-[10px] text-slate-500">Expiry intrinsic model; charges, STT, slippage, IV/time value, early exit, assignment आणि margin changes समाविष्ट नाहीत. Short legs मध्ये margin/assignment risk असू शकतो.</p>
+        </>}
+        {savedStrategyComparison.length ? <div className="mt-4"><p className="mb-2 text-xs font-bold text-slate-300">Saved Strategy Comparison · Cloud</p><div className="overflow-x-auto"><table className="w-full text-left text-xs"><thead className="text-[10px] text-slate-500"><tr><th className="py-2">Strategy</th><th>Lots</th><th>Net Premium</th><th>Sampled Max P&amp;L</th></tr></thead><tbody>{savedStrategyComparison.map(item=><tr key={item.id} className="border-t border-slate-800"><td className="py-2 text-white">{item.kind.replace('_',' ')}</td><td>{item.lots}</td><td>₹{fmt(item.netPremium)}</td><td className="text-cyan-200">+₹{fmt(item.maxProfit)} / {item.maxLoss<0?'-':''}₹{fmt(Math.abs(item.maxLoss))}</td></tr>)}</tbody></table></div></div>:null}
       </section>
       <section className={panel}>
         <h3 className="text-sm font-bold text-white">9 · Historical Signal Backtest</h3>
