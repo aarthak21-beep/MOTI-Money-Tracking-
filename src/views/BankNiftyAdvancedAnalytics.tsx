@@ -1,10 +1,14 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { loadScannerData } from '../services/cloudScannerStorage';
+import { loadScannerData, saveScannerData } from '../services/cloudScannerStorage';
 
 type Row = { expiry: string; strike: number; type: 'CE' | 'PE'; ltp: number; oi: number; changeOi: number; volume: number; iv?: number; spot: number };
 type Snapshot = { date: string; expiry?: string; kind?: 'DAILY' | 'EOD'; spot: number; rows: Row[] };
 const CHAIN_KEY = 'banknifty-options';
 const HISTORY_KEY = 'banknifty-history';
+const STRATEGIES_KEY = 'banknifty-strategies';
+type StrategyKind = 'BULL_CALL' | 'BEAR_PUT' | 'STRADDLE' | 'STRANGLE' | 'IRON_CONDOR';
+type StrategyLeg = { side: 'BUY' | 'SELL'; type: 'CE' | 'PE'; strike: number; premium: number };
+type SavedStrategy = { id: string; date: string; expiry: string; kind: StrategyKind; lots: number; legs: StrategyLeg[]; spot: number; };
 const LOT_SIZE = 30;
 const fmt = (v: number) => Number.isFinite(v) ? v.toLocaleString('en-IN', { maximumFractionDigits: 2 }) : '—';
 const panel = 'rounded-2xl border border-[#1e2e4f] bg-[#0d1527] p-4 sm:p-5';
@@ -13,6 +17,10 @@ const input = 'rounded-lg border border-slate-600 bg-[#080f1b] px-3 py-2 text-sm
 export const BankNiftyAdvancedAnalytics: React.FC = () => {
   const [rows, setRows] = useState<Row[]>([]);
   const [history, setHistory] = useState<Snapshot[]>([]);
+  const [savedStrategies, setSavedStrategies] = useState<SavedStrategy[]>([]);
+  const [strategyKind, setStrategyKind] = useState<StrategyKind>('BULL_CALL');
+  const [strategyLots, setStrategyLots] = useState('1');
+  const [strategySaveStatus, setStrategySaveStatus] = useState('');
   const [scenarioSpot, setScenarioSpot] = useState('');
   const [scenarioStrike, setScenarioStrike] = useState('');
   const [scenarioPremium, setScenarioPremium] = useState('');
@@ -23,14 +31,16 @@ export const BankNiftyAdvancedAnalytics: React.FC = () => {
     let active = true;
     const reload = async () => {
       try {
-        const [chainData, historyData] = await Promise.all([
+        const [chainData, historyData, strategyData] = await Promise.all([
           loadScannerData<Row[]>(CHAIN_KEY),
           loadScannerData<Snapshot[]>(HISTORY_KEY),
+          loadScannerData<SavedStrategy[]>(STRATEGIES_KEY),
         ]);
         if (!active) return;
         setRows(chainData || []);
         setHistory(historyData || []);
-      } catch { if (active) { setRows([]); setHistory([]); } }
+        setSavedStrategies(strategyData || []);
+      } catch { if (active) { setRows([]); setHistory([]); setSavedStrategies([]); } }
     };
     void reload();
     const timer = window.setInterval(() => { void reload(); }, 15000);
@@ -203,6 +213,64 @@ export const BankNiftyAdvancedAnalytics: React.FC = () => {
     return { resistance, support };
   }, [chain, latest, selectedExpiry, spot, supportResistance]);
 
+  const strategyLegs = useMemo<StrategyLeg[]>(() => {
+    const contract = (type:'CE'|'PE', strike:number): StrategyLeg | null => {
+      const row = chain.find(r => r.type === type && r.strike === strike && r.ltp > 0 && r.ltp <= 300);
+      return row ? { side:'BUY', type, strike, premium:row.ltp } : null;
+    };
+    const ceStrikes = Array.from(new Set(chain.filter(r=>r.type==='CE').map(r=>r.strike))).sort((a,b)=>a-b);
+    const peStrikes = Array.from(new Set(chain.filter(r=>r.type==='PE').map(r=>r.strike))).sort((a,b)=>a-b);
+    const shared = ceStrikes.filter(k=>peStrikes.includes(k));
+    const nearest = (values:number[], target:number) => values.length ? values.reduce((best,v)=>Math.abs(v-target)<Math.abs(best-target)?v:best,values[0]) : undefined;
+    const atm = nearest(shared,spot);
+    const ceAt = nearest(ceStrikes.filter(k=>k>=spot),spot);
+    const peAt = nearest(peStrikes.filter(k=>k<=spot),spot);
+    const ceHigher = ceAt===undefined?undefined:ceStrikes.find(k=>k>ceAt);
+    const peLower = peAt===undefined?undefined:peStrikes.filter(k=>k<peAt).sort((a,b)=>b-a)[0];
+    const peWing = peLower===undefined?undefined:peStrikes.filter(k=>k<peLower).sort((a,b)=>b-a)[0];
+    const ceWing = ceHigher===undefined?undefined:ceStrikes.find(k=>k>ceHigher);
+    const buy = (type:'CE'|'PE', strike:number|undefined) => strike===undefined?null:contract(type,strike);
+    const sell = (type:'CE'|'PE', strike:number|undefined) => { const leg=buy(type,strike); return leg?{...leg,side:'SELL' as const}:null; };
+    let legs:(StrategyLeg|null)[]=[];
+    if(strategyKind==='BULL_CALL') legs=[buy('CE',ceAt),sell('CE',ceHigher)];
+    if(strategyKind==='BEAR_PUT') legs=[buy('PE',peAt),sell('PE',peLower)];
+    if(strategyKind==='STRADDLE') legs=[buy('CE',atm),buy('PE',atm)];
+    if(strategyKind==='STRANGLE') legs=[buy('PE',peAt===undefined?undefined:peLower),buy('CE',ceAt===undefined?undefined:ceHigher)];
+    if(strategyKind==='IRON_CONDOR') legs=[sell('PE',peAt),buy('PE',peWing),sell('CE',ceAt),buy('CE',ceWing)];
+    return legs.filter((leg):leg is StrategyLeg=>Boolean(leg));
+  },[chain,spot,strategyKind]);
+  const lotsForStrategy = Math.max(1,Math.floor(Number(strategyLots)||1));
+  const strategyPayoff = useMemo(() => {
+    if (!strategyLegs.length || strategyLegs.length < (strategyKind==='IRON_CONDOR'?4:2)) return null;
+    const payoffAt = (underlying:number) => strategyLegs.reduce((sum,leg) => {
+      const intrinsic=leg.type==='CE'?Math.max(0,underlying-leg.strike):Math.max(0,leg.strike-underlying);
+      return sum+(leg.side==='BUY'?intrinsic-leg.premium:leg.premium-intrinsic);
+    },0)*LOT_SIZE*lotsForStrategy;
+    const strikes=Array.from(new Set(strategyLegs.map(l=>l.strike))).sort((a,b)=>a-b);
+    const high=Math.max(spot*1.25,(strikes[strikes.length-1]||spot)+2000);
+    const points=Array.from(new Set([0,...strikes,high])).sort((a,b)=>a-b).map(x=>({spot:x,pnl:payoffAt(x)}));
+    const breakevens:number[]=[];
+    for(let i=0;i<points.length-1;i++){
+      const a=points[i],b=points[i+1];
+      if(a.pnl===0) breakevens.push(a.spot);
+      else if(a.pnl*b.pnl<0) breakevens.push(a.spot+(0-a.pnl)*(b.spot-a.spot)/(b.pnl-a.pnl));
+    }
+    if(points[points.length-1].pnl===0) breakevens.push(points[points.length-1].spot);
+    const unlimited=strategyKind==='STRADDLE'||strategyKind==='STRANGLE';
+    return { payoffAt, points, maxLoss:Math.min(...points.map(p=>p.pnl)), maxProfit:unlimited?null:Math.max(...points.map(p=>p.pnl)), breakevens:Array.from(new Set(breakevens.map(x=>Math.round(x*100)/100))), netPremium:strategyLegs.reduce((n,l)=>n+(l.side==='BUY'?l.premium:-l.premium),0)*LOT_SIZE*lotsForStrategy };
+  },[strategyLegs,strategyKind,lotsForStrategy,spot]);
+  const saveCurrentStrategy = async () => {
+    if (!strategyPayoff || !selectedExpiry) return;
+    setStrategySaveStatus('Cloud मध्ये save होत आहे…');
+    const item:SavedStrategy={id:Date.now().toString(),date:new Date().toISOString(),expiry:selectedExpiry,kind:strategyKind,lots:lotsForStrategy,legs:strategyLegs,spot};
+    try {
+      const next=[item,...savedStrategies].slice(0,50);
+      await saveScannerData(STRATEGIES_KEY,next);
+      setSavedStrategies(next);
+      setStrategySaveStatus('Cloud मध्ये save झाले.');
+    } catch { setStrategySaveStatus('Cloud save अयशस्वी. Login/connection तपासा; local copy ठेवलेली नाही.'); }
+  };
+
   const ivRows = useMemo(() => chain.filter(r => Number.isFinite(r.iv) && (r.iv || 0) > 0).sort((a,b) => Math.abs(a.strike-spot)-Math.abs(b.strike-spot)), [chain, spot]);
   const atmIv = useMemo(() => ({ ce: ivRows.find(r => r.type === 'CE'), pe: ivRows.find(r => r.type === 'PE') }), [ivRows]);
   const ivSkew = atmIv.ce && atmIv.pe ? (atmIv.pe.iv || 0) - (atmIv.ce.iv || 0) : null;
@@ -323,6 +391,30 @@ export const BankNiftyAdvancedAnalytics: React.FC = () => {
           <div className="mt-3 space-y-1">{sentiment.reasons.length ? sentiment.reasons.map((reason,i)=><p key={i} className="text-xs text-slate-300">• {reason}</p>) : <p className="text-xs text-slate-400">Directional factors स्पष्ट नाहीत.</p>}</div>
           <p className="mt-2 text-[10px] text-slate-500">हा custom heuristic score आहे; probability, guaranteed accuracy किंवा trade recommendation नाही.</p>
         </section>
+      <section className={panel}>
+        <h3 className="text-sm font-bold text-white">BANKNIFTY · Option Strategy Builder (Paper)</h3>
+        <p className="mt-1 text-xs text-slate-400">FYERS/CSV chain मधील उपलब्ध ₹300 पर्यंतच्या LTP वरून expiry payoff. कोणतेही broker orders नाहीत.</p>
+        <div className="mt-3 flex flex-wrap gap-2">
+          <select className={input} value={strategyKind} onChange={e=>setStrategyKind(e.target.value as StrategyKind)}>
+            <option value="BULL_CALL">Bull Call Spread</option><option value="BEAR_PUT">Bear Put Spread</option><option value="STRADDLE">Long Straddle</option><option value="STRANGLE">Long Strangle</option><option value="IRON_CONDOR">Iron Condor</option>
+          </select>
+          <label className="flex items-center gap-2 text-xs text-slate-300">Lots <input className={input+' w-20'} type="number" min="1" max="20" value={strategyLots} onChange={e=>setStrategyLots(e.target.value)} /></label>
+          <button type="button" className="rounded-lg bg-cyan-600 px-4 py-2 text-xs font-bold text-white disabled:opacity-40" disabled={!strategyPayoff} onClick={()=>void saveCurrentStrategy()}>Save to Cloud</button>
+        </div>
+        {!strategyPayoff ? <p className="mt-3 text-xs text-amber-200">या strategy साठी आवश्यक CE/PE strikes आणि valid LTP उपलब्ध नाहीत. दुसरी strategy किंवा expiry निवडा.</p> : <>
+          <div className="mt-3 overflow-x-auto"><table className="w-full text-left text-xs"><thead className="text-[10px] text-slate-500"><tr><th className="py-2">Action</th><th>Contract</th><th>Premium</th></tr></thead><tbody>{strategyLegs.map((leg,i)=><tr key={i} className="border-t border-slate-800"><td className={leg.side==='BUY'?'py-2 text-emerald-300':'py-2 text-rose-300'}>{leg.side}</td><td className="text-white">{fmt(leg.strike)} {leg.type}</td><td>₹{fmt(leg.premium)}</td></tr>)}</tbody></table></div>
+          <div className="mt-3 grid gap-2 sm:grid-cols-4">
+            <div className="rounded-lg bg-[#080f1b] p-3"><p className="text-[10px] text-slate-400">Net Premium</p><b className="text-white">₹{fmt(strategyPayoff.netPremium)}</b></div>
+            <div className="rounded-lg bg-[#080f1b] p-3"><p className="text-[10px] text-slate-400">Max Loss (sampled)</p><b className="text-rose-200">₹{fmt(Math.abs(Math.min(0,strategyPayoff.maxLoss)))}</b></div>
+            <div className="rounded-lg bg-[#080f1b] p-3"><p className="text-[10px] text-slate-400">Max Profit</p><b className="text-emerald-200">{strategyPayoff.maxProfit===null?'Unlimited':'₹'+fmt(strategyPayoff.maxProfit)}</b></div>
+            <div className="rounded-lg bg-[#080f1b] p-3"><p className="text-[10px] text-slate-400">Breakeven(s)</p><b className="text-cyan-200">{strategyPayoff.breakevens.length?strategyPayoff.breakevens.map(fmt).join(' / '):'—'}</b></div>
+          </div>
+          <div className="mt-3"><p className="mb-2 text-xs font-bold text-slate-300">Expiry Payoff at key Spot levels</p><div className="grid grid-cols-2 gap-2 sm:grid-cols-4">{strategyPayoff.points.map(p=><div key={p.spot} className="rounded-lg bg-[#080f1b] p-2 text-xs"><span className="text-slate-400">Spot {fmt(p.spot)}</span><b className={'block '+(p.pnl>=0?'text-emerald-200':'text-rose-200')}>{p.pnl>=0?'+':''}₹{fmt(p.pnl)}</b></div>)}</div></div>
+        </>}
+        <p className="mt-2 text-[10px] text-slate-500">Max Profit/Max Loss expiry payoff curve वर आधारित; Long Straddle/Strangle मध्ये upside theoretically unlimited. Charges, STT, slippage, margin आणि early exit/time value समाविष्ट नाही. Strategy फक्त cloud मध्ये save होते; localStorage नाही.</p>
+        {strategySaveStatus ? <p className="mt-2 text-xs text-cyan-200">{strategySaveStatus}</p> : null}
+        {savedStrategies.length ? <div className="mt-3"><p className="mb-2 text-xs font-bold text-slate-300">Saved Cloud Strategies · {savedStrategies.length}</p><div className="space-y-1">{savedStrategies.slice(0,5).map(item=><div key={item.id} className="flex flex-wrap justify-between gap-2 rounded-lg bg-[#080f1b] px-3 py-2 text-xs"><span className="text-white">{item.kind.replace('_',' ')} · {item.expiry} · {item.lots} lot(s)</span><span className="text-slate-400">{new Date(item.date).toLocaleString('en-IN')}</span></div>)}</div></div>:null}
+      </section>
       <section className={panel}>
         <h3 className="text-sm font-bold text-white">9 · Historical Signal Backtest</h3>
         <p className="mt-1 text-xs text-slate-400">प्रत्येक दिवसासाठी EOD snapshot उपलब्ध असल्यास त्यावर तयार झालेला directional bias पुढील trading day च्या BANKNIFTY Spot move विरुद्ध तपासला जातो. ₹300 पर्यंतचे contracts वापरले आहेत.</p>
