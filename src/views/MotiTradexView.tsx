@@ -61,6 +61,8 @@ export const MotiTradexView: React.FC = () => {
   const [optionChainBusy, setOptionChainBusy] = useState(false);
   const [optionChainError, setOptionChainError] = useState('');
   const optionChainRequestId = useRef(0);
+  const niftyExpiryRotation = useRef<string[]>([]);
+  const niftyExpiryCursor = useRef(0);
   const optionChainAbort = useRef<AbortController | null>(null);
   const [paperPrefillNote, setPaperPrefillNote] = useState('');
   const [tradeFilter, setTradeFilter] = useState<'ALL' | 'OPEN' | 'CLOSED'>('ALL');
@@ -127,6 +129,11 @@ export const MotiTradexView: React.FC = () => {
       // This timestamp is when MOTI received the response, not an exchange tick timestamp.
       setOptionChainUpdatedAt(body.updatedAt || new Date().toISOString());
       const expiries = body.data?.expiryData || [];
+      if (requestIndex === 'NIFTY') {
+        niftyExpiryRotation.current = expiries.slice(0, 5).map((item: { expiry: string }) => String(item.expiry));
+        const activePosition = niftyExpiryRotation.current.indexOf(String(requestExpiry));
+        if (activePosition >= 0) niftyExpiryCursor.current = activePosition;
+      }
       const activeExpiry = expiries.find((item: { date: string; expiry: string }) => String(item.expiry) === requestExpiry)
         || (!requestExpiry ? expiries[0] : undefined);
       if (!requestExpiry && expiries.length && requestIndex === optionIndex) setOptionExpiry(String(expiries[0].expiry));
@@ -192,7 +199,19 @@ export const MotiTradexView: React.FC = () => {
   useEffect(() => {
     if (!fyersConnected) return;
     if (isIndianMarketOpenNow()) void fetchOptionChain(optionIndex, optionExpiry, true);
-    const timer = window.setInterval(() => { if (isIndianMarketOpenNow()) void fetchOptionChain(optionIndex, optionExpiry); }, 60000);
+    const refreshMs = optionIndex === 'NIFTY' ? 60000 : 600000;
+    const timer = window.setInterval(() => {
+      if (!isIndianMarketOpenNow()) return;
+      if (optionIndex === 'NIFTY') {
+        const expiries = niftyExpiryRotation.current;
+        if (expiries.length > 1) {
+          niftyExpiryCursor.current = (niftyExpiryCursor.current + 1) % expiries.length;
+          void fetchOptionChain('NIFTY', expiries[niftyExpiryCursor.current]);
+          return;
+        }
+      }
+      void fetchOptionChain(optionIndex, optionExpiry);
+    }, refreshMs);
     return () => {
       window.clearInterval(timer);
       optionChainAbort.current?.abort();
@@ -446,7 +465,7 @@ export const MotiTradexView: React.FC = () => {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-sm font-bold text-white">Live Option Chain · FYERS</h2>
-          <p className="mt-1 text-xs text-slate-400">NIFTY / BANKNIFTY · ATM च्या दोन्ही बाजूला 10 strikes · दर 60 सेकंदांनी auto-refresh.</p>
+          <p className="mt-1 text-xs text-slate-400">NIFTY: 5 expiry rotation (दर 1 मिनिटाला पुढची expiry) · BANKNIFTY: दर 10 मिनिटांनी · ATM ±10 strikes.</p>
         </div>
         <button type="button" onClick={() => void fetchOptionChain(optionIndex, optionExpiry, true)} disabled={optionChainBusy || !fyersConnected || !isIndianMarketOpenNow()} className="rounded-xl bg-cyan-300 px-3 py-2 text-xs font-bold text-slate-950 disabled:opacity-50">{optionChainBusy ? 'Fetching…' : 'Refresh Chain'}</button>
       </div>
@@ -491,7 +510,7 @@ export const MotiTradexView: React.FC = () => {
         </table>
       </div>}
       {optionChain && <p className="mt-2 text-[10px] text-slate-500">OI आणि Volume Contracts मध्ये दाखवले आहेत (FYERS quantity ÷ {optionChainLotSize} lot size). LTP, Change% आणि IV मध्ये conversion नाही.</p>}
-      {optionChainUpdatedAt && <p className="mt-3 text-[11px] text-slate-500">MOTI response received: {new Date(optionChainUpdatedAt).toLocaleString('en-IN')} · Auto refresh: 60 sec · Exchange tick-time may differ</p>}
+      {optionChainUpdatedAt && <p className="mt-3 text-[11px] text-slate-500">MOTI response received: {new Date(optionChainUpdatedAt).toLocaleString('en-IN')} · Auto refresh: {optionIndex === 'NIFTY' ? '5 expiry rotation / 60 sec' : '10 min'} · Exchange tick-time may differ</p>}
     </section>
 
     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
