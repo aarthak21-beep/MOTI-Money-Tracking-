@@ -5,7 +5,7 @@ import { Activity, Upload, Download, AlertTriangle, CalendarClock } from 'lucide
 
 type OptionRow = {
   expiry: string; strike: number; type: 'CE' | 'PE'; ltp: number;
-  oi: number; changeOi: number; volume: number; iv?: number; spot: number;
+  oi: number; changeOi: number; volume: number; iv?: number; bid?: number; ask?: number; spot: number;
 };
 const STORAGE_KEY = 'moti_nifty_options_chain_v1';
 const HISTORY_KEY = 'moti_nifty_options_history_v1';
@@ -265,7 +265,9 @@ export const NiftyOptionsScannerView: React.FC = () => {
 
   const [liveStatus, setLiveStatus] = useState('FYERS live status तपासत आहे…');
   const [liveUpdatedAt, setLiveUpdatedAt] = useState<string | null>(null);
+  const [intradayPreviousRows, setIntradayPreviousRows] = useState<OptionRow[]>(() => { try { return JSON.parse(localStorage.getItem('moti_nifty_intraday_previous_v1') || '[]') as OptionRow[]; } catch { return []; } });
   const liveRequestBusy = useRef(false);
+  const selectedExpiryForLiveRef = useRef('');
 
   // NIFTY Options Scanner: cloud-backed FYERS refresh once per IST hour, 08:00–17:00.
   // Browser timers can pause when the tab is suspended; the next eligible check catches up.
@@ -300,11 +302,13 @@ export const NiftyOptionsScannerView: React.FC = () => {
         if (!chainResponse.ok) throw new Error(firstBody.error || 'FYERS NIFTY option-chain request failed.');
         if (!quoteResponse.ok) throw new Error(quoteBody.error || 'FYERS NIFTY spot quote request failed.');
         const expiryData = Array.isArray(firstBody.data?.expiryData) ? firstBody.data.expiryData : [];
-        const eligibleExpiry = expiryData
+        const eligibleExpiries = expiryData
           .map((item: { date?: string; expiry?: string }) => ({ date: parseDate(String(item.date || '')), timestamp: String(item.expiry || '') }))
           .filter((item: { date: string; timestamp: string }) => item.date && item.timestamp && isEligiblePositionalExpiry(item.date))
-          .sort((a: { date: string }, b: { date: string }) => a.date.localeCompare(b.date))[0];
-        if (!eligibleExpiry) throw new Error('FYERS कडून 7 दिवसांपेक्षा पुढील eligible NIFTY expiry मिळाली नाही.');
+          .sort((a: { date: string }, b: { date: string }) => a.date.localeCompare(b.date));
+        const requestedExpiry = selectedExpiryForLiveRef.current;
+        const eligibleExpiry = eligibleExpiries.find((item: { date: string }) => item.date === requestedExpiry) || eligibleExpiries[0];
+        if (!eligibleExpiry) throw new Error('FYERS कडून eligible NIFTY expiry मिळाली नाही.');
         let chainData = firstBody.data;
         const firstExpiry = expiryData[0] ? parseDate(String(expiryData[0].date || '')) : '';
         if (firstExpiry !== eligibleExpiry.date) {
@@ -328,6 +332,8 @@ export const NiftyOptionsScannerView: React.FC = () => {
             changeOi: Math.round(Number(item.oich || 0) / 65),
             volume: Math.round(Number(item.volume || 0) / 65),
             iv: Number(item.greeks?.iv || item.iv || 0) || undefined,
+            bid: Number(item.bid ?? item.bid_price ?? item.bidPrice ?? 0) || undefined,
+            ask: Number(item.ask ?? item.ask_price ?? item.askPrice ?? 0) || undefined,
             spot: Number(spotQuote || chainData?.underlyingValue || 0)
           }];
         });
@@ -338,6 +344,10 @@ export const NiftyOptionsScannerView: React.FC = () => {
         })));
         if (!(estimatedSpot > 0) || !converted.length) throw new Error('FYERS response मध्ये वैध NIFTY spot / option rows मिळाले नाहीत.');
         const liveRows = converted.map(row => ({ ...row, spot: estimatedSpot }));
+        let previousLiveRows: OptionRow[] = [];
+        try { previousLiveRows = JSON.parse(localStorage.getItem('moti_nifty_intraday_previous_v1') || '[]') as OptionRow[]; } catch { previousLiveRows = []; }
+        setIntradayPreviousRows(previousLiveRows.filter(row => row.expiry === eligibleExpiry.date));
+        localStorage.setItem('moti_nifty_intraday_previous_v1', JSON.stringify(liveRows));
         const cloudRows = await loadScannerData<OptionRow[]>('nifty-options');
         const existing = (cloudRows || rows).filter(row => isEligiblePositionalExpiry(row.expiry) && row.expiry !== eligibleExpiry.date);
         const merged = [...existing, ...liveRows].sort((a, b) => a.expiry.localeCompare(b.expiry) || a.strike - b.strike || a.type.localeCompare(b.type));
@@ -358,7 +368,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
           setHistory(nextHistory);
           localStorage.setItem(HISTORY_KEY, JSON.stringify(nextHistory));
           setLiveUpdatedAt(new Date().toISOString());
-          setLiveStatus(`FYERS Live · ${liveRows.length} rows · ${eligibleExpiry.date} · पुढील request पुढील IST तासाला`);
+          setLiveStatus(`FYERS Live · ${liveRows.length} rows · ${eligibleExpiry.date} · 15 मिनिटांनी refresh`);
           setMessage('NIFTY Scanner cloud data FYERS वरून update झाला.');
         }
       } catch (e) {
@@ -373,9 +383,14 @@ export const NiftyOptionsScannerView: React.FC = () => {
     };
     const checkHourlyWindow = () => {
       const now = getIndiaTime();
-      if (!['Mon', 'Tue', 'Wed', 'Thu', 'Fri'].includes(now.weekday) || now.hour < 8 || now.hour >= 17) return;
-      const hourKey = `${now.date}-${String(now.hour).padStart(2, '0')}`;
-      void refreshLiveChain(hourKey);
+      if (!['Mon', 'Tue', 'Wed', 'Thu', 'Fri'].includes(now.weekday)) return;
+      const minuteOfDay = now.hour * 60 + now.minute;
+      const marketOpen = 9 * 60 + 15;
+      const marketClose = 15 * 60 + 30;
+      if (minuteOfDay < marketOpen || minuteOfDay >= marketClose) return;
+      const slot = Math.floor((minuteOfDay - marketOpen) / 15);
+      const slotKey = `${now.date}-${String(slot).padStart(2, '0')}`;
+      void refreshLiveChain(slotKey);
     };
     const connectAndStart = async () => {
       try {
@@ -404,6 +419,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
     return expiries.filter(expiry => getExpiryBucket(expiry) === expiryGroup);
   }, [expiries, expiryGroup, todayKey]);
   const selectedExpiry = groupExpiries.includes(expiryChoice) ? expiryChoice : groupExpiries[0] || '';
+  selectedExpiryForLiveRef.current = selectedExpiry;
   const chain = useMemo(() => rows.filter(r => r.expiry === selectedExpiry), [rows, selectedExpiry]);
   const summary = useMemo(() => {
     const ce = chain.filter(r => r.type === 'CE');
@@ -489,6 +505,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
       const priorSnapshots = history.filter(h => h.expiry === expiry || (!h.expiry && h.rows.some(r => r.expiry === expiry))).sort((a, b) => b.date.localeCompare(a.date));
       const previous = priorSnapshots.find(h => h.date < localDateKey());
       const previousByContract = new Map((previous?.rows || []).filter(r => r.expiry === expiry).map(r => [`${r.strike}-${r.type}`, r]));
+      const intradayByContract = new Map(intradayPreviousRows.filter(r => r.expiry === expiry).map(r => [`${r.strike}-${r.type}`, r]));
       const types: ('CE' | 'PE')[] = bias === 'BULLISH' ? ['CE'] : bias === 'BEARISH' ? ['PE'] : ['CE', 'PE'];
       return types.flatMap(type => {
         const eligibleOptions = expiryRangeRows.filter(r => r.type === type && r.ltp > 0 && r.ltp * lotSize <= 10000);
@@ -500,7 +517,9 @@ export const NiftyOptionsScannerView: React.FC = () => {
           const pcrScore = type === 'CE' ? (pcr >= 1.2 ? 15 : pcr >= 1.05 ? 10 : 0) : (pcr <= 0.8 ? 15 : pcr <= 0.95 ? 10 : 0);
           const oiScore = supportiveOi ? 20 : 0;
           const volumeScore = Math.min(15, option.volume / maxVolume * 15);
-          const old = previousByContract.get(`${option.strike}-${option.type}`);
+          const dailyOld = previousByContract.get(`${option.strike}-${option.type}`);
+          const liveOld = intradayByContract.get(`${option.strike}-${option.type}`);
+          const old = liveOld || dailyOld;
           const priceUp = Boolean(old && option.ltp > old.ltp);
           const oiUp = Boolean(old && option.oi > old.oi);
           const priceDown = Boolean(old && option.ltp < old.ltp);
@@ -508,6 +527,10 @@ export const NiftyOptionsScannerView: React.FC = () => {
           const signal = !old ? 'PRIOR SNAPSHOT नाही' : priceUp && oiUp ? 'LONG BUILDUP' : priceDown && oiUp ? 'SHORT BUILDUP' : priceUp && oiDown ? 'SHORT COVERING' : priceDown && oiDown ? 'LONG UNWINDING' : 'NO CLEAR CHANGE';
           const priceChangePct = old && old.ltp > 0 ? (option.ltp - old.ltp) / old.ltp * 100 : 0;
           const oiChangePct = old && old.oi > 0 ? (option.oi - old.oi) / old.oi * 100 : 0;
+          const mid = option.bid && option.ask ? (option.bid + option.ask) / 2 : 0;
+          const spreadPct = mid > 0 && option.ask! >= option.bid! ? ((option.ask! - option.bid!) / mid) * 100 : null;
+          const ivValid = Number(option.iv) >= 5 && Number(option.iv) <= 50;
+          const spreadValid = spreadPct !== null && spreadPct <= 2;
           const typeVolumes = expiryChain.filter(r => r.type === option.type && r.volume > 0).map(r => r.volume).sort((a, b) => a - b);
           const medianVolume = typeVolumes.length ? typeVolumes[Math.floor(typeVolumes.length / 2)] : 0;
           const volumeConfirmed = option.volume > 0 && medianVolume > 0 && option.volume >= medianVolume;
@@ -522,11 +545,13 @@ export const NiftyOptionsScannerView: React.FC = () => {
           const premiumPerLot = option.ltp * lotSize;
           const perLotRisk = option.ltp * (stopPct / 100) * lotSize;
           const maxLots = Math.min(Math.floor(capital / premiumPerLot), Math.floor(1500 / perLotRisk));
-          return { ...option, bias, score, distance, premiumPerLot, perLotRisk, maxLots, withinRiskLimit: maxLots > 0, signal, hasPriorSnapshot, priceChangePct, oiChangePct, medianVolume, volumeConfirmed, strength, strengthScore };
+          const alignedMomentum = (type === 'CE' && (signal === 'LONG BUILDUP' || signal === 'SHORT COVERING')) || (type === 'PE' && signal === 'LONG BUILDUP');
+          const decision = !hasPriorSnapshot || bias === 'WAIT' || !volumeConfirmed || !spreadValid || !ivValid || !alignedMomentum || maxLots <= 0 || score < 75 ? (maxLots <= 0 || (spreadPct !== null && spreadPct > 3) || (option.iv && option.iv > 60) ? 'AVOID' : 'WAIT') : 'BUY';
+          return { ...option, bias, score, distance, premiumPerLot, perLotRisk, maxLots, withinRiskLimit: maxLots > 0, signal, hasPriorSnapshot, priceChangePct, oiChangePct, medianVolume, volumeConfirmed, strength, strengthScore, spreadPct, spreadValid, ivValid, decision, intradayCompared: Boolean(liveOld) };
         }).sort((a, b) => b.score - a.score).slice(0, 3).map(option => ({ ...option, expiry }));
       });
     });
-  }, [selectedExpiry, rows, history, capital, lotSize, stopPct]);
+  }, [selectedExpiry, rows, history, capital, lotSize, stopPct, intradayPreviousRows]);
   const allExpiryAnalytics = useMemo(() => expiries.map(expiry => {
     const expiryRows = rows.filter(r => r.expiry === expiry);
     const spot = expiryRows[0]?.spot || 0;
@@ -768,9 +793,9 @@ export const NiftyOptionsScannerView: React.FC = () => {
       <h1 className="mt-3 text-2xl font-black text-white sm:text-3xl">NIFTY Options Positional Scanner</h1>
       <p className="mt-2 max-w-3xl text-sm text-slate-300">Intraday नाही. या आठवड्याची expiry वगळली आहे. पुढील 1, 2, 3 किंवा 4 आठवड्यांतील expiry स्वतंत्रपणे निवडा; त्यापुढील expiry 5+ Weeks मध्ये दिसेल. OI हे positioning data आहे; ते एकटे buy signal नाही.</p>
       <div className="mt-3 rounded-xl border border-cyan-300/20 bg-[#080f1b] px-3 py-2 text-[11px] text-cyan-100">
-        <div className="flex flex-wrap items-center justify-between gap-2"><span className="font-bold">FYERS Auto Live · 1 hour · 08:00–17:00 IST</span><span>{liveStatus}</span></div>
+        <div className="flex flex-wrap items-center justify-between gap-2"><span className="font-bold">FYERS Auto Live · 15 min · 09:15–15:30 IST</span><span>{liveStatus}</span></div>
         {liveUpdatedAt && <p className="mt-1 text-[10px] text-slate-400">Last response: {new Date(liveUpdatedAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })} · Cloud saved</p>}
-        <p className="mt-1 text-[10px] text-slate-500">Scanner tab उघडा असणे आवश्यक. Browser बंद / suspended असल्यास missed request पुढील active वेळेतच होईल.</p>
+        <p className="mt-1 text-[10px] text-slate-500">निवडलेली expiry refresh होते. Scanner tab उघडा असणे आवश्यक; browser बंद / suspended असल्यास refresh थांबतो.</p>
       </div>
       <div className="mt-4 flex flex-wrap items-end gap-2">
         <label className="flex flex-col gap-1 text-[10px] font-bold text-slate-300">NIFTY Spot (optional, NSE वर दिसणारा)
@@ -820,19 +845,19 @@ export const NiftyOptionsScannerView: React.FC = () => {
     {error && <div className="rounded-xl border border-rose-400/20 bg-rose-400/5 p-3 text-xs text-rose-200">{error}</div>}
 
     <section className="rounded-2xl border border-violet-300/20 bg-gradient-to-br from-[#21183b] via-[#101a2d] to-[#0d1527] p-5">
-      <div className="flex flex-wrap items-center justify-between gap-2"><div><p className="text-[10px] font-bold uppercase tracking-[0.2em] text-violet-300">MOTI PRO · Options Radar</p><h2 className="mt-1 text-xl font-black text-white">CE / PE Opportunity Radar · Selected Expiry</h2></div><span className="rounded-full border border-violet-300/30 px-3 py-1 text-[10px] font-bold text-violet-200">CSV DATA MODE</span></div>
-      <p className="mt-2 text-xs text-slate-400">PCR, OI change, volume, ATM जवळीक आणि मागील snapshot मधील Price + OI संकेत यांवर आधारित heuristic score. Live API जोडलेला नाही.</p>
+      <div className="flex flex-wrap items-center justify-between gap-2"><div><p className="text-[10px] font-bold uppercase tracking-[0.2em] text-violet-300">MOTI PRO · Options Radar</p><h2 className="mt-1 text-xl font-black text-white">CE / PE Opportunity Radar · Selected Expiry</h2></div><span className="rounded-full border border-violet-300/30 px-3 py-1 text-[10px] font-bold text-violet-200">LIVE / CSV DATA</span></div>
+      <p className="mt-2 text-xs text-slate-400">PCR, OI change, volume, ATM जवळीक, intraday Price + OI, IV आणि उपलब्ध bid-ask spread यांवर आधारित heuristic score. FYERS live नसल्यास CSV data वापरला जाऊ शकतो.</p>
       {proRadar.some(option => !option.withinRiskLimit) && <div className="mt-4 rounded-xl border border-amber-300/20 bg-amber-300/5 p-3 text-xs text-amber-100">काही contracts Radar मध्ये Watchlist म्हणून दाखवले आहेत; ते सध्याच्या capital / ₹1,500 risk limit मध्ये बसत नाहीत. Max lots 0 असल्यास BUY करू नका.</div>}
       {proRadar.some(option => option.bias === 'WAIT') && <div className="mt-4 rounded-xl border border-amber-300/20 bg-amber-300/5 p-3 text-xs text-amber-100">WAIT असलेल्या expiry मधील CE/PE contracts फक्त Watchlist आहेत — BUY signals नाहीत.</div>}
       <div className="mt-4 grid grid-cols-3 gap-2 text-center text-xs"><div className="rounded-lg border border-emerald-300/20 bg-emerald-300/5 p-2"><b className="block text-emerald-300">{proRadar.filter(x => x.strength === 'STRONG').length}</b><span className="text-slate-300">STRONG</span></div><div className="rounded-lg border border-sky-300/20 bg-sky-300/5 p-2"><b className="block text-sky-300">{proRadar.filter(x => x.strength === 'MEDIUM').length}</b><span className="text-slate-300">MEDIUM</span></div><div className="rounded-lg border border-amber-300/20 bg-amber-300/5 p-2"><b className="block text-amber-200">{proRadar.filter(x => x.strength === 'WEAK' || x.strength === 'UNCONFIRMED' || x.strength === 'NO CLEAR CHANGE').length}</b><span className="text-slate-300">WEAK / OTHER</span></div></div>
       {!proRadar.length ? <div className="mt-4 rounded-xl border border-amber-300/20 bg-amber-300/5 p-4 text-sm text-amber-100">निवडलेल्या {selectedExpiry || "expiry"} मध्ये उपलब्ध CSV मधून valid LTP असलेले contracts सापडले नाहीत. दुसरी expiry किंवा नवीन EOD CSV निवडा.</div> : <div className="mt-4 grid gap-3 md:grid-cols-3">
         {proRadar.slice().sort((a, b) => ({ STRONG: 0, MEDIUM: 1, WEAK: 2, UNCONFIRMED: 3, 'NO CLEAR CHANGE': 4 }[a.strength] ?? 5) - ({ STRONG: 0, MEDIUM: 1, WEAK: 2, UNCONFIRMED: 3, 'NO CLEAR CHANGE': 4 }[b.strength] ?? 5) || b.score - a.score).map((option, index) => { const stop = option.ltp * (1 - stopPct / 100); const target = option.ltp * (1 + targetPct / 100); const stage = option.bias === 'WAIT' ? 'WATCHLIST · NOT A BUY SIGNAL' : !option.hasPriorSnapshot ? 'DATA INCOMPLETE · WATCH' : option.score >= 80 ? 'STRONG SETUP' : option.score >= 65 ? 'GOOD SETUP' : option.score >= 50 ? 'WATCH' : 'LOW CONFIDENCE'; return <div key={option.expiry + option.strike + option.type} className="rounded-xl border border-slate-600/60 bg-[#0b1424] p-4">
           <div className="flex items-center justify-between gap-2"><span className="text-xs font-bold text-violet-200">#{index + 1} · {option.type}</span><span className={'text-[10px] font-black ' + (option.strength === 'STRONG' ? 'text-emerald-300' : option.strength === 'MEDIUM' ? 'text-sky-300' : 'text-amber-200')}>{option.strength} · {option.strengthScore}/100</span><span className="text-[10px] font-bold text-slate-300">{!option.withinRiskLimit ? 'WATCHLIST · OVER RISK LIMIT' : stage}</span></div>
-          <p className="mt-2 text-[11px] font-bold text-cyan-200">Expiry {option.expiry} · {option.bias}</p><p className="mt-1 text-xl font-black text-white">{fmt(option.strike)} {option.type}</p><p className="mt-1 text-xs text-slate-400">Radar Score <b className="text-violet-200">{option.score}/100</b> · EOD LTP ₹{fmt(option.ltp)}</p><p className="mt-1 text-[11px] text-cyan-200">Premium / lot ₹{fmt(option.premiumPerLot)} · Max lots {option.maxLots}</p><p className={'mt-1 text-[10px] font-bold ' + (option.withinRiskLimit ? 'text-emerald-300' : 'text-amber-200')}>{option.withinRiskLimit ? 'CAPITAL & RISK LIMIT OK' : 'WATCH ONLY · CAPITAL / RISK LIMIT EXCEEDED'}</p>
+          <p className="mt-2 text-[11px] font-bold text-cyan-200">Expiry {option.expiry} · {option.bias}</p><p className="mt-1 text-xl font-black text-white">{fmt(option.strike)} {option.type}</p><p className="mt-1 text-xs text-slate-400">Radar Score <b className="text-violet-200">{option.score}/100</b> · LTP ₹{fmt(option.ltp)}</p><p className="mt-1 text-[11px] font-bold">Decision: <span className={option.decision === 'BUY' ? 'text-emerald-300' : option.decision === 'AVOID' ? 'text-rose-300' : 'text-amber-200'}>{option.decision}</span> · {option.intradayCompared ? 'Intraday comparison' : 'No intraday baseline'}</p><p className="mt-1 text-[10px] text-slate-400">Spread: {option.spreadPct === null ? 'Unavailable' : option.spreadPct.toFixed(2) + '%'} · IV: {option.iv ? option.iv.toFixed(1) + '%' : 'Unavailable'}</p><p className="mt-1 text-[11px] text-cyan-200">Premium / lot ₹{fmt(option.premiumPerLot)} · Max lots {option.maxLots}</p><p className={'mt-1 text-[10px] font-bold ' + (option.withinRiskLimit ? 'text-emerald-300' : 'text-amber-200')}>{option.withinRiskLimit ? 'CAPITAL & RISK LIMIT OK' : 'WATCH ONLY · CAPITAL / RISK LIMIT EXCEEDED'}</p>
           <div className="mt-3 grid grid-cols-2 gap-2 text-xs"><div><span className="text-slate-500">Entry reference</span><p className="font-bold text-white">₹{fmt(option.ltp)}</p></div><div><span className="text-slate-500">Stop reference</span><p className="font-bold text-rose-300">₹{fmt(stop)}</p></div><div><span className="text-slate-500">Target reference</span><p className="font-bold text-emerald-300">₹{fmt(target)}</p></div><div><span className="text-slate-500">ATM पासून अंतर</span><p className="font-bold text-white">{fmt(option.distance)}%</p></div></div>
-          <p className="mt-3 border-t border-slate-700 pt-2 text-[10px] text-slate-400">Price + OI: {option.signal} · Volume {option.volumeConfirmed ? 'CONFIRMED' : 'NOT CONFIRMED'} · {option.hasPriorSnapshot ? 'Prior snapshot available' : 'No prior snapshot; strength unconfirmed'}</p></div>; })}
+          <p className="mt-3 border-t border-slate-700 pt-2 text-[10px] text-slate-400">Price + OI: {option.signal} · Volume {option.volumeConfirmed ? 'CONFIRMED' : 'NOT CONFIRMED'} · Spread {option.spreadValid ? 'PASS' : 'CHECK'} · IV {option.ivValid ? 'PASS' : 'CHECK'}</p></div>; })}
       </div>}
-      <p className="mt-3 text-[10px] text-amber-200/80">हे फक्त CSV मधील उपलब्ध डेटावरचे संकेत आहेत; Entry/SL/Target indicative आहेत. हा EOD estimate आहे; उद्या entry घेण्यापूर्वी market-open price, spot direction आणि IV पुन्हा तपासा. या planner मध्ये live data वापरलेला नाही.</p>
+      <p className="mt-3 text-[10px] text-amber-200/80">हे heuristic decision-support आहे; BUY label म्हणजे खात्रीशीर signal नाही. Market price, spread, IV आणि spot confirmation तपासा. Paper trading शिवाय live order place होत नाही.</p>
     </section>
 
     <div className="grid gap-3 sm:grid-cols-3">
