@@ -348,8 +348,8 @@ export const BankNiftyOptionsScannerView: React.FC = () => {
       } finally { busy = false; }
     };
     void refreshLiveChain();
-    // This timer only checks the local IST market clock outside trading hours; it makes no network request.
-    const timer = window.setInterval(() => { void refreshLiveChain(); }, 60000);
+    // This timer checks the local IST market clock and refreshes BANKNIFTY live data every 10 minutes.
+    const timer = window.setInterval(() => { void refreshLiveChain(); }, 600000);
     return () => { active = false; window.clearInterval(timer); };
   }, [liveEnabled]);
 
