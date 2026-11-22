@@ -1,4 +1,5 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { getAppwriteJwt } from '../services/appwriteAuth';
 import { loadScannerData, saveScannerData, deleteScannerData, loadNiftyOptionsHistory, saveNiftyOptionsSnapshot } from '../services/cloudScannerStorage';
 import { Activity, Upload, Download, AlertTriangle, CalendarClock } from 'lucide-react';
 
@@ -261,6 +262,140 @@ export const NiftyOptionsScannerView: React.FC = () => {
   const [strategyWidth, setStrategyWidth] = useState(100);
   const [paperTrades, setPaperTrades] = useState<Array<{id:string;date:string;expiry:string;strike:number;type:'CE'|'PE';entry:number;qty:number;status:'OPEN'|'CLOSED';exit?:number;closedAt?:string}>>(() => { try { return JSON.parse(localStorage.getItem('moti_nifty_paper_trades_v1') || '[]'); } catch { return []; } });
   const [paperExit, setPaperExit] = useState<Record<string,string>>({});
+
+  const [liveStatus, setLiveStatus] = useState('FYERS live status तपासत आहे…');
+  const [liveUpdatedAt, setLiveUpdatedAt] = useState<string | null>(null);
+  const liveRequestBusy = useRef(false);
+
+  // NIFTY Options Scanner: cloud-backed FYERS refresh once per IST hour, 08:00–17:00.
+  // Browser timers can pause when the tab is suspended; the next eligible check catches up.
+  useEffect(() => {
+    let active = true;
+    let connected = false;
+    const workerUrl = 'https://moti-cloud-storage.motidiagnostics.workers.dev';
+    const getIndiaTime = () => {
+      const parts = new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit',
+        weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
+      }).formatToParts(new Date());
+      const value = (key: string) => parts.find(p => p.type === key)?.value || '';
+      return { date: value('year') + '-' + value('month') + '-' + value('day'), weekday: value('weekday'), hour: Number(value('hour')) };
+    };
+    const refreshLiveChain = async (hourKey: string) => {
+      if (!active || !connected || liveRequestBusy.current) return;
+      const previous = localStorage.getItem('moti_nifty_live_hourly_request_v1');
+      if (previous === hourKey) return;
+      liveRequestBusy.current = true;
+      localStorage.setItem('moti_nifty_live_hourly_request_v1', hourKey);
+      setLiveStatus('FYERS कडून NIFTY option chain घेत आहे…');
+      try {
+        const jwt = await getAppwriteJwt();
+        const headers = { authorization: `Bearer ${jwt}` };
+        const [chainResponse, quoteResponse] = await Promise.all([
+          fetch(`${workerUrl}/api/fyers/option-chain?index=NIFTY&strikecount=50`, { headers, cache: 'no-store' }),
+          fetch(`${workerUrl}/api/fyers/quote`, { headers, cache: 'no-store' })
+        ]);
+        const firstBody = await chainResponse.json();
+        const quoteBody = await quoteResponse.json();
+        if (!chainResponse.ok) throw new Error(firstBody.error || 'FYERS NIFTY option-chain request failed.');
+        if (!quoteResponse.ok) throw new Error(quoteBody.error || 'FYERS NIFTY spot quote request failed.');
+        const expiryData = Array.isArray(firstBody.data?.expiryData) ? firstBody.data.expiryData : [];
+        const eligibleExpiry = expiryData
+          .map((item: { date?: string; expiry?: string }) => ({ date: parseDate(String(item.date || '')), timestamp: String(item.expiry || '') }))
+          .filter((item: { date: string; timestamp: string }) => item.date && item.timestamp && isEligiblePositionalExpiry(item.date))
+          .sort((a: { date: string }, b: { date: string }) => a.date.localeCompare(b.date))[0];
+        if (!eligibleExpiry) throw new Error('FYERS कडून 7 दिवसांपेक्षा पुढील eligible NIFTY expiry मिळाली नाही.');
+        let chainData = firstBody.data;
+        const firstExpiry = expiryData[0] ? parseDate(String(expiryData[0].date || '')) : '';
+        if (firstExpiry !== eligibleExpiry.date) {
+          const params = new URLSearchParams({ index: 'NIFTY', strikecount: '50', timestamp: eligibleExpiry.timestamp });
+          const selectedResponse = await fetch(`${workerUrl}/api/fyers/option-chain?${params.toString()}`, { headers, cache: 'no-store' });
+          const selectedBody = await selectedResponse.json();
+          if (!selectedResponse.ok) throw new Error(selectedBody.error || 'Selected NIFTY expiry request failed.');
+          chainData = selectedBody.data;
+        }
+        const spotQuote = quoteBody.quotes?.['NSE:NIFTY50-INDEX']?.ltp;
+        const rawOptions = Array.isArray(chainData?.optionsChain) ? chainData.optionsChain : [];
+        const converted: OptionRow[] = rawOptions.flatMap((item: any) => {
+          const optionType = String(item.option_type || '').toUpperCase();
+          const ltp = Number(item.ltp || 0);
+          const strike = Number(item.strike_price || 0);
+          if (!['CE', 'PE'].includes(optionType) || !(ltp > 0) || !(strike > 0)) return [];
+          // FYERS returns OI/volume in quantity units; scanner's NSE CSV values are lot counts.
+          return [{
+            expiry: eligibleExpiry.date, strike, type: optionType as 'CE' | 'PE', ltp,
+            oi: Math.round(Number(item.oi || 0) / 65),
+            changeOi: Math.round(Number(item.oich || 0) / 65),
+            volume: Math.round(Number(item.volume || 0) / 65),
+            iv: Number(item.greeks?.iv || item.iv || 0) || undefined,
+            spot: Number(spotQuote || chainData?.underlyingValue || 0)
+          }];
+        });
+        const estimatedSpot = converted[0]?.spot || estimateSpot(Array.from(new Set(converted.map(r => r.strike))).map(strike => ({
+          strike,
+          ce: converted.find(r => r.strike === strike && r.type === 'CE')?.ltp || 0,
+          pe: converted.find(r => r.strike === strike && r.type === 'PE')?.ltp || 0
+        })));
+        if (!(estimatedSpot > 0) || !converted.length) throw new Error('FYERS response मध्ये वैध NIFTY spot / option rows मिळाले नाहीत.');
+        const liveRows = converted.map(row => ({ ...row, spot: estimatedSpot }));
+        const cloudRows = await loadScannerData<OptionRow[]>('nifty-options');
+        const existing = (cloudRows || rows).filter(row => isEligiblePositionalExpiry(row.expiry) && row.expiry !== eligibleExpiry.date);
+        const merged = [...existing, ...liveRows].sort((a, b) => a.expiry.localeCompare(b.expiry) || a.strike - b.strike || a.type.localeCompare(b.type));
+        await saveScannerData('nifty-options', merged);
+        if (!active) return;
+        setRows(merged);
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(merged));
+        const now = new Date();
+        const dateParts = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
+        const snapshot: DailySnapshot = {
+          date: dateParts, expiry: eligibleExpiry.date, spot: estimatedSpot,
+          rows: liveRows.map(r => ({ expiry: r.expiry, strike: r.strike, type: r.type, ltp: r.ltp, oi: r.oi, changeOi: r.changeOi, volume: r.volume, iv: r.iv }))
+        };
+        await saveNiftyOptionsSnapshot(snapshot);
+        const cloudHistory = await loadNiftyOptionsHistory<DailySnapshot>();
+        const nextHistory = [...cloudHistory].sort((a, b) => a.date.localeCompare(b.date) || String(a.expiry || '').localeCompare(String(b.expiry || ''))).slice(-30);
+        if (active) {
+          setHistory(nextHistory);
+          localStorage.setItem(HISTORY_KEY, JSON.stringify(nextHistory));
+          setLiveUpdatedAt(new Date().toISOString());
+          setLiveStatus(`FYERS Live · ${liveRows.length} rows · ${eligibleExpiry.date} · पुढील request पुढील IST तासाला`);
+          setMessage('NIFTY Scanner cloud data FYERS वरून update झाला.');
+        }
+      } catch (e) {
+        if (active) {
+          localStorage.removeItem('moti_nifty_live_hourly_request_v1');
+          setLiveStatus(e instanceof Error ? e.message : 'FYERS live update failed.');
+          setError(e instanceof Error ? e.message : 'FYERS live update failed.');
+        }
+      } finally {
+        liveRequestBusy.current = false;
+      }
+    };
+    const checkHourlyWindow = () => {
+      const now = getIndiaTime();
+      if (!['Mon', 'Tue', 'Wed', 'Thu', 'Fri'].includes(now.weekday) || now.hour < 8 || now.hour >= 17) return;
+      const hourKey = `${now.date}-${String(now.hour).padStart(2, '0')}`;
+      void refreshLiveChain(hourKey);
+    };
+    const connectAndStart = async () => {
+      try {
+        const jwt = await getAppwriteJwt();
+        const response = await fetch(`${workerUrl}/api/fyers/status`, { headers: { authorization: `Bearer ${jwt}` }, cache: 'no-store' });
+        const body = await response.json();
+        if (!response.ok) throw new Error(body.error || 'FYERS connection status unavailable.');
+        connected = Boolean(body.connected);
+        if (!active) return;
+        setLiveStatus(connected ? 'FYERS connected · 08:00–17:00 IST मध्ये दर तासाला auto-refresh' : 'FYERS connected नाही · Connect FYERS करा.');
+        if (connected) checkHourlyWindow();
+      } catch (e) {
+        if (active) setLiveStatus(e instanceof Error ? e.message : 'FYERS status check failed.');
+      }
+    };
+    void connectAndStart();
+    const timer = window.setInterval(checkHourlyWindow, 30_000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, []);
+
 
 
   const expiries = useMemo(() => Array.from(new Set(rows.map(r => r.expiry))).sort(), [rows]);
@@ -632,6 +767,11 @@ export const NiftyOptionsScannerView: React.FC = () => {
       <div className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-[0.2em] text-cyan-300"><Activity className="h-4 w-4" /> MOTI · Separate Options Module</div>
       <h1 className="mt-3 text-2xl font-black text-white sm:text-3xl">NIFTY Options Positional Scanner</h1>
       <p className="mt-2 max-w-3xl text-sm text-slate-300">Intraday नाही. या आठवड्याची expiry वगळली आहे. पुढील 1, 2, 3 किंवा 4 आठवड्यांतील expiry स्वतंत्रपणे निवडा; त्यापुढील expiry 5+ Weeks मध्ये दिसेल. OI हे positioning data आहे; ते एकटे buy signal नाही.</p>
+      <div className="mt-3 rounded-xl border border-cyan-300/20 bg-[#080f1b] px-3 py-2 text-[11px] text-cyan-100">
+        <div className="flex flex-wrap items-center justify-between gap-2"><span className="font-bold">FYERS Auto Live · 1 hour · 08:00–17:00 IST</span><span>{liveStatus}</span></div>
+        {liveUpdatedAt && <p className="mt-1 text-[10px] text-slate-400">Last response: {new Date(liveUpdatedAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })} · Cloud saved</p>}
+        <p className="mt-1 text-[10px] text-slate-500">Scanner tab उघडा असणे आवश्यक. Browser बंद / suspended असल्यास missed request पुढील active वेळेतच होईल.</p>
+      </div>
       <div className="mt-4 flex flex-wrap items-end gap-2">
         <label className="flex flex-col gap-1 text-[10px] font-bold text-slate-300">NIFTY Spot (optional, NSE वर दिसणारा)
           <input type="number" min="1" step="0.05" value={manualSpot} onChange={e => setManualSpot(e.target.value)} placeholder="उदा. 25144.30" className="w-44 rounded-xl border border-slate-600 bg-[#080f1b] px-3 py-3 text-sm text-white placeholder:text-slate-500" />
