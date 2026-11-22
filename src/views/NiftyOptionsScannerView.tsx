@@ -545,13 +545,14 @@ export const NiftyOptionsScannerView: React.FC = () => {
           const premiumPerLot = option.ltp * lotSize;
           const perLotRisk = option.ltp * (stopPct / 100) * lotSize;
           const maxLots = Math.min(Math.floor(capital / premiumPerLot), Math.floor(1500 / perLotRisk));
-          const alignedMomentum = (type === 'CE' && (signal === 'LONG BUILDUP' || signal === 'SHORT COVERING')) || (type === 'PE' && signal === 'LONG BUILDUP');
-          const decision = !hasPriorSnapshot || bias === 'WAIT' || !volumeConfirmed || !spreadValid || !ivValid || !alignedMomentum || maxLots <= 0 || score < 75 ? (maxLots <= 0 || (spreadPct !== null && spreadPct > 3) || (option.iv && option.iv > 60) ? 'AVOID' : 'WAIT') : 'BUY';
+          const alignedMomentum = signal === 'LONG BUILDUP' || signal === 'SHORT COVERING';
+          const liveDataFresh = Boolean(liveUpdatedAt && Date.now() - new Date(liveUpdatedAt).getTime() <= 20 * 60 * 1000);
+          const decision = !liveDataFresh || !hasPriorSnapshot || bias === 'WAIT' || !volumeConfirmed || !spreadValid || !ivValid || !alignedMomentum || maxLots <= 0 || score < 75 ? (maxLots <= 0 || (spreadPct !== null && spreadPct > 3) || (option.iv && option.iv > 60) ? 'AVOID' : 'WAIT') : 'BUY';
           return { ...option, bias, score, distance, premiumPerLot, perLotRisk, maxLots, withinRiskLimit: maxLots > 0, signal, hasPriorSnapshot, priceChangePct, oiChangePct, medianVolume, volumeConfirmed, strength, strengthScore, spreadPct, spreadValid, ivValid, decision, intradayCompared: Boolean(liveOld) };
         }).sort((a, b) => b.score - a.score).slice(0, 3).map(option => ({ ...option, expiry }));
       });
     });
-  }, [selectedExpiry, rows, history, capital, lotSize, stopPct, intradayPreviousRows]);
+  }, [selectedExpiry, rows, history, capital, lotSize, stopPct, intradayPreviousRows, liveUpdatedAt]);
   const allExpiryAnalytics = useMemo(() => expiries.map(expiry => {
     const expiryRows = rows.filter(r => r.expiry === expiry);
     const spot = expiryRows[0]?.spot || 0;
