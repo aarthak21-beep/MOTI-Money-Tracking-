@@ -6,6 +6,7 @@ import { Activity, Upload, Download, AlertTriangle, CalendarClock } from 'lucide
 type OptionRow = {
   expiry: string; strike: number; type: 'CE' | 'PE'; ltp: number;
   oi: number; changeOi: number; volume: number; iv?: number; bid?: number; ask?: number; spot: number;
+  source?: 'FYERS LIVE' | 'CSV IMPORT'; sourceUpdatedAt?: string;
 };
 const STORAGE_KEY = 'moti_nifty_options_chain_v1';
 const HISTORY_KEY = 'moti_nifty_options_history_v1';
@@ -343,7 +344,8 @@ export const NiftyOptionsScannerView: React.FC = () => {
           pe: converted.find(r => r.strike === strike && r.type === 'PE')?.ltp || 0
         })));
         if (!(estimatedSpot > 0) || !converted.length) throw new Error('FYERS response मध्ये वैध NIFTY spot / option rows मिळाले नाहीत.');
-        const liveRows = converted.map(row => ({ ...row, spot: estimatedSpot }));
+        const liveTimestamp = new Date().toISOString();
+        const liveRows = converted.map(row => ({ ...row, spot: estimatedSpot, source: 'FYERS LIVE' as const, sourceUpdatedAt: liveTimestamp }));
         let previousLiveRows: OptionRow[] = [];
         try { previousLiveRows = JSON.parse(localStorage.getItem('moti_nifty_intraday_previous_v1') || '[]') as OptionRow[]; } catch { previousLiveRows = []; }
         setIntradayPreviousRows(previousLiveRows.filter(row => row.expiry === eligibleExpiry.date));
@@ -421,6 +423,11 @@ export const NiftyOptionsScannerView: React.FC = () => {
   const selectedExpiry = groupExpiries.includes(expiryChoice) ? expiryChoice : groupExpiries[0] || '';
   selectedExpiryForLiveRef.current = selectedExpiry;
   const chain = useMemo(() => rows.filter(r => r.expiry === selectedExpiry), [rows, selectedExpiry]);
+  const selectedExpirySource = useMemo(() => {
+    const timestamps = chain.map(r => r.sourceUpdatedAt || '').filter(Boolean).sort();
+    const source = chain[0]?.source;
+    return { source: source || 'LEGACY / UNKNOWN', updatedAt: timestamps[timestamps.length - 1] || '' };
+  }, [chain]);
   const summary = useMemo(() => {
     const ce = chain.filter(r => r.type === 'CE');
     const pe = chain.filter(r => r.type === 'PE');
@@ -661,7 +668,8 @@ export const NiftyOptionsScannerView: React.FC = () => {
       if (manualSpot.trim() && (!Number.isFinite(suppliedSpot) || suppliedSpot <= 0)) throw new Error('NIFTY Spot योग्य आकड्यात भरा.');
       const parsedRows = parseCsv(await file.text(), file.name, suppliedSpot);
       if (!parsedRows.length) throw new Error('वाचता येणाऱ्या NIFTY option rows सापडल्या नाहीत.');
-      const parsed = suppliedSpot > 0 ? parsedRows.map(r => ({ ...r, spot: suppliedSpot })) : parsedRows;
+      const csvTimestamp = new Date().toISOString();
+      const parsed = parsedRows.map(r => ({ ...r, ...(suppliedSpot > 0 ? { spot: suppliedSpot } : {}), source: 'CSV IMPORT' as const, sourceUpdatedAt: csvTimestamp }));
 
       // Keep other expiries already uploaded today; replace only expiries present in this CSV.
       const cloudRows = await loadScannerData<OptionRow[]>('nifty-options');
@@ -822,6 +830,11 @@ export const NiftyOptionsScannerView: React.FC = () => {
             {groupExpiries.length ? groupExpiries.map(e => <option key={e} value={e}>{e}</option>) : <option value="">या गटात expiry उपलब्ध नाही</option>}
           </select>
         </div>
+      </div>
+      <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-slate-700 bg-[#080f1b] px-3 py-2 text-[11px]">
+        <span className="font-bold text-slate-300">Selected Expiry Data Source:</span>
+        <span className={'rounded-md px-2 py-1 font-black ' + (selectedExpirySource.source === 'FYERS LIVE' ? 'bg-emerald-300/15 text-emerald-300' : selectedExpirySource.source === 'CSV IMPORT' ? 'bg-amber-300/15 text-amber-300' : 'bg-slate-500/20 text-slate-300')}>{selectedExpirySource.source}</span>
+        <span className="text-slate-400">{selectedExpirySource.updatedAt ? 'Updated: ' + new Date(selectedExpirySource.updatedAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) : 'Update time unavailable (older saved data)'}</span>
       </div>
       <div className="mt-4 grid gap-3 sm:grid-cols-4">
         <div className="rounded-lg bg-[#080f1b] p-3"><p className="text-[10px] text-slate-400">CE OI Change</p><p className="mt-1 text-sm font-bold text-white">{fmt(summary.ceChg)}</p></div>
