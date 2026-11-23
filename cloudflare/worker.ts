@@ -445,6 +445,13 @@ export default {
           PRIMARY KEY (snapshot_date, expiry_date)
         )
       `).run();
+      // Add source attribution without relabelling historical rows. Existing rows
+      // remain NULL and are exposed to the UI as LEGACY / UNKNOWN.
+      try {
+        await env.MOTI_DB.prepare('ALTER TABLE nifty_options_history_by_expiry ADD COLUMN source TEXT').run();
+      } catch (error) {
+        if (!String(error?.message || error).toLowerCase().includes('duplicate column')) throw error;
+      }
 
       // Import any legacy snapshots that are not already present in the new table.
       const legacy = await env.MOTI_DB.prepare(
@@ -464,8 +471,8 @@ export default {
           }
           for (const [expiry, expiryRows] of byExpiry) {
             await env.MOTI_DB.prepare(
-              'INSERT INTO nifty_options_history_by_expiry (snapshot_date, expiry_date, spot, data_json, updated_at) VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT(snapshot_date, expiry_date) DO NOTHING'
-            ).bind(old.snapshot_date, expiry, old.spot, JSON.stringify(expiryRows), old.updated_at || new Date().toISOString()).run();
+              'INSERT INTO nifty_options_history_by_expiry (snapshot_date, expiry_date, spot, data_json, updated_at, source) VALUES (?1, ?2, ?3, ?4, ?5, ?6) ON CONFLICT(snapshot_date, expiry_date) DO NOTHING'
+            ).bind(old.snapshot_date, expiry, old.spot, JSON.stringify(expiryRows), old.updated_at || new Date().toISOString(), 'LEGACY / UNKNOWN').run();
           }
         } catch {
           // Leave malformed legacy data untouched; valid snapshots continue to migrate.
@@ -474,7 +481,7 @@ export default {
 
       if (request.method === 'GET') {
         const result = await env.MOTI_DB.prepare(`
-          SELECT snapshot_date, expiry_date, spot, data_json
+          SELECT snapshot_date, expiry_date, spot, data_json, source
           FROM nifty_options_history_by_expiry
           WHERE snapshot_date IN (
             SELECT DISTINCT snapshot_date FROM nifty_options_history_by_expiry
@@ -488,6 +495,7 @@ export default {
               date: row.snapshot_date,
               expiry: row.expiry_date,
               spot: row.spot,
+              source: row.source === 'FYERS LIVE' || row.source === 'CSV IMPORT' ? row.source : 'LEGACY / UNKNOWN',
               rows: JSON.parse(row.data_json)
             }];
           } catch { return []; }
@@ -524,8 +532,8 @@ export default {
             return response({ error: 'Snapshot exceeds 4 MB' }, 413, origin);
           }
           await env.MOTI_DB.prepare(
-            'INSERT INTO nifty_options_history_by_expiry (snapshot_date, expiry_date, spot, data_json, updated_at) VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT(snapshot_date, expiry_date) DO UPDATE SET spot = excluded.spot, data_json = excluded.data_json, updated_at = excluded.updated_at'
-          ).bind(snapshot.date, expiry, snapshot.spot, json, updatedAt).run();
+            'INSERT INTO nifty_options_history_by_expiry (snapshot_date, expiry_date, spot, data_json, updated_at, source) VALUES (?1, ?2, ?3, ?4, ?5, ?6) ON CONFLICT(snapshot_date, expiry_date) DO UPDATE SET spot = excluded.spot, data_json = excluded.data_json, updated_at = excluded.updated_at, source = excluded.source'
+          ).bind(snapshot.date, expiry, snapshot.spot, json, updatedAt, snapshot.source === 'FYERS LIVE' || snapshot.source === 'CSV IMPORT' ? snapshot.source : 'LEGACY / UNKNOWN').run();
         }
         await env.MOTI_DB.prepare(`
           DELETE FROM nifty_options_history_by_expiry
