@@ -807,17 +807,27 @@ export const NiftyOptionsScannerView: React.FC = () => {
         {liveUpdatedAt && <p className="mt-1 text-[10px] text-slate-400">Last response: {new Date(liveUpdatedAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })} · Cloud saved</p>}
         <p className="mt-1 text-[10px] text-slate-500">निवडलेली expiry refresh होते. Scanner tab उघडा असणे आवश्यक; browser बंद / suspended असल्यास refresh थांबतो.</p>
       </div>
-      <div className="mt-4 flex flex-wrap items-end gap-2">
-        <label className="flex flex-col gap-1 text-[10px] font-bold text-slate-300">NIFTY Spot (optional, NSE वर दिसणारा)
-          <input type="number" min="1" step="0.05" value={manualSpot} onChange={e => setManualSpot(e.target.value)} placeholder="उदा. 25144.30" className="w-44 rounded-xl border border-slate-600 bg-[#080f1b] px-3 py-3 text-sm text-white placeholder:text-slate-500" />
-        </label>
-        <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-cyan-300 px-4 py-3 text-xs font-black text-slate-950 hover:bg-cyan-200">
-          <Upload className="h-4 w-4" /> {loading ? 'Reading CSV...' : 'Optional: Import Option Chain CSV'}
-          <input type="file" accept=".csv,text/csv" className="hidden" disabled={loading} onChange={e => { handleUpload(e.target.files?.[0]); e.currentTarget.value = ''; }} />
-        </label>
-        <button onClick={downloadTemplate} className="inline-flex items-center gap-2 rounded-xl border border-slate-600 px-4 py-3 text-xs font-bold text-slate-200 hover:bg-white/5"><Download className="h-4 w-4" /> CSV Template</button>
+      <div className="mt-4 rounded-xl border border-slate-700 bg-[#080f1b] p-3">
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <span className="rounded-md bg-emerald-300/15 px-2 py-1 font-black text-emerald-300">PRIMARY · FYERS LIVE</span>
+          <span className="text-slate-300">Scanner चा मुख्य डेटा FYERS API मधून आपोआप येतो.</span>
+        </div>
+        <details className="mt-3 rounded-lg border border-slate-700/80 p-3">
+          <summary className="cursor-pointer text-xs font-bold text-slate-300">Backup only · CSV Import (FYERS unavailable असल्यास)</summary>
+          <p className="mt-2 text-[10px] leading-5 text-slate-400">CSV हा फक्त fallback आहे; रोजचा मुख्य data source नाही. FYERS connect होत नसेल किंवा live refresh उपलब्ध नसेल तेव्हाच manual import करा. CSV import केल्यावर त्या CSV मधील expiry चा saved chain data replace होऊ शकतो.</p>
+          <div className="mt-3 flex flex-wrap items-end gap-2">
+            <label className="flex flex-col gap-1 text-[10px] font-bold text-slate-300">NIFTY Spot (optional)
+              <input type="number" min="1" step="0.05" value={manualSpot} onChange={e => setManualSpot(e.target.value)} placeholder="उदा. 25144.30" className="w-44 rounded-xl border border-slate-600 bg-[#080f1b] px-3 py-3 text-sm text-white placeholder:text-slate-500" />
+            </label>
+            <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-cyan-300 px-4 py-3 text-xs font-black text-slate-950 hover:bg-cyan-200">
+              <Upload className="h-4 w-4" /> {loading ? 'Reading CSV...' : 'Import Backup CSV'}
+              <input type="file" accept=".csv,text/csv" className="hidden" disabled={loading} onChange={e => { handleUpload(e.target.files?.[0]); e.currentTarget.value = ''; }} />
+            </label>
+            <button onClick={downloadTemplate} className="inline-flex items-center gap-2 rounded-xl border border-slate-600 px-4 py-3 text-xs font-bold text-slate-200 hover:bg-white/5"><Download className="h-4 w-4" /> CSV Template</button>
+          </div>
+          <p className="mt-2 text-[10px] text-slate-500">Spot रिकामा ठेवल्यास CE-PE premium parity वरून अंदाज वापरला जाईल. Full Option Chain CSV मध्ये सर्व strikes scan होतात.</p>
+        </details>
       </div>
-      <p className="mt-2 text-[10px] text-slate-400">FYERS connected असल्यास option chain आपोआप येतो—CSV upload आवश्यक नाही. Manual/fallback data साठी CSV import पर्यायी आहे. CSV import करताना Spot भरणे ऐच्छिक; रिकामा ठेवल्यास CE-PE premium parity वरून अंदाज वापरला जाईल. Full Option Chain CSV मध्ये सर्व strikes scan होतात.</p>
     </div>
 
 
