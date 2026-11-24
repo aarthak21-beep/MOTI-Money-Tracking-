@@ -267,6 +267,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
   const [liveStatus, setLiveStatus] = useState('FYERS live status तपासत आहे…');
   const [liveUpdatedAt, setLiveUpdatedAt] = useState<string | null>(null);
   const [indiaVix, setIndiaVix] = useState<{ value: number; updatedAt: string } | null>(null);
+  const [futuresVwap, setFuturesVwap] = useState<{ value: number; symbol: string; updatedAt: string; lastCandleAt: number } | null>(null);
   const [intradayPreviousRows, setIntradayPreviousRows] = useState<OptionRow[]>(() => { try { return JSON.parse(localStorage.getItem('moti_nifty_intraday_previous_v1') || '[]') as OptionRow[]; } catch { return []; } });
   const liveRequestBusy = useRef(false);
   const selectedExpiryForLiveRef = useRef('');
@@ -295,10 +296,14 @@ export const NiftyOptionsScannerView: React.FC = () => {
       try {
         const jwt = await getAppwriteJwt();
         const headers = { authorization: `Bearer ${jwt}` };
-        const [chainResponse, quoteResponse] = await Promise.all([
+        const [chainResponse, quoteResponse, vwapResponse] = await Promise.all([
           fetch(`${workerUrl}/api/fyers/option-chain?index=NIFTY&strikecount=50`, { headers, cache: 'no-store' }),
-          fetch(`${workerUrl}/api/fyers/quote`, { headers, cache: 'no-store' })
+          fetch(`${workerUrl}/api/fyers/quote`, { headers, cache: 'no-store' }),
+          fetch(`${workerUrl}/api/fyers/vwap`, { headers, cache: 'no-store' }).catch(() => null)
         ]);
+        const vwapBody = vwapResponse ? await vwapResponse.json().catch(() => ({})) : {};
+        const vwapValue = Number(vwapBody.vwap || 0);
+        setFuturesVwap(vwapResponse?.ok && vwapValue > 0 && Number(vwapBody.lastCandleAt) > 0 ? { value: vwapValue, symbol: String(vwapBody.symbol || ''), updatedAt: String(vwapBody.updatedAt || ''), lastCandleAt: Number(vwapBody.lastCandleAt) } : null);
         const firstBody = await chainResponse.json();
         const quoteBody = await quoteResponse.json();
         const vixValue = Number(quoteBody.quotes?.['NSE:INDIAVIX-INDEX']?.ltp || 0);
@@ -840,7 +845,15 @@ export const NiftyOptionsScannerView: React.FC = () => {
           <span className={`rounded-md px-2 py-1 text-[10px] font-bold ${indiaVix && Date.now() - new Date(indiaVix.updatedAt).getTime() <= 20 * 60 * 1000 ? 'bg-emerald-300/15 text-emerald-300' : 'bg-amber-300/10 text-amber-200'}`}>{indiaVix && Date.now() - new Date(indiaVix.updatedAt).getTime() <= 20 * 60 * 1000 ? 'FRESH' : 'UNAVAILABLE / STALE'}</span>
         </div>
         <p className="mt-2 text-[10px] leading-5 text-slate-500">VIX हा volatility context आहे; direction किंवा BUY/SELL signal नाही. FYERS quote नसल्यास value दाखवली जाणार नाही.</p>
-        <p className="mt-1 text-[10px] text-slate-500">VWAP: उपलब्ध नाही — NIFTY spot index ला स्वतःचा traded volume नसतो. Futures contract + candle-volume feed जोडल्याशिवाय VWAP proxy दाखवला जाणार नाही.</p>
+        <div className="mt-2 border-t border-slate-700 pt-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div><p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">NIFTY Futures VWAP · FYERS 1-min candles</p><p className="mt-1 text-xl font-black text-white">{futuresVwap ? '₹' + fmt(futuresVwap.value) : '—'}</p></div>
+            <span className={`rounded-md px-2 py-1 text-[10px] font-bold ${futuresVwap ? 'bg-emerald-300/15 text-emerald-300' : 'bg-amber-300/10 text-amber-200'}`}>{futuresVwap ? 'FRESH' : 'UNAVAILABLE / STALE'}</span>
+          </div>
+          <p className="mt-1 text-[10px] text-slate-500">{futuresVwap ? futuresVwap.symbol + ' · completed candles only' : 'Verified live futures candles मिळाल्यावरच VWAP दाखवला जाईल.'}</p>
+          <p className="mt-2 text-xs font-bold ${futuresVwap && summary.spot > 0 ? (summary.spot > futuresVwap.value ? 'text-emerald-300' : summary.spot < futuresVwap.value ? 'text-rose-300' : 'text-slate-300') : 'text-slate-400'}">{futuresVwap && summary.spot > 0 ? (summary.spot > futuresVwap.value ? 'Spot VWAP च्या वर · Bullish context' : summary.spot < futuresVwap.value ? 'Spot VWAP च्या खाली · Bearish context' : 'Spot VWAP जवळ · Neutral context') : 'Trend confirmation unavailable'}</p>
+          <p className="mt-1 text-[10px] leading-5 text-slate-500">VWAP हा चालू सत्रातील Futures typical-price × volume वर आधारित context आहे. तो standalone BUY/SELL signal नाही; stale/missing data ला confirmation मानले जात नाही.</p>
+        </div>
       </div>
       <div className="mt-4 rounded-xl border border-slate-700 bg-[#080f1b] p-3">
         <div className="flex flex-wrap items-center gap-2 text-xs">
