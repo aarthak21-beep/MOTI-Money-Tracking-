@@ -818,6 +818,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
     return alerts;
   },[summary.pcr,summary.spot,maxCe,maxPe,momentumAlerts]);
   const vwapFresh = Boolean(futuresVwap && Date.now() - (futuresVwap.lastCandleAt + 60) * 1000 >= 0 && Date.now() - (futuresVwap.lastCandleAt + 60) * 1000 <= 180_000);
+  const vwapSpotFresh = selectedExpirySource.spotSource === 'FYERS LIVE' && Boolean(selectedExpirySource.updatedAt) && Date.now() - new Date(selectedExpirySource.updatedAt).getTime() >= 0 && Date.now() - new Date(selectedExpirySource.updatedAt).getTime() <= 20 * 60 * 1000;
   const paperStats = useMemo(() => {
     const closed=paperTrades.filter(t=>t.status==='CLOSED'&&t.exit!==undefined);
     const pnl=closed.reduce((v,t)=>v+((t.exit||0)-t.entry)*t.qty,0);
@@ -852,7 +853,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
             <span className={`rounded-md px-2 py-1 text-[10px] font-bold ${vwapFresh ? 'bg-emerald-300/15 text-emerald-300' : 'bg-amber-300/10 text-amber-200'}`}>{vwapFresh ? 'FRESH' : 'UNAVAILABLE / STALE'}</span>
           </div>
           <p className="mt-1 text-[10px] text-slate-500">{futuresVwap ? futuresVwap.symbol + ' · completed candles only' : 'Verified live futures candles मिळाल्यावरच VWAP दाखवला जाईल.'}</p>
-          <p className={`mt-2 text-xs font-bold ${vwapFresh && summary.spot > 0 ? (summary.spot > futuresVwap!.value ? 'text-emerald-300' : summary.spot < futuresVwap!.value ? 'text-rose-300' : 'text-slate-300') : 'text-slate-400'}`}>{vwapFresh && futuresVwap && summary.spot > 0 ? (summary.spot > futuresVwap.value ? 'Spot VWAP च्या वर · Bullish context' : summary.spot < futuresVwap.value ? 'Spot VWAP च्या खाली · Bearish context' : 'Spot VWAP जवळ · Neutral context') : 'Trend confirmation unavailable'}</p>
+          <p className={`mt-2 text-xs font-bold ${vwapFresh && vwapSpotFresh && summary.spot > 0 ? (summary.spot > futuresVwap!.value ? 'text-emerald-300' : summary.spot < futuresVwap!.value ? 'text-rose-300' : 'text-slate-300') : 'text-slate-400'}`}>{vwapFresh && vwapSpotFresh && futuresVwap && summary.spot > 0 ? (summary.spot > futuresVwap.value ? 'Spot VWAP च्या वर · Bullish context' : summary.spot < futuresVwap.value ? 'Spot VWAP च्या खाली · Bearish context' : 'Spot VWAP जवळ · Neutral context')  : 'Trend confirmation unavailable (Spot/VWAP stale)'}</p>
           <p className="mt-1 text-[10px] leading-5 text-slate-500">VWAP हा चालू सत्रातील Futures typical-price × volume वर आधारित context आहे. तो standalone BUY/SELL signal नाही; stale/missing data ला confirmation मानले जात नाही.</p>
         </div>
       </div>
