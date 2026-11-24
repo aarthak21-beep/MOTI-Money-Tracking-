@@ -878,6 +878,19 @@ export const NiftyOptionsScannerView: React.FC = () => {
       </div>
     </div>
 
+    <section className="rounded-2xl border border-cyan-300/20 bg-[#0d1527] p-4 sm:p-5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div><h2 className="text-sm font-bold text-white">Max Pain · ATM PCR · Selected Expiry</h2><p className="mt-1 text-[11px] text-slate-400">संपूर्ण उपलब्ध chain मधील CE/PE OI वापरून expiry payoff estimate. ATM PCR = Spot जवळच्या 5 उपलब्ध strikes मधील PE OI ÷ CE OI.</p></div>
+        <span className={"rounded-md px-2 py-1 text-[10px] font-black " + (maxPainAnalytics.ready ? "bg-emerald-300/15 text-emerald-200" : "bg-amber-300/15 text-amber-200")}>{maxPainAnalytics.ready ? "DATA FRESH" : "DATA INCOMPLETE / STALE"}</span>
+      </div>
+      <div className="mt-3 grid gap-3 sm:grid-cols-3">
+        <div className="rounded-lg bg-[#080f1b] p-3"><p className="text-[10px] text-slate-400">Estimated Max Pain</p><p className="mt-1 text-xl font-black text-white">{maxPainAnalytics.ready ? "₹" + fmt(maxPainAnalytics.maxPain) : "—"}</p><p className="text-[10px] text-slate-500">{maxPainAnalytics.ready ? (maxPainAnalytics.gap > 0 ? "+" : "") + fmt(maxPainAnalytics.gap) + " points vs Spot" : "Fresh chain + 5 paired strikes आवश्यक"}</p></div>
+        <div className="rounded-lg bg-[#080f1b] p-3"><p className="text-[10px] text-slate-400">ATM PCR · 5 nearest strikes</p><p className="mt-1 text-xl font-black text-white">{maxPainAnalytics.ready && maxPainAnalytics.atmCeOi > 0 ? maxPainAnalytics.atmPcr.toFixed(2) : "—"}</p><p className="text-[10px] text-slate-500">PE OI {fmt(maxPainAnalytics.atmPeOi)} ÷ CE OI {fmt(maxPainAnalytics.atmCeOi)}</p></div>
+        <div className="rounded-lg bg-[#080f1b] p-3"><p className="text-[10px] text-slate-400">Paired strikes · CE + PE OI</p><p className="mt-1 text-xl font-black text-white">{maxPainAnalytics.pairedStrikes}</p><p className="text-[10px] text-slate-500">{maxPainAnalytics.nearestStrikes.length ? "ATM range: " + maxPainAnalytics.nearestStrikes.map(fmt).join(", ") : "Strike data unavailable"}</p></div>
+      </div>
+      {!maxPainAnalytics.ready && <p className="mt-3 rounded-lg border border-amber-300/20 bg-amber-300/5 p-3 text-[11px] leading-5 text-amber-100">{!maxPainAnalytics.fresh ? "डेटा 20 मिनिटांपेक्षा जुना आहे किंवा timestamp उपलब्ध नाही. नवीन FYERS refresh नंतरच Max Pain / ATM PCR वापरा." : "Max Pain साठी किमान 5 strikes वर CE आणि PE दोन्ही बाजूंचे positive OI आवश्यक आहे."} हे positioning estimates आहेत; expiry settlement किंवा price direction ची हमी नाही.</p>}
+      {maxPainAnalytics.ready && <p className="mt-3 text-[10px] leading-5 text-slate-500">Max Pain हा उपलब्ध OI वर आधारित गणिती अंदाज आहे; OI मध्ये बदल आणि missing strikes मुळे तो बदलू शकतो. ATM PCR स्वतंत्र confirmation नाही आणि कोणताही BUY आदेश देत नाही.</p>}
+    </section>
     <div className="rounded-2xl border border-[#1e2e4f] bg-[#0d1527] p-4 sm:p-5">
       <h2 className="text-sm font-bold text-white">Daily Signal Accuracy · Saved Snapshot History</h2>
       <p className="mt-1 text-[11px] text-slate-400">मागील daily snapshot मधील OI + Premium signal नंतर पुढील trading-day snapshot मध्ये त्याच contract चा premium कोणत्या दिशेने बदलला ते मोजले आहे. FYERS LIVE आणि CSV snapshots दोन्ही वापरले जाऊ शकतात; हा intraday backtest नाही.</p>
