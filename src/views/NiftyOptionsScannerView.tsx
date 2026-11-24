@@ -866,12 +866,12 @@ export const NiftyOptionsScannerView: React.FC = () => {
             <span className={`rounded-md px-2 py-1 text-[10px] font-bold ${futuresBuildup && Date.now() - futuresBuildup.lastTradeAt * 1000 >= 0 && Date.now() - futuresBuildup.lastTradeAt * 1000 <= 180_000 ? 'bg-emerald-300/15 text-emerald-300' : 'bg-amber-300/10 text-amber-200'}`}>{futuresBuildup && Date.now() - futuresBuildup.lastTradeAt * 1000 >= 0 && Date.now() - futuresBuildup.lastTradeAt * 1000 <= 180_000 ? 'FRESH' : 'UNAVAILABLE / STALE'}</span>
           </div>
           <p className="mt-1 text-[10px] text-slate-500">{futuresBuildup?.symbol || 'Active NIFTY Futures contract · FYERS Market Depth'}</p>
-          {#if futuresBuildup && Date.now() - futuresBuildup.lastTradeAt * 1000 >= 0 && Date.now() - futuresBuildup.lastTradeAt * 1000 <= 180_000}
+          {futuresBuildup && Date.now() - futuresBuildup.lastTradeAt * 1000 >= 0 && Date.now() - futuresBuildup.lastTradeAt * 1000 <= 180_000 && (
             <div className="mt-2 grid grid-cols-2 gap-2">
               <div className="rounded-lg bg-slate-800/70 p-2"><p className="text-[10px] text-slate-400">Futures Price Change</p><p className={`mt-1 text-sm font-bold ${futuresBuildup.priceChange >= 0 ? 'text-emerald-300' : 'text-rose-300'}`}>{futuresBuildup.priceChange >= 0 ? '+' : ''}{fmt(futuresBuildup.priceChange)} ({futuresBuildup.priceChangePct >= 0 ? '+' : ''}{futuresBuildup.priceChangePct.toFixed(2)}%)</p></div>
               <div className="rounded-lg bg-slate-800/70 p-2"><p className="text-[10px] text-slate-400">Open Interest Change</p><p className={`mt-1 text-sm font-bold ${futuresBuildup.oiChange >= 0 ? 'text-emerald-300' : 'text-rose-300'}`}>{futuresBuildup.oiChange >= 0 ? '+' : ''}{fmt(futuresBuildup.oiChange)} ({futuresBuildup.oiChangePct >= 0 ? '+' : ''}{futuresBuildup.oiChangePct.toFixed(2)}%)</p></div>
             </div>
-          {/if}
+          )}
           <p className="mt-2 text-[10px] leading-5 text-slate-500">Price ↑ + OI ↑ = Long Buildup; Price ↓ + OI ↑ = Short Buildup; Price ↑ + OI ↓ = Short Covering; Price ↓ + OI ↓ = Long Unwinding. OI = current OI vs previous-day OI from FYERS. Stale/missing data असल्यास निष्कर्ष नाही. हा BUY/SELL signal नाही.</p>
         </div>
       </div>
