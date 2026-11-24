@@ -284,6 +284,84 @@ export default {
       }
     }
 
+    if (url.pathname === '/api/fyers/vwap' && request.method === 'GET') {
+      try {
+        if (!env.FYERS_APP_ID || !env.FYERS_TOKEN_ENCRYPTION_KEY) {
+          return response({ error: 'FYERS app or token encryption configuration is missing.' }, 503, origin);
+        }
+        const row = await env.MOTI_DB.prepare(
+          'SELECT token_iv, token_ciphertext FROM fyers_credentials WHERE id = ?1'
+        ).bind('primary').first();
+        if (!row) return response({ error: 'FYERS is not connected. Connect FYERS first.' }, 409, origin);
+        const accessToken = await decryptFyersToken(row.token_iv, row.token_ciphertext, env.FYERS_TOKEN_ENCRYPTION_KEY);
+        const authHeaders = { 'Authorization': env.FYERS_APP_ID + ':' + accessToken };
+        const futuresUrl = new URL('https://api-t1.fyers.in/data/futures-chain');
+        futuresUrl.searchParams.set('symbol', 'NSE:NIFTY50-INDEX');
+        const futuresResponse = await fetch(futuresUrl, { headers: authHeaders });
+        const futuresBody = await futuresResponse.json();
+        if (!futuresResponse.ok || futuresBody.s !== 'ok' || !Array.isArray(futuresBody.data)) {
+          return response({ error: String(futuresBody.message || 'FYERS NIFTY futures chain unavailable.') }, 502, origin);
+        }
+        const nowSeconds = Math.floor(Date.now() / 1000);
+        const contract = futuresBody.data
+          .filter(item => item && typeof item.symbol === 'string' && item.symbol.startsWith('NSE:NIFTY') && item.symbol.endsWith('FUT') && Number(item.expiry) > nowSeconds)
+          .sort((a, b) => Number(a.expiry) - Number(b.expiry))[0];
+        if (!contract) return response({ error: 'No active NIFTY futures contract found in FYERS futures chain.' }, 404, origin);
+
+        const indiaNow = new Date(Date.now() + 330 * 60 * 1000);
+        const year = indiaNow.getUTCFullYear();
+        const month = indiaNow.getUTCMonth();
+        const day = indiaNow.getUTCDate();
+        const sessionStart = Math.floor(Date.UTC(year, month, day, 3, 45, 0) / 1000);
+        const completedMinuteEnd = Math.floor(Date.now() / 60000) * 60 - 60;
+        if (completedMinuteEnd <= sessionStart) {
+          return response({ error: 'NIFTY futures VWAP साठी आजची पूर्ण candle उपलब्ध नाही.' }, 409, origin);
+        }
+        const historyUrl = new URL('https://api-t1.fyers.in/data/history');
+        historyUrl.searchParams.set('symbol', contract.symbol);
+        historyUrl.searchParams.set('resolution', '1');
+        historyUrl.searchParams.set('date_format', '0');
+        historyUrl.searchParams.set('range_from', String(sessionStart));
+        historyUrl.searchParams.set('range_to', String(completedMinuteEnd));
+        const historyResponse = await fetch(historyUrl, { headers: authHeaders });
+        const historyBody = await historyResponse.json();
+        if (!historyResponse.ok || historyBody.s !== 'ok' || !Array.isArray(historyBody.candles)) {
+          return response({ error: String(historyBody.message || 'FYERS NIFTY futures candles unavailable.') }, 502, origin);
+        }
+        const candles = historyBody.candles.filter(candle =>
+          Array.isArray(candle) && candle.length >= 6 &&
+          Number(candle[0]) >= sessionStart && Number(candle[0]) <= completedMinuteEnd &&
+          Number(candle[2]) > 0 && Number(candle[3]) > 0 && Number(candle[4]) > 0 && Number(candle[5]) > 0
+        );
+        let pv = 0;
+        let volume = 0;
+        for (const candle of candles) {
+          const typicalPrice = (Number(candle[2]) + Number(candle[3]) + Number(candle[4])) / 3;
+          const candleVolume = Number(candle[5]);
+          pv += typicalPrice * candleVolume;
+          volume += candleVolume;
+        }
+        if (!candles.length || !(volume > 0)) {
+          return response({ error: 'FYERS कडून आजच्या NIFTY futures साठी पुरेशा volume candles मिळाल्या नाहीत.' }, 409, origin);
+        }
+        const lastCandleAt = Number(candles[candles.length - 1][0]);
+        const ageSeconds = nowSeconds - (lastCandleAt + 60);
+        if (ageSeconds > 180 || ageSeconds < 0) {
+          return response({ error: 'NIFTY futures candles stale आहेत; VWAP confirmation बंद ठेवले आहे.', stale: true }, 409, origin);
+        }
+        return response({
+          symbol: contract.symbol,
+          expiry: Number(contract.expiry),
+          vwap: pv / volume,
+          candleCount: candles.length,
+          lastCandleAt,
+          updatedAt: new Date().toISOString()
+        }, 200, origin);
+      } catch (error) {
+        return response({ error: 'Unable to calculate NIFTY futures VWAP.', details: String(error?.message || error) }, 502, origin);
+      }
+    }
+
     if (url.pathname === '/api/fyers/option-chain' && request.method === 'GET') {
       try {
         if (!env.FYERS_APP_ID || !env.FYERS_TOKEN_ENCRYPTION_KEY) {
