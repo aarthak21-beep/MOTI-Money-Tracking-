@@ -6,7 +6,7 @@ import { Activity, Upload, Download, AlertTriangle, CalendarClock } from 'lucide
 type OptionRow = {
   expiry: string; strike: number; type: 'CE' | 'PE'; ltp: number;
   oi: number; changeOi: number; volume: number; iv?: number; bid?: number; ask?: number; spot: number;
-  source?: 'FYERS LIVE' | 'CSV IMPORT'; sourceUpdatedAt?: string;
+  source?: 'FYERS LIVE' | 'CSV IMPORT'; sourceUpdatedAt?: string; spotSource?: 'FYERS LIVE' | 'CHAIN UNDERLYING' | 'ESTIMATED' | 'CSV IMPORT';
 };
 const STORAGE_KEY = 'moti_nifty_options_chain_v1';
 const HISTORY_KEY = 'moti_nifty_options_history_v1';
@@ -319,7 +319,8 @@ export const NiftyOptionsScannerView: React.FC = () => {
           if (!selectedResponse.ok) throw new Error(selectedBody.error || 'Selected NIFTY expiry request failed.');
           chainData = selectedBody.data;
         }
-        const spotQuote = quoteBody.quotes?.['NSE:NIFTY50-INDEX']?.ltp;
+        const spotQuote = Number(quoteBody.quotes?.['NSE:NIFTY50-INDEX']?.ltp || 0);
+        const chainUnderlyingSpot = Number(chainData?.underlyingValue || 0);
         const rawOptions = Array.isArray(chainData?.optionsChain) ? chainData.optionsChain : [];
         const converted: OptionRow[] = rawOptions.flatMap((item: any) => {
           const optionType = String(item.option_type || '').toUpperCase();
@@ -335,17 +336,19 @@ export const NiftyOptionsScannerView: React.FC = () => {
             iv: Number(item.greeks?.iv || item.iv || 0) || undefined,
             bid: Number(item.bid ?? item.bid_price ?? item.bidPrice ?? 0) || undefined,
             ask: Number(item.ask ?? item.ask_price ?? item.askPrice ?? 0) || undefined,
-            spot: Number(spotQuote || chainData?.underlyingValue || 0)
+            spot: spotQuote > 0 ? spotQuote : chainUnderlyingSpot
           }];
         });
-        const estimatedSpot = converted[0]?.spot || estimateSpot(Array.from(new Set(converted.map(r => r.strike))).map(strike => ({
+        const parityEstimatedSpot = estimateSpot(Array.from(new Set(converted.map(r => r.strike))).map(strike => ({
           strike,
           ce: converted.find(r => r.strike === strike && r.type === 'CE')?.ltp || 0,
           pe: converted.find(r => r.strike === strike && r.type === 'PE')?.ltp || 0
         })));
+        const spotSource: OptionRow['spotSource'] = spotQuote > 0 ? 'FYERS LIVE' : chainUnderlyingSpot > 0 ? 'CHAIN UNDERLYING' : 'ESTIMATED';
+        const estimatedSpot = spotQuote > 0 ? spotQuote : chainUnderlyingSpot > 0 ? chainUnderlyingSpot : parityEstimatedSpot;
         if (!(estimatedSpot > 0) || !converted.length) throw new Error('FYERS response मध्ये वैध NIFTY spot / option rows मिळाले नाहीत.');
         const liveTimestamp = new Date().toISOString();
-        const liveRows = converted.map(row => ({ ...row, spot: estimatedSpot, source: 'FYERS LIVE' as const, sourceUpdatedAt: liveTimestamp }));
+        const liveRows = converted.map(row => ({ ...row, spot: estimatedSpot, source: 'FYERS LIVE' as const, sourceUpdatedAt: liveTimestamp, spotSource }));
         let previousLiveRows: OptionRow[] = [];
         try { previousLiveRows = JSON.parse(localStorage.getItem('moti_nifty_intraday_previous_v1') || '[]') as OptionRow[]; } catch { previousLiveRows = []; }
         setIntradayPreviousRows(previousLiveRows.filter(row => row.expiry === eligibleExpiry.date));
@@ -426,7 +429,11 @@ export const NiftyOptionsScannerView: React.FC = () => {
   const selectedExpirySource = useMemo(() => {
     const timestamps = chain.map(r => r.sourceUpdatedAt || '').filter(Boolean).sort();
     const source = chain[0]?.source;
-    return { source: source || 'LEGACY / UNKNOWN', updatedAt: timestamps[timestamps.length - 1] || '' };
+    const updatedAt = timestamps[timestamps.length - 1] || '';
+    const ageMs = updatedAt ? Date.now() - new Date(updatedAt).getTime() : Number.POSITIVE_INFINITY;
+    const storedSpotSource = chain[0]?.spotSource;
+    const spotSource = ageMs > 20 * 60 * 1000 ? 'OLD DATA' : storedSpotSource || (source === 'CSV IMPORT' ? 'CSV IMPORT' : source === 'FYERS LIVE' ? 'FYERS LIVE' : 'OLD DATA');
+    return { source: source || 'LEGACY / UNKNOWN', updatedAt, spotSource };
   }, [chain]);
   const summary = useMemo(() => {
     const ce = chain.filter(r => r.type === 'CE');
@@ -825,7 +832,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
             </label>
             <button onClick={downloadTemplate} className="inline-flex items-center gap-2 rounded-xl border border-slate-600 px-4 py-3 text-xs font-bold text-slate-200 hover:bg-white/5"><Download className="h-4 w-4" /> CSV Template</button>
           </div>
-          <p className="mt-2 text-[10px] text-slate-500">Spot रिकामा ठेवल्यास CE-PE premium parity वरून अंदाज वापरला जाईल. Full Option Chain CSV मध्ये सर्व strikes scan होतात.</p>
+          <p className="mt-2 text-[10px] text-slate-500">Spot रिकामा ठेवल्यास CE-PE premium parity वरून अंदाज वापरला जाईल. Full Option Chain CSV मध्ये सर्व strikes scan होतात. अंदाजित Spot ला FYERS LIVE म्हणून दाखवले जाणार नाही.</p>
         </details>
       </div>
     </div>
@@ -886,7 +893,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
     </section>
 
     <div className="grid gap-3 sm:grid-cols-3">
-      <div className="rounded-xl border border-[#1e2e4f] bg-[#0d1527] p-4"><p className="text-xs text-slate-400">NIFTY Spot</p><p className="mt-1 text-xl font-black text-white">{summary.spot ? fmt(summary.spot) : '—'}</p></div>
+      <div className="rounded-xl border border-[#1e2e4f] bg-[#0d1527] p-4"><div className="flex flex-wrap items-center justify-between gap-2"><p className="text-xs text-slate-400">NIFTY Spot</p><span className={'rounded-md px-2 py-1 text-[9px] font-black ' + (selectedExpirySource.spotSource === 'FYERS LIVE' ? 'bg-emerald-300/15 text-emerald-300' : selectedExpirySource.spotSource === 'CSV IMPORT' ? 'bg-amber-300/15 text-amber-300' : 'bg-slate-500/20 text-slate-300')}>{selectedExpirySource.spotSource}</span></div><p className="mt-1 text-xl font-black text-white">{summary.spot ? fmt(summary.spot) : '—'}</p><p className="mt-1 text-[10px] text-slate-500">{selectedExpirySource.updatedAt && selectedExpirySource.spotSource !== 'OLD DATA' ? 'Last updated: ' + new Date(selectedExpirySource.updatedAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) : 'जुना data · Live quote उपलब्ध नाही'}</p></div>
       <div className="rounded-xl border border-[#1e2e4f] bg-[#0d1527] p-4"><p className="text-xs text-slate-400">Put / Call OI Ratio</p><p className="mt-1 text-xl font-black text-white">{summary.pcr ? summary.pcr.toFixed(2) : '—'}</p></div>
       <div className="rounded-xl border border-[#1e2e4f] bg-[#0d1527] p-4"><p className="text-xs text-slate-400">Directional read (OI only)</p><p className={'mt-1 text-xl font-black ' + (summary.bias === 'BULLISH' ? 'text-emerald-300' : summary.bias === 'BEARISH' ? 'text-rose-300' : 'text-amber-300')}>{summary.bias}</p></div>
     </div>
