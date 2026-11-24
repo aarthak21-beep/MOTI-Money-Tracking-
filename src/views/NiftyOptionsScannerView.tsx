@@ -448,6 +448,22 @@ export const NiftyOptionsScannerView: React.FC = () => {
     return { ceOi, peOi, ceChg, peChg, pcr, bias, spot };
   }, [chain]);
   const rangeRows = useMemo(() => chain.filter(r => r.strike >= summary.spot - 600 && r.strike <= summary.spot + 600), [chain, summary.spot]);
+  const maxPainAnalytics = useMemo(() => {
+    const grouped = new Map<number, { ceOi: number; peOi: number }>();
+    chain.forEach(row => { const value = grouped.get(row.strike) || { ceOi: 0, peOi: 0 }; if (row.type === 'CE') value.ceOi += Math.max(0, row.oi); else value.peOi += Math.max(0, row.oi); grouped.set(row.strike, value); });
+    const strikes = Array.from(grouped.keys()).sort((a, b) => a - b);
+    const paired = strikes.filter(strike => (grouped.get(strike)?.ceOi || 0) > 0 && (grouped.get(strike)?.peOi || 0) > 0);
+    const candidates = strikes.map(settlement => ({ strike: settlement, pain: strikes.reduce((total, optionStrike) => { const oi = grouped.get(optionStrike)!; return total + Math.max(0, settlement - optionStrike) * oi.ceOi + Math.max(0, optionStrike - settlement) * oi.peOi; }, 0) })).sort((a, b) => a.pain - b.pain);
+    const nearest = strikes.slice().sort((a, b) => Math.abs(a - summary.spot) - Math.abs(b - summary.spot)).slice(0, 5);
+    const atmCeOi = chain.filter(row => nearest.includes(row.strike) && row.type === 'CE').reduce((sum, row) => sum + Math.max(0, row.oi), 0);
+    const atmPeOi = chain.filter(row => nearest.includes(row.strike) && row.type === 'PE').reduce((sum, row) => sum + Math.max(0, row.oi), 0);
+    const timestamps = chain.map(row => row.sourceUpdatedAt || '').filter(Boolean).sort();
+    const updatedAt = timestamps[timestamps.length - 1] || '';
+    const ageMs = updatedAt ? Date.now() - new Date(updatedAt).getTime() : Number.POSITIVE_INFINITY;
+    const fresh = ageMs >= 0 && ageMs <= 20 * 60 * 1000 && Boolean(summary.spot);
+    const ready = fresh && paired.length >= 5 && candidates.length >= 5;
+    return { maxPain: ready ? candidates[0]?.strike || 0 : 0, gap: ready ? (candidates[0]?.strike || 0) - summary.spot : 0, pairedStrikes: paired.length, atmPcr: atmCeOi > 0 ? atmPeOi / atmCeOi : 0, atmCeOi, atmPeOi, nearestStrikes: nearest.sort((a, b) => a - b), fresh, ready, updatedAt };
+  }, [chain, summary.spot]);
   const expirySnapshots = useMemo(() => history.filter(h => h.expiry === selectedExpiry || (!h.expiry && h.rows.some(r => r.expiry === selectedExpiry))), [history, selectedExpiry]);
   const latestSnapshot = expirySnapshots.slice().sort((a, b) => b.date.localeCompare(a.date))[0] || null;
   const previousSnapshot = latestSnapshot
