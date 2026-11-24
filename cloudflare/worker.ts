@@ -248,7 +248,7 @@ export default {
         ).bind('primary').first();
         if (!row) return response({ error: 'FYERS is not connected. Connect FYERS first.' }, 409, origin);
         const accessToken = await decryptFyersToken(row.token_iv, row.token_ciphertext, env.FYERS_TOKEN_ENCRYPTION_KEY);
-        const symbols = ['NSE:NIFTY50-INDEX'];
+        const symbols = ['NSE:NIFTY50-INDEX', 'NSE:INDIAVIX-INDEX'];
         const quoteUrl = new URL('https://api-t1.fyers.in/data/quotes');
         quoteUrl.searchParams.set('symbols', symbols.join(','));
         const quoteResponse = await fetch(quoteUrl, {
