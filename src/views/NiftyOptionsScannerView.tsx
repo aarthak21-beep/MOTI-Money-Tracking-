@@ -817,6 +817,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
     if(momentumAlerts.length) alerts.push(`${momentumAlerts.length} contracts मध्ये मागील snapshot पासून Price + OI momentum बदल दिसतो.`);
     return alerts;
   },[summary.pcr,summary.spot,maxCe,maxPe,momentumAlerts]);
+  const vwapFresh = Boolean(futuresVwap && Date.now() - (futuresVwap.lastCandleAt + 60) * 1000 >= 0 && Date.now() - (futuresVwap.lastCandleAt + 60) * 1000 <= 180_000);
   const paperStats = useMemo(() => {
     const closed=paperTrades.filter(t=>t.status==='CLOSED'&&t.exit!==undefined);
     const pnl=closed.reduce((v,t)=>v+((t.exit||0)-t.entry)*t.qty,0);
@@ -847,11 +848,11 @@ export const NiftyOptionsScannerView: React.FC = () => {
         <p className="mt-2 text-[10px] leading-5 text-slate-500">VIX हा volatility context आहे; direction किंवा BUY/SELL signal नाही. FYERS quote नसल्यास value दाखवली जाणार नाही.</p>
         <div className="mt-2 border-t border-slate-700 pt-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div><p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">NIFTY Futures VWAP · FYERS 1-min candles</p><p className="mt-1 text-xl font-black text-white">{futuresVwap ? '₹' + fmt(futuresVwap.value) : '—'}</p></div>
-            <span className={`rounded-md px-2 py-1 text-[10px] font-bold ${futuresVwap ? 'bg-emerald-300/15 text-emerald-300' : 'bg-amber-300/10 text-amber-200'}`}>{futuresVwap ? 'FRESH' : 'UNAVAILABLE / STALE'}</span>
+            <div><p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">NIFTY Futures VWAP · FYERS 1-min candles</p><p className="mt-1 text-xl font-black text-white">{vwapFresh && futuresVwap ? '₹' + fmt(futuresVwap.value) : '—'}</p></div>
+            <span className={`rounded-md px-2 py-1 text-[10px] font-bold ${vwapFresh ? 'bg-emerald-300/15 text-emerald-300' : 'bg-amber-300/10 text-amber-200'}`}>{vwapFresh ? 'FRESH' : 'UNAVAILABLE / STALE'}</span>
           </div>
           <p className="mt-1 text-[10px] text-slate-500">{futuresVwap ? futuresVwap.symbol + ' · completed candles only' : 'Verified live futures candles मिळाल्यावरच VWAP दाखवला जाईल.'}</p>
-          <p className="mt-2 text-xs font-bold ${futuresVwap && summary.spot > 0 ? (summary.spot > futuresVwap.value ? 'text-emerald-300' : summary.spot < futuresVwap.value ? 'text-rose-300' : 'text-slate-300') : 'text-slate-400'}">{futuresVwap && summary.spot > 0 ? (summary.spot > futuresVwap.value ? 'Spot VWAP च्या वर · Bullish context' : summary.spot < futuresVwap.value ? 'Spot VWAP च्या खाली · Bearish context' : 'Spot VWAP जवळ · Neutral context') : 'Trend confirmation unavailable'}</p>
+          <p className={`mt-2 text-xs font-bold ${vwapFresh && summary.spot > 0 ? (summary.spot > futuresVwap!.value ? 'text-emerald-300' : summary.spot < futuresVwap!.value ? 'text-rose-300' : 'text-slate-300') : 'text-slate-400'}`}>{vwapFresh && futuresVwap && summary.spot > 0 ? (summary.spot > futuresVwap.value ? 'Spot VWAP च्या वर · Bullish context' : summary.spot < futuresVwap.value ? 'Spot VWAP च्या खाली · Bearish context' : 'Spot VWAP जवळ · Neutral context') : 'Trend confirmation unavailable'}</p>
           <p className="mt-1 text-[10px] leading-5 text-slate-500">VWAP हा चालू सत्रातील Futures typical-price × volume वर आधारित context आहे. तो standalone BUY/SELL signal नाही; stale/missing data ला confirmation मानले जात नाही.</p>
         </div>
       </div>
