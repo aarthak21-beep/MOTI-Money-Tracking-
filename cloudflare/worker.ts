@@ -248,7 +248,7 @@ export default {
         ).bind('primary').first();
         if (!row) return response({ error: 'FYERS is not connected. Connect FYERS first.' }, 409, origin);
         const accessToken = await decryptFyersToken(row.token_iv, row.token_ciphertext, env.FYERS_TOKEN_ENCRYPTION_KEY);
-        const symbols = ['NSE:NIFTY50-INDEX', 'NSE:NIFTYBANK-INDEX'];
+        const symbols = ['NSE:NIFTY50-INDEX'];
         const quoteUrl = new URL('https://api-t1.fyers.in/data/quotes');
         quoteUrl.searchParams.set('symbols', symbols.join(','));
         const quoteResponse = await fetch(quoteUrl, {
@@ -290,7 +290,8 @@ export default {
           return response({ error: 'FYERS app or token encryption configuration is missing.' }, 503, origin);
         }
         const indexKey = (url.searchParams.get('index') || 'NIFTY').toUpperCase();
-        const symbols = { NIFTY: 'NSE:NIFTY50-INDEX', BANKNIFTY: 'NSE:NIFTYBANK-INDEX' };
+        if (indexKey === 'BANKNIFTY') return response({ error: 'BANKNIFTY data requests are temporarily disabled.' }, 410, origin);
+        const symbols = { NIFTY: 'NSE:NIFTY50-INDEX' };
         const symbol = symbols[indexKey];
         if (!symbol) return response({ error: 'Unsupported option-chain index.' }, 400, origin);
         const rawCount = Number(url.searchParams.get('strikecount') || 10);
