@@ -266,6 +266,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
 
   const [liveStatus, setLiveStatus] = useState('FYERS live status तपासत आहे…');
   const [liveUpdatedAt, setLiveUpdatedAt] = useState<string | null>(null);
+  const [indiaVix, setIndiaVix] = useState<{ value: number; updatedAt: string } | null>(null);
   const [intradayPreviousRows, setIntradayPreviousRows] = useState<OptionRow[]>(() => { try { return JSON.parse(localStorage.getItem('moti_nifty_intraday_previous_v1') || '[]') as OptionRow[]; } catch { return []; } });
   const liveRequestBusy = useRef(false);
   const selectedExpiryForLiveRef = useRef('');
@@ -300,6 +301,8 @@ export const NiftyOptionsScannerView: React.FC = () => {
         ]);
         const firstBody = await chainResponse.json();
         const quoteBody = await quoteResponse.json();
+        const vixValue = Number(quoteBody.quotes?.['NSE:INDIAVIX-INDEX']?.ltp || 0);
+        setIndiaVix(vixValue > 0 ? { value: vixValue, updatedAt: String(quoteBody.updatedAt || new Date().toISOString()) } : null);
         if (!chainResponse.ok) throw new Error(firstBody.error || 'FYERS NIFTY option-chain request failed.');
         if (!quoteResponse.ok) throw new Error(quoteBody.error || 'FYERS NIFTY spot quote request failed.');
         const expiryData = Array.isArray(firstBody.data?.expiryData) ? firstBody.data.expiryData : [];
@@ -830,6 +833,14 @@ export const NiftyOptionsScannerView: React.FC = () => {
         <div className="flex flex-wrap items-center justify-between gap-2"><span className="font-bold">FYERS Auto Live · 15 min · 09:15–15:30 IST</span><span>{liveStatus}</span></div>
         {liveUpdatedAt && <p className="mt-1 text-[10px] text-slate-400">Last response: {new Date(liveUpdatedAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })} · Cloud saved</p>}
         <p className="mt-1 text-[10px] text-slate-500">निवडलेली expiry refresh होते. Scanner tab उघडा असणे आवश्यक; browser बंद / suspended असल्यास refresh थांबतो.</p>
+      </div>
+      <div className="mt-3 rounded-xl border border-slate-700 bg-[#080f1b] p-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div><p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">India VIX · FYERS LIVE</p><p className="mt-1 text-xl font-black text-white">{indiaVix ? indiaVix.value.toFixed(2) : '—'}</p></div>
+          <span className={`rounded-md px-2 py-1 text-[10px] font-bold ${indiaVix && Date.now() - new Date(indiaVix.updatedAt).getTime() <= 20 * 60 * 1000 ? 'bg-emerald-300/15 text-emerald-300' : 'bg-amber-300/10 text-amber-200'}`}>{indiaVix && Date.now() - new Date(indiaVix.updatedAt).getTime() <= 20 * 60 * 1000 ? 'FRESH' : 'UNAVAILABLE / STALE'}</span>
+        </div>
+        <p className="mt-2 text-[10px] leading-5 text-slate-500">VIX हा volatility context आहे; direction किंवा BUY/SELL signal नाही. FYERS quote नसल्यास value दाखवली जाणार नाही.</p>
+        <p className="mt-1 text-[10px] text-slate-500">VWAP: उपलब्ध नाही — NIFTY spot index ला स्वतःचा traded volume नसतो. Futures contract + candle-volume feed जोडल्याशिवाय VWAP proxy दाखवला जाणार नाही.</p>
       </div>
       <div className="mt-4 rounded-xl border border-slate-700 bg-[#080f1b] p-3">
         <div className="flex flex-wrap items-center gap-2 text-xs">
