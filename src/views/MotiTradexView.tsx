@@ -52,11 +52,11 @@ export const MotiTradexView: React.FC = () => {
   const [quoteBusy, setQuoteBusy] = useState(false);
   const [quoteError, setQuoteError] = useState('');
   type OptionChainData = { callOi?: number; putOi?: number; expiryData?: Array<{ date: string; expiry: string }>; indiavixData?: { ltp?: number; ltpchp?: number }; optionsChain?: Array<{ strike_price: number; option_type: string; ltp?: number; ltpch?: number; ltpchp?: number; oi?: number; oich?: number; oichp?: number; volume?: number; bid?: number; ask?: number; greeks?: { iv?: number; delta?: number; gamma?: number; theta?: number; vega?: number } }> };
-  const [optionIndex, setOptionIndex] = useState<'NIFTY' | 'BANKNIFTY'>('NIFTY');
+  const optionIndex = 'NIFTY' as const;
   const [optionExpiry, setOptionExpiry] = useState('');
   const [optionChain, setOptionChain] = useState<OptionChainData | null>(null);
   // FYERS index option-chain OI/volume values are quantity units; show NSE-style contracts.
-  const optionChainLotSize = optionIndex === 'NIFTY' ? 65 : 30;
+  const optionChainLotSize = 65;
   const [optionChainUpdatedAt, setOptionChainUpdatedAt] = useState<string | null>(null);
   const [optionChainBusy, setOptionChainBusy] = useState(false);
   const [optionChainError, setOptionChainError] = useState('');
@@ -67,7 +67,7 @@ export const MotiTradexView: React.FC = () => {
   const [paperPrefillNote, setPaperPrefillNote] = useState('');
   const [tradeFilter, setTradeFilter] = useState<'ALL' | 'OPEN' | 'CLOSED'>('ALL');
   const [tradeSearch, setTradeSearch] = useState('');
-  const [tradeIndexFilter, setTradeIndexFilter] = useState<'ALL' | 'NIFTY' | 'BANKNIFTY' | 'SENSEX'>('ALL');
+  const [tradeIndexFilter, setTradeIndexFilter] = useState<'ALL' | 'NIFTY' | 'SENSEX'>('ALL');
   const [dailyLossLimit, setDailyLossLimit] = useState(() => localStorage.getItem('moti_tradex_daily_loss_limit') || '5000');
   const [maxOpenTrades, setMaxOpenTrades] = useState(() => localStorage.getItem('moti_tradex_max_open_trades') || '5');
   const backupInputRef = useRef<HTMLInputElement>(null);
@@ -105,7 +105,7 @@ export const MotiTradexView: React.FC = () => {
     } finally { setQuoteBusy(false); }
   };
 
-  const fetchOptionChain = async (requestIndex: 'NIFTY' | 'BANKNIFTY' = optionIndex, requestExpiry: string = optionExpiry, force = false) => {
+  const fetchOptionChain = async (requestExpiry: string = optionExpiry, force = false) => {
     if (!fyersConnected || !isIndianMarketOpenNow()) return;
     if (optionChainAbort.current && !force) return;
     optionChainAbort.current?.abort();
@@ -117,7 +117,7 @@ export const MotiTradexView: React.FC = () => {
     try {
       const jwt = await getAppwriteJwt();
       if (controller.signal.aborted || requestId !== optionChainRequestId.current) return;
-      const params = new URLSearchParams({ index: requestIndex, strikecount: '10' });
+      const params = new URLSearchParams({ index: 'NIFTY', strikecount: '10' });
       if (requestExpiry) params.set('timestamp', requestExpiry);
       const res = await fetch(`${CLOUD_WORKER_URL}/api/fyers/option-chain?${params.toString()}`, {
         headers: { authorization: `Bearer ${jwt}` }, cache: 'no-store', signal: controller.signal
@@ -129,21 +129,21 @@ export const MotiTradexView: React.FC = () => {
       // This timestamp is when MOTI received the response, not an exchange tick timestamp.
       setOptionChainUpdatedAt(body.updatedAt || new Date().toISOString());
       const expiries = body.data?.expiryData || [];
-      if (requestIndex === 'NIFTY') {
+      {
         niftyExpiryRotation.current = expiries.slice(0, 5).map((item: { expiry: string }) => String(item.expiry));
         const activePosition = niftyExpiryRotation.current.indexOf(String(requestExpiry));
         if (activePosition >= 0) niftyExpiryCursor.current = activePosition;
       }
       const activeExpiry = expiries.find((item: { date: string; expiry: string }) => String(item.expiry) === requestExpiry)
         || (!requestExpiry ? expiries[0] : undefined);
-      if (!requestExpiry && expiries.length && requestIndex === optionIndex) setOptionExpiry(String(expiries[0].expiry));
+      if (!requestExpiry && expiries.length) setOptionExpiry(String(expiries[0].expiry));
       // Never apply a fallback expiry's prices to positions from a different selected expiry.
       if (activeExpiry?.date) {
         const parts = activeExpiry.date.split('-');
         const expiryISO = parts.length === 3 ? `${parts[2]}-${parts[1]}-${parts[0]}` : '';
         const rows = body.data?.optionsChain || [];
         if (expiryISO && rows.length) setOptions(old => old.map(trade => {
-          if (trade.status === 'CLOSED' || trade.index !== requestIndex || trade.expiry !== expiryISO) return trade;
+          if (trade.status === 'CLOSED' || trade.index !== 'NIFTY' || trade.expiry !== expiryISO) return trade;
           const quote = rows.find((row: { strike_price: number; option_type: string; ltp?: number }) => row.strike_price === trade.strike && row.option_type === trade.side);
           return typeof quote?.ltp === 'number' ? { ...trade, currentPremium: quote.ltp } : trade;
         }));
@@ -164,15 +164,15 @@ export const MotiTradexView: React.FC = () => {
     const selectedExpiry = optionChain?.expiryData?.find(item => item.expiry === optionExpiry);
     const dateParts = selectedExpiry?.date?.split('-') || [];
     const isoExpiry = dateParts.length === 3 ? `${dateParts[2]}-${dateParts[1]}-${dateParts[0]}` : '';
-    setIndex(optionIndex);
+    setIndex('NIFTY');
     setSide(contractSide);
     setStrike(String(strikePrice));
     setExpiry(isoExpiry);
     setPremium(String(ltp));
     setCurrentPremium(String(ltp));
     setLots('1');
-    setLotSize(String(INDEX_LOT_SIZES[optionIndex]));
-    setPaperPrefillNote(`${optionIndex} ${strikePrice} ${contractSide} निवडले. Premium आणि lot size (${INDEX_LOT_SIZES[optionIndex]}) auto-fill झाले.`);
+    setLotSize(String(INDEX_LOT_SIZES.NIFTY));
+    setPaperPrefillNote(`NIFTY ${strikePrice} ${contractSide} निवडले. Premium आणि lot size (${INDEX_LOT_SIZES.NIFTY}) auto-fill झाले.`);
     document.getElementById('moti-paper-trade-form')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
   };
 
@@ -198,7 +198,7 @@ export const MotiTradexView: React.FC = () => {
 
   useEffect(() => {
     if (!fyersConnected) return;
-    if (isIndianMarketOpenNow()) void fetchOptionChain(optionIndex, optionExpiry, true);
+    if (isIndianMarketOpenNow()) void fetchOptionChain(optionExpiry, true);
     const refreshMs = optionIndex === 'NIFTY' ? 60000 : 600000;
     const timer = window.setInterval(() => {
       if (!isIndianMarketOpenNow()) return;
@@ -206,11 +206,11 @@ export const MotiTradexView: React.FC = () => {
         const expiries = niftyExpiryRotation.current;
         if (expiries.length > 1) {
           niftyExpiryCursor.current = (niftyExpiryCursor.current + 1) % expiries.length;
-          void fetchOptionChain('NIFTY', expiries[niftyExpiryCursor.current]);
+          void fetchOptionChain(expiries[niftyExpiryCursor.current]);
           return;
         }
       }
-      void fetchOptionChain(optionIndex, optionExpiry);
+      void fetchOptionChain(optionExpiry);
     }, refreshMs);
     return () => {
       window.clearInterval(timer);
@@ -271,7 +271,7 @@ export const MotiTradexView: React.FC = () => {
     return () => window.clearTimeout(timer);
   }, [portfolioCloudReady, holdings, options, dailyLossLimit, maxOpenTrades]);
 
-  const filteredOptions = options.filter(o => (tradeFilter === 'ALL' || (tradeFilter === 'CLOSED' ? o.status === 'CLOSED' : o.status !== 'CLOSED')) && (tradeIndexFilter === 'ALL' || o.index === tradeIndexFilter) && (!tradeSearch.trim() || `${o.index} ${o.side} ${o.strike} ${o.expiry}`.toLowerCase().includes(tradeSearch.trim().toLowerCase())));
+  const filteredOptions = options.filter(o => (tradeFilter === 'ALL' || (tradeFilter === 'CLOSED' ? o.status === 'CLOSED' : o.status !== 'CLOSED')) && (o.index !== 'BANKNIFTY' && (tradeIndexFilter === 'ALL' || o.index === tradeIndexFilter)) && (!tradeSearch.trim() || `${o.index} ${o.side} ${o.strike} ${o.expiry}`.toLowerCase().includes(tradeSearch.trim().toLowerCase())));
   const closedPaperTrades = options.filter(o => o.status === 'CLOSED');
   const closedTradePnls = closedPaperTrades.map(o => ((o.exitPremium ?? o.currentPremium) - o.premium) * o.lots * o.lotSize);
   const winningPaperTrades = closedTradePnls.filter(pnl => pnl > 0).length;
@@ -439,13 +439,13 @@ export const MotiTradexView: React.FC = () => {
 
     <section className="rounded-2xl border border-cyan-300/20 bg-[#0d1527] p-4 sm:p-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div><h2 className="text-sm font-bold text-white">NIFTY 50 + BANKNIFTY · FYERS Quotes</h2>
-          <p className="mt-1 text-xs text-slate-400">दोन्ही index चे market-data quote snapshots. दर 60 सेकंदांनी automatic refresh; order placement नाही.</p>
+        <div><h2 className="text-sm font-bold text-white">NIFTY 50 · FYERS Quotes</h2>
+          <p className="mt-1 text-xs text-slate-400">NIFTY market-data quote snapshot. दर 60 सेकंदांनी automatic refresh; order placement नाही.</p>
         </div>
         <button type="button" onClick={() => void fetchIndexQuotes()} disabled={quoteBusy || !fyersConnected || !isIndianMarketOpenNow()} className="rounded-xl bg-cyan-300 px-3 py-2 text-xs font-bold text-slate-950 disabled:opacity-50">{quoteBusy ? 'Fetching…' : 'Refresh Quotes'}</button>
       </div>
       <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2">
-        {([{ key: 'NSE:NIFTY50-INDEX', label: 'NIFTY 50' }, { key: 'NSE:NIFTYBANK-INDEX', label: 'BANKNIFTY' }] as const).map(item => {
+        {([{ key: 'NSE:NIFTY50-INDEX', label: 'NIFTY 50' }] as const).map(item => {
           const q = indexQuotes[item.key];
           return <div key={item.key} className="rounded-xl border border-white/10 bg-[#080f1b] p-3">
             <p className="text-xs font-bold text-cyan-300">{item.label}</p>
@@ -465,17 +465,11 @@ export const MotiTradexView: React.FC = () => {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-sm font-bold text-white">Live Option Chain · FYERS</h2>
-          <p className="mt-1 text-xs text-slate-400">NIFTY: 5 expiry rotation (दर 1 मिनिटाला पुढची expiry) · BANKNIFTY: दर 10 मिनिटांनी · ATM ±10 strikes.</p>
+          <p className="mt-1 text-xs text-slate-400">NIFTY: 5 expiry rotation (दर 1 मिनिटाला पुढची expiry) · ATM ±10 strikes.</p>
         </div>
-        <button type="button" onClick={() => void fetchOptionChain(optionIndex, optionExpiry, true)} disabled={optionChainBusy || !fyersConnected || !isIndianMarketOpenNow()} className="rounded-xl bg-cyan-300 px-3 py-2 text-xs font-bold text-slate-950 disabled:opacity-50">{optionChainBusy ? 'Fetching…' : 'Refresh Chain'}</button>
+        <button type="button" onClick={() => void fetchOptionChain(optionExpiry, true)} disabled={optionChainBusy || !fyersConnected || !isIndianMarketOpenNow()} className="rounded-xl bg-cyan-300 px-3 py-2 text-xs font-bold text-slate-950 disabled:opacity-50">{optionChainBusy ? 'Fetching…' : 'Refresh Chain'}</button>
       </div>
       <div className="mt-4 flex flex-wrap items-end gap-4">
-        <div>
-          <p className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-slate-400">Index निवडा</p>
-          <div className="flex gap-2" role="group" aria-label="Option chain index">
-            {(['NIFTY', 'BANKNIFTY'] as const).map(item => <button key={item} type="button" aria-pressed={optionIndex === item} onClick={() => { if (optionIndex !== item) { optionChainAbort.current?.abort(); optionChainRequestId.current += 1; setOptionChain(null); setOptionExpiry(''); setOptionChainUpdatedAt(null); setOptionChainError(''); setOptionChainBusy(false); setOptionIndex(item); } }} className={`rounded-xl border px-4 py-2 text-xs font-bold transition ${optionIndex === item ? 'border-cyan-300 bg-cyan-300 text-slate-950' : 'border-slate-700 bg-[#080f1b] text-slate-300 hover:border-cyan-300/60'}`}>{item}</button>)}
-          </div>
-        </div>
         <div>
           <label htmlFor="moti-option-expiry" className="mb-2 block text-[11px] font-semibold uppercase tracking-wide text-slate-400">Expiry Date</label>
           <select id="moti-option-expiry" aria-label="Option expiry" value={optionExpiry} onChange={e => setOptionExpiry(e.target.value)} disabled={!optionChain?.expiryData?.length} className="min-w-44 rounded-xl border border-slate-700 bg-[#080f1b] px-3 py-2.5 text-xs text-white disabled:opacity-50">
@@ -510,7 +504,7 @@ export const MotiTradexView: React.FC = () => {
         </table>
       </div>}
       {optionChain && <p className="mt-2 text-[10px] text-slate-500">OI आणि Volume Contracts मध्ये दाखवले आहेत (FYERS quantity ÷ {optionChainLotSize} lot size). LTP, Change% आणि IV मध्ये conversion नाही.</p>}
-      {optionChainUpdatedAt && <p className="mt-3 text-[11px] text-slate-500">MOTI response received: {new Date(optionChainUpdatedAt).toLocaleString('en-IN')} · Auto refresh: {optionIndex === 'NIFTY' ? '5 expiry rotation / 60 sec' : '10 min'} · Exchange tick-time may differ</p>}
+      {optionChainUpdatedAt && <p className="mt-3 text-[11px] text-slate-500">MOTI response received: {new Date(optionChainUpdatedAt).toLocaleString('en-IN')} · Auto refresh: 5 expiry rotation / 60 sec · Exchange tick-time may differ</p>}
     </section>
 
     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
@@ -570,7 +564,7 @@ export const MotiTradexView: React.FC = () => {
         <p className="mt-2 text-[10px] text-slate-500">हा अंदाज expiry intrinsic value वर आहे. Brokerage, STT, taxes, slippage आणि expiry पूर्वीचा time value यात धरलेला नाही. Long option मध्ये कमाल तोटा भरलेला premium असतो; हा simulator paper planning साठी आहे, market prediction नाही.</p>
       </section>
       <form onSubmit={addOption} className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <select value={index} onChange={e=>setIndex(e.target.value as OptionTrade['index'])} className="rounded-xl border border-slate-700 bg-[#080f1b] px-3 py-3 text-sm text-white"><option>NIFTY</option><option>BANKNIFTY</option><option>SENSEX</option></select>
+        <select value={index} onChange={e=>setIndex(e.target.value as OptionTrade['index'])} className="rounded-xl border border-slate-700 bg-[#080f1b] px-3 py-3 text-sm text-white"><option>NIFTY</option><option>SENSEX</option></select>
         <select value={side} onChange={e=>setSide(e.target.value as OptionTrade['side'])} className="rounded-xl border border-slate-700 bg-[#080f1b] px-3 py-3 text-sm text-white"><option value="CE">CE</option><option value="PE">PE</option></select>
         <input type="number" min="1" step="0.05" value={strike} onChange={e=>setStrike(e.target.value)} placeholder="Strike Price" required className="rounded-xl border border-slate-700 bg-[#080f1b] px-3 py-3 text-sm text-white" />
         <input type="date" value={expiry} onChange={e=>setExpiry(e.target.value)} required className="rounded-xl border border-slate-700 bg-[#080f1b] px-3 py-3 text-sm text-white" />
@@ -588,7 +582,7 @@ export const MotiTradexView: React.FC = () => {
         {optionChainStale ? <p className="mt-2 text-amber-300">FYERS Option Chain डेटा 2 मिनिटांपेक्षा जुना आहे. नवीन डेटा येईपर्यंत Paper Buy बंद आहे.</p> : dailyLossLimitReached ? <p className="mt-2 text-rose-300">Daily Loss Limit पूर्ण झाली आहे. आज नवीन Paper Buy बंद आहे.</p> : openTradeLimitReached ? <p className="mt-2 text-rose-300">Maximum Open Trades limit पूर्ण झाली आहे.</p> : !draftOptionValid ? <p className="mt-2 text-slate-500">Paper Buy करण्यापूर्वी सर्व तपशील भरा.</p> : !draftOptionAffordable ? <p className="mt-2 text-rose-300">Available balance अपुरा आहे. Lots किंवा Lot Size कमी करा.</p> : <p className="mt-2 text-emerald-300">Balance पुरेसा आहे. हा simulated paper trade असेल.</p>}
       </div>
       <p className="mt-2 text-[11px] text-slate-500">Option Chain मधील निवडलेल्या index आणि expiry शी जुळणाऱ्या paper trades चे Current Premium chain refresh वर आपोआप update होईल. इतर expiry/index साठी price manually update करा. ही फक्त simulated paper trade आहे; कोणताही broker order जात नाही.</p>
-      {options.length > 0 && <div className="mt-3 flex flex-wrap gap-2"><input value={tradeSearch} onChange={e=>setTradeSearch(e.target.value)} placeholder="Search index / CE-PE / strike / expiry" className="min-w-56 flex-1 rounded-lg border border-slate-700 bg-[#080f1b] px-3 py-2 text-xs text-white"/><select value={tradeIndexFilter} onChange={e=>setTradeIndexFilter(e.target.value as typeof tradeIndexFilter)} className="rounded-lg border border-slate-700 bg-[#080f1b] px-3 py-2 text-xs text-white"><option value="ALL">All Indices</option><option value="NIFTY">NIFTY</option><option value="BANKNIFTY">BANKNIFTY</option><option value="SENSEX">SENSEX</option></select></div>}
+      {options.length > 0 && <div className="mt-3 flex flex-wrap gap-2"><input value={tradeSearch} onChange={e=>setTradeSearch(e.target.value)} placeholder="Search index / CE-PE / strike / expiry" className="min-w-56 flex-1 rounded-lg border border-slate-700 bg-[#080f1b] px-3 py-2 text-xs text-white"/><select value={tradeIndexFilter} onChange={e=>setTradeIndexFilter(e.target.value as typeof tradeIndexFilter)} className="rounded-lg border border-slate-700 bg-[#080f1b] px-3 py-2 text-xs text-white"><option value="ALL">All Indices</option><option value="NIFTY">NIFTY</option><option value="SENSEX">SENSEX</option></select></div>}
       {options.length > 0 && <div className="mt-4 overflow-x-auto"><table className="w-full min-w-[980px] text-left text-xs"><thead className="text-slate-400"><tr>{['Contract','Strike','Expiry','Strategy','Entry Note','Exit Note','Buy Premium','Current Premium','Exit Premium','Lots × Lot Size','Investment','P&L','P&L %','Status','Closed At',''].map(x=><th key={x} className="p-2">{x}</th>)}</tr></thead><tbody>{filteredOptions.map(o=>{const qty=o.lots*o.lotSize;const pnl=((o.status === 'CLOSED' ? (o.exitPremium ?? o.currentPremium) : o.currentPremium)-o.premium)*qty;return <tr key={o.id} className="border-t border-slate-700 text-slate-200"><td className="p-2 font-bold text-white">{o.index} {o.side}</td><td className="p-2">{money(o.strike)}</td><td className="p-2">{o.expiry}</td><td className="p-2"><select aria-label="Trade strategy" value={o.strategy || 'Other'} onChange={e=>updateTradeJournal(o.id,'strategy',e.target.value)} className="max-w-32 rounded bg-[#080f1b] px-2 py-1 text-white"><option>Breakout</option><option>Pullback</option><option>Reversal</option><option>Trend Following</option><option>Support / Resistance</option><option>Hedging</option><option>Other</option></select></td><td className="p-2"><input aria-label="Entry note" maxLength={240} value={o.entryNote || ''} onChange={e=>updateTradeJournal(o.id,'entryNote',e.target.value)} placeholder="Why entered?" className="w-36 rounded bg-[#080f1b] px-2 py-1 text-white" /></td><td className="p-2"><input aria-label="Exit note" maxLength={240} value={o.exitNote || ''} onChange={e=>updateTradeJournal(o.id,'exitNote',e.target.value)} placeholder="Exit lesson" className="w-36 rounded bg-[#080f1b] px-2 py-1 text-white" /></td><td className="p-2">₹{money(o.premium)}</td><td className="p-2"><input aria-label="Current option premium" type="number" min="0" step="0.05" value={o.currentPremium} disabled={o.status === 'CLOSED'} onChange={e=>{const v=Number(e.target.value);if(Number.isFinite(v)&&v>=0)setOptions(old=>old.map(x=>x.id===o.id?{...x,currentPremium:v}:x));}} className="w-24 rounded bg-[#080f1b] px-2 py-1 text-white disabled:opacity-60" /></td><td className="p-2">{o.status === 'CLOSED' ? `₹${money(o.exitPremium ?? o.currentPremium)}` : '—'}</td><td className="p-2">{o.lots} × {o.lotSize}</td><td className="p-2">₹{money(o.premium*qty)}</td><td className={`p-2 font-bold ${pnl>=0?'text-emerald-300':'text-rose-300'}`}>{pnl<0?'-':''}₹{money(Math.abs(pnl))}</td><td className={`p-2 font-semibold ${pnl>=0?'text-emerald-300':'text-rose-300'}`}>{((pnl/(o.premium*qty))*100).toFixed(2)}%</td><td className="p-2"><span className={`rounded-full px-2 py-1 text-[10px] font-bold ${o.status === 'CLOSED' ? 'bg-slate-700 text-slate-300' : 'bg-emerald-300/10 text-emerald-300'}`}>{o.status === 'CLOSED' ? 'CLOSED' : 'OPEN'}</span></td><td className="p-2 whitespace-nowrap">{o.closedAt ? new Date(o.closedAt).toLocaleString('en-IN') : '—'}</td><td className="p-2"><div className="flex items-center gap-2">{o.status !== 'CLOSED' && <button type="button" onClick={()=>{if(window.confirm('या trade ला current premium वर close करायचे?'))closeOption(o.id);}} className="rounded px-2 py-1 text-amber-200 hover:bg-amber-300/10">Close</button>}<button type="button" onClick={()=>{if(window.confirm('हा trade history मधून कायमचा काढायचा?'))setOptions(old=>old.filter(x=>x.id!==o.id));}} aria-label="Remove option" className="rounded p-1 text-rose-300"><Trash2 className="h-4 w-4"/></button></div></td></tr>;})}</tbody></table>{filteredOptions.length === 0 && <p className="py-5 text-center text-xs text-slate-400">या filter मध्ये कोणतेही trades नाहीत.</p>}</div>}
     </section>
     <section className="rounded-2xl border border-white/10 bg-[#0d1527] p-4 sm:p-5">
