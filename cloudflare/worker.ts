@@ -362,6 +362,82 @@ export default {
       }
     }
 
+    if (url.pathname === '/api/fyers/futures-buildup' && request.method === 'GET') {
+      try {
+        if (!env.FYERS_APP_ID || !env.FYERS_TOKEN_ENCRYPTION_KEY) {
+          return response({ error: 'FYERS app or token encryption configuration is missing.' }, 503, origin);
+        }
+        const row = await env.MOTI_DB.prepare(
+          'SELECT token_iv, token_ciphertext FROM fyers_credentials WHERE id = ?1'
+        ).bind('primary').first();
+        if (!row) return response({ error: 'FYERS is not connected. Connect FYERS first.' }, 409, origin);
+        const accessToken = await decryptFyersToken(row.token_iv, row.token_ciphertext, env.FYERS_TOKEN_ENCRYPTION_KEY);
+        const authHeaders = { 'Authorization': env.FYERS_APP_ID + ':' + accessToken };
+        const futuresUrl = new URL('https://api-t1.fyers.in/data/futures-chain');
+        futuresUrl.searchParams.set('symbol', 'NSE:NIFTY50-INDEX');
+        const futuresResponse = await fetch(futuresUrl, { headers: authHeaders });
+        const futuresBody = await futuresResponse.json();
+        if (!futuresResponse.ok || futuresBody.s !== 'ok' || !Array.isArray(futuresBody.data)) {
+          return response({ error: String(futuresBody.message || 'FYERS NIFTY futures chain unavailable.') }, 502, origin);
+        }
+        const nowSeconds = Math.floor(Date.now() / 1000);
+        const contract = futuresBody.data
+          .filter(item => item && typeof item.symbol === 'string' && item.symbol.startsWith('NSE:NIFTY') && item.symbol.endsWith('FUT') && Number(item.expiry) > nowSeconds)
+          .sort((a, b) => Number(a.expiry) - Number(b.expiry))[0];
+        if (!contract) return response({ error: 'No active NIFTY futures contract found in FYERS futures chain.' }, 404, origin);
+
+        const depthUrl = new URL('https://api-t1.fyers.in/data/depth');
+        depthUrl.searchParams.set('symbol', contract.symbol);
+        depthUrl.searchParams.set('ohlcv_flag', '1');
+        const depthResponse = await fetch(depthUrl, { headers: authHeaders });
+        const depthBody = await depthResponse.json();
+        const depth = depthBody?.d?.[contract.symbol];
+        if (!depthResponse.ok || depthBody.s !== 'ok' || !depth) {
+          return response({ error: String(depthBody.message || 'FYERS NIFTY futures market depth unavailable.') }, 502, origin);
+        }
+        const ltp = Number(depth.ltp || 0);
+        const previousClose = Number(depth.c || 0);
+        const oi = Number(depth.oi || 0);
+        const previousOi = Number(depth.pdoi || 0);
+        const lastTradeAt = Number(depth.ltt || 0);
+        if (depth.oiflag !== true || !(oi > 0) || !(previousOi > 0) || !(ltp > 0) || !(previousClose > 0) || !(lastTradeAt > 0)) {
+          return response({ error: 'FYERS कडून Futures OI / previous-day OI / price timestamp अपूर्ण आहे. Buildup उपलब्ध नाही.' }, 409, origin);
+        }
+        const ageSeconds = nowSeconds - lastTradeAt;
+        if (ageSeconds < 0 || ageSeconds > 180) {
+          return response({ error: 'NIFTY Futures OI / price stale आहे; buildup confirmation बंद आहे.', stale: true }, 409, origin);
+        }
+        const priceChange = ltp - previousClose;
+        const oiChange = oi - previousOi;
+        const priceChangePct = previousClose ? priceChange / previousClose * 100 : 0;
+        const oiChangePct = previousOi ? oiChange / previousOi * 100 : 0;
+        let classification = 'NEUTRAL';
+        let label = 'Neutral / mixed';
+        if (priceChange > 0 && oiChange > 0) { classification = 'LONG_BUILDUP'; label = 'Long Buildup'; }
+        else if (priceChange < 0 && oiChange > 0) { classification = 'SHORT_BUILDUP'; label = 'Short Buildup'; }
+        else if (priceChange > 0 && oiChange < 0) { classification = 'SHORT_COVERING'; label = 'Short Covering'; }
+        else if (priceChange < 0 && oiChange < 0) { classification = 'LONG_UNWINDING'; label = 'Long Unwinding'; }
+        return response({
+          symbol: contract.symbol,
+          expiry: Number(contract.expiry),
+          ltp,
+          previousClose,
+          priceChange,
+          priceChangePct,
+          oi,
+          previousOi,
+          oiChange,
+          oiChangePct,
+          classification,
+          label,
+          lastTradeAt,
+          updatedAt: new Date().toISOString()
+        }, 200, origin);
+      } catch (error) {
+        return response({ error: 'Unable to fetch NIFTY futures buildup context.', details: String(error?.message || error) }, 502, origin);
+      }
+    }
+
     if (url.pathname === '/api/fyers/option-chain' && request.method === 'GET') {
       try {
         if (!env.FYERS_APP_ID || !env.FYERS_TOKEN_ENCRYPTION_KEY) {
