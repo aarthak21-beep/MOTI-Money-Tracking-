@@ -268,6 +268,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
   const [liveUpdatedAt, setLiveUpdatedAt] = useState<string | null>(null);
   const [indiaVix, setIndiaVix] = useState<{ value: number; updatedAt: string } | null>(null);
   const [futuresVwap, setFuturesVwap] = useState<{ value: number; symbol: string; updatedAt: string; lastCandleAt: number } | null>(null);
+  const [futuresBuildup, setFuturesBuildup] = useState<{ symbol: string; ltp: number; priceChange: number; priceChangePct: number; oi: number; previousOi: number; oiChange: number; oiChangePct: number; classification: string; label: string; lastTradeAt: number } | null>(null);
   const [intradayPreviousRows, setIntradayPreviousRows] = useState<OptionRow[]>(() => { try { return JSON.parse(localStorage.getItem('moti_nifty_intraday_previous_v1') || '[]') as OptionRow[]; } catch { return []; } });
   const liveRequestBusy = useRef(false);
   const selectedExpiryForLiveRef = useRef('');
@@ -296,14 +297,17 @@ export const NiftyOptionsScannerView: React.FC = () => {
       try {
         const jwt = await getAppwriteJwt();
         const headers = { authorization: `Bearer ${jwt}` };
-        const [chainResponse, quoteResponse, vwapResponse] = await Promise.all([
+        const [chainResponse, quoteResponse, vwapResponse, buildupResponse] = await Promise.all([
           fetch(`${workerUrl}/api/fyers/option-chain?index=NIFTY&strikecount=50`, { headers, cache: 'no-store' }),
           fetch(`${workerUrl}/api/fyers/quote`, { headers, cache: 'no-store' }),
-          fetch(`${workerUrl}/api/fyers/vwap`, { headers, cache: 'no-store' }).catch(() => null)
+          fetch(`${workerUrl}/api/fyers/vwap`, { headers, cache: 'no-store' }).catch(() => null),
+          fetch(`${workerUrl}/api/fyers/futures-buildup`, { headers, cache: 'no-store' }).catch(() => null)
         ]);
         const vwapBody = vwapResponse ? await vwapResponse.json().catch(() => ({})) : {};
         const vwapValue = Number(vwapBody.vwap || 0);
         setFuturesVwap(vwapResponse?.ok && vwapValue > 0 && Number(vwapBody.lastCandleAt) > 0 ? { value: vwapValue, symbol: String(vwapBody.symbol || ''), updatedAt: String(vwapBody.updatedAt || ''), lastCandleAt: Number(vwapBody.lastCandleAt) } : null);
+        const buildupBody = buildupResponse ? await buildupResponse.json().catch(() => ({})) : {};
+        setFuturesBuildup(buildupResponse?.ok && Number(buildupBody.ltp) > 0 && Number(buildupBody.lastTradeAt) > 0 ? { symbol: String(buildupBody.symbol || ''), ltp: Number(buildupBody.ltp), priceChange: Number(buildupBody.priceChange || 0), priceChangePct: Number(buildupBody.priceChangePct || 0), oi: Number(buildupBody.oi || 0), previousOi: Number(buildupBody.previousOi || 0), oiChange: Number(buildupBody.oiChange || 0), oiChangePct: Number(buildupBody.oiChangePct || 0), classification: String(buildupBody.classification || 'NEUTRAL'), label: String(buildupBody.label || 'Neutral / mixed'), lastTradeAt: Number(buildupBody.lastTradeAt) } : null);
         const firstBody = await chainResponse.json();
         const quoteBody = await quoteResponse.json();
         const vixValue = Number(quoteBody.quotes?.['NSE:INDIAVIX-INDEX']?.ltp || 0);
@@ -855,6 +859,20 @@ export const NiftyOptionsScannerView: React.FC = () => {
           <p className="mt-1 text-[10px] text-slate-500">{futuresVwap ? futuresVwap.symbol + ' · completed candles only' : 'Verified live futures candles मिळाल्यावरच VWAP दाखवला जाईल.'}</p>
           <p className={`mt-2 text-xs font-bold ${vwapFresh && vwapSpotFresh && summary.spot > 0 ? (summary.spot > futuresVwap!.value ? 'text-emerald-300' : summary.spot < futuresVwap!.value ? 'text-rose-300' : 'text-slate-300') : 'text-slate-400'}`}>{vwapFresh && vwapSpotFresh && futuresVwap && summary.spot > 0 ? (summary.spot > futuresVwap.value ? 'Spot VWAP च्या वर · Bullish context' : summary.spot < futuresVwap.value ? 'Spot VWAP च्या खाली · Bearish context' : 'Spot VWAP जवळ · Neutral context')  : 'Trend confirmation unavailable (Spot/VWAP stale)'}</p>
           <p className="mt-1 text-[10px] leading-5 text-slate-500">VWAP हा चालू सत्रातील Futures typical-price × volume वर आधारित context आहे. तो standalone BUY/SELL signal नाही; stale/missing data ला confirmation मानले जात नाही.</p>
+        </div>
+        <div className="mt-3 border-t border-slate-700 pt-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div><p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Futures OI · Price + OI Buildup</p><p className="mt-1 text-lg font-black text-white">{futuresBuildup && Date.now() - futuresBuildup.lastTradeAt * 1000 >= 0 && Date.now() - futuresBuildup.lastTradeAt * 1000 <= 180_000 ? futuresBuildup.label : '—'}</p></div>
+            <span className={`rounded-md px-2 py-1 text-[10px] font-bold ${futuresBuildup && Date.now() - futuresBuildup.lastTradeAt * 1000 >= 0 && Date.now() - futuresBuildup.lastTradeAt * 1000 <= 180_000 ? 'bg-emerald-300/15 text-emerald-300' : 'bg-amber-300/10 text-amber-200'}`}>{futuresBuildup && Date.now() - futuresBuildup.lastTradeAt * 1000 >= 0 && Date.now() - futuresBuildup.lastTradeAt * 1000 <= 180_000 ? 'FRESH' : 'UNAVAILABLE / STALE'}</span>
+          </div>
+          <p className="mt-1 text-[10px] text-slate-500">{futuresBuildup?.symbol || 'Active NIFTY Futures contract · FYERS Market Depth'}</p>
+          {#if futuresBuildup && Date.now() - futuresBuildup.lastTradeAt * 1000 >= 0 && Date.now() - futuresBuildup.lastTradeAt * 1000 <= 180_000}
+            <div className="mt-2 grid grid-cols-2 gap-2">
+              <div className="rounded-lg bg-slate-800/70 p-2"><p className="text-[10px] text-slate-400">Futures Price Change</p><p className={`mt-1 text-sm font-bold ${futuresBuildup.priceChange >= 0 ? 'text-emerald-300' : 'text-rose-300'}`}>{futuresBuildup.priceChange >= 0 ? '+' : ''}{fmt(futuresBuildup.priceChange)} ({futuresBuildup.priceChangePct >= 0 ? '+' : ''}{futuresBuildup.priceChangePct.toFixed(2)}%)</p></div>
+              <div className="rounded-lg bg-slate-800/70 p-2"><p className="text-[10px] text-slate-400">Open Interest Change</p><p className={`mt-1 text-sm font-bold ${futuresBuildup.oiChange >= 0 ? 'text-emerald-300' : 'text-rose-300'}`}>{futuresBuildup.oiChange >= 0 ? '+' : ''}{fmt(futuresBuildup.oiChange)} ({futuresBuildup.oiChangePct >= 0 ? '+' : ''}{futuresBuildup.oiChangePct.toFixed(2)}%)</p></div>
+            </div>
+          {/if}
+          <p className="mt-2 text-[10px] leading-5 text-slate-500">Price ↑ + OI ↑ = Long Buildup; Price ↓ + OI ↑ = Short Buildup; Price ↑ + OI ↓ = Short Covering; Price ↓ + OI ↓ = Long Unwinding. OI = current OI vs previous-day OI from FYERS. Stale/missing data असल्यास निष्कर्ष नाही. हा BUY/SELL signal नाही.</p>
         </div>
       </div>
       <div className="mt-4 rounded-xl border border-slate-700 bg-[#080f1b] p-3">
