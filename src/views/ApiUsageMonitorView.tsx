@@ -34,6 +34,7 @@ export const ApiUsageMonitorView: React.FC = () => {
   const [usage, setUsage] = useState<UsageData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [lastMonitorRefresh, setLastMonitorRefresh] = useState<Date | null>(null);
 
   const refresh = useCallback(async () => {
     try {
@@ -49,6 +50,7 @@ export const ApiUsageMonitorView: React.FC = () => {
     } catch (err: any) {
       setError(err?.message || 'Usage data मिळवताना error आला.');
     } finally {
+      setLastMonitorRefresh(new Date());
       setLoading(false);
     }
   }, []);
@@ -95,9 +97,11 @@ export const ApiUsageMonitorView: React.FC = () => {
           <p className="mt-3 text-xs text-slate-500">Coordinator कडून reserve केलेल्या मागील 24 तासांतील upstream calls.</p>
         </div>
         <div className="rounded-2xl border border-white/[0.08] bg-[#0b1421] p-4">
-          <div className="flex items-center gap-2 text-xs text-slate-400"><Clock3 className="h-4 w-4" /> Last activity</div>
+          <div className="flex items-center gap-2 text-xs text-slate-400"><Clock3 className="h-4 w-4" /> Last FYERS API Call</div>
           <div className="mt-2 text-lg font-bold text-white">{usage?.updatedAt ? new Date(usage.updatedAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : 'No requests yet'}</div>
-          <p className="mt-3 text-xs text-slate-500">Date: {usage?.date || '—'} · Auto refresh: 30 sec</p>
+          <p className="mt-2 text-xs text-slate-500">Date: {usage?.date || '—'}</p>
+          <p className="mt-1 text-xs text-slate-400">Last Monitor Refresh: {lastMonitorRefresh ? lastMonitorRefresh.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '—'}</p>
+          <p className="mt-1 text-xs text-slate-500">Auto refresh: every 30 sec</p>
         </div>
       </div>
 
