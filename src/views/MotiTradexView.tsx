@@ -108,7 +108,8 @@ export const MotiTradexView: React.FC = () => {
   };
 
   const fetchOptionChain = async (requestExpiry: string = optionExpiry, force = false) => {
-    if (!fyersConnected || !isIndianMarketOpenNow()) return;
+    // Fetch once even outside market hours to preload expiry/chain data; live polling stays market-hours-only.
+    if (!fyersConnected) return;
     if (optionChainAbort.current && !force) return;
     optionChainAbort.current?.abort();
     const controller = new AbortController();
@@ -219,7 +220,8 @@ export const MotiTradexView: React.FC = () => {
 
   useEffect(() => {
     if (!fyersConnected) return;
-    if (isIndianMarketOpenNow()) void fetchOptionChain(optionExpiry, true);
+    // Preload the chain once after connection, including when the market is closed.
+    void fetchOptionChain(optionExpiry, true);
     const refreshMs = optionIndex === 'NIFTY' ? 60000 : 600000;
     const timer = window.setInterval(() => {
       if (!isIndianMarketOpenNow()) return;
