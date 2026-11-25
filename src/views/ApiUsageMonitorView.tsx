@@ -74,7 +74,7 @@ export const ApiUsageMonitorView: React.FC = () => {
         <div>
           <div className="flex items-center gap-2 text-emerald-300"><Activity className="h-5 w-5" /><span className="text-xs font-bold uppercase tracking-[0.2em]">System Monitor</span></div>
           <h1 className="mt-1 text-2xl font-black text-white">FYERS API Usage</h1>
-          <p className="mt-1 text-sm text-slate-400">कोणत्या market-data endpoint ने किती requests वापरल्या ते इथे दिसेल.</p>
+          <p className="mt-1 text-sm text-slate-400">प्रत्येक scanner आणि shared market-data service ने FYERS quota किती वापरला ते इथे दिसेल.</p>
         </div>
         <button onClick={refresh} disabled={loading} className="inline-flex items-center gap-2 rounded-xl border border-white/10 bg-[#0b1421] px-3 py-2 text-sm font-semibold text-slate-200 hover:border-emerald-300/30 disabled:opacity-50">
           <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} /> Refresh
