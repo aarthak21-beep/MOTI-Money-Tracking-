@@ -21,6 +21,7 @@ import { SwingScannerView } from './views/SwingScannerView';
 import { SmartMoneyScreenerView } from './views/SmartMoneyScreenerView';
 import { MotiTradexView } from './views/MotiTradexView';
 import { TipsToInvestView } from './views/TipsToInvestView';
+import { ApiUsageMonitorView } from './views/ApiUsageMonitorView';
 
 
 import { StorageService } from './services/storageService';
@@ -401,6 +402,7 @@ function AuthenticatedApp() {
           {currentTab === 'motiTradex' && <MotiTradexView />}
           {currentTab === 'smartMoney' && <SmartMoneyScreenerView />}
           {currentTab === 'tipsInvest' && <TipsToInvestView />}
+          {currentTab === 'apiUsage' && <ApiUsageMonitorView />}
 
 
           {currentTab === 'stockTrading' && (
