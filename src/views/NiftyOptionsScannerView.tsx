@@ -403,7 +403,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
           setHistory(nextHistory);
           localStorage.setItem(HISTORY_KEY, JSON.stringify(nextHistory));
           setLiveUpdatedAt(new Date().toISOString());
-          setLiveStatus(`FYERS Live · ${eligibleExpiries.length} expiries · ${liveRows.length} rows · पुढील refresh 15 मिनिटांत`);
+          setLiveStatus(`FYERS Live · ${eligibleExpiries.length} expiries · ${liveRows.length} rows · पुढील market refresh 15 मिनिटांत · 15:35 नंतर EOD snapshot`);
           setMessage('NIFTY Scanner cloud data FYERS वरून update झाला.');
         }
       } catch (e) {
@@ -430,10 +430,17 @@ export const NiftyOptionsScannerView: React.FC = () => {
       const minuteOfDay = now.hour * 60 + now.minute;
       const marketOpen = 9 * 60 + 15;
       const marketClose = 15 * 60 + 30;
-      if (minuteOfDay < marketOpen || minuteOfDay >= marketClose) return;
-      const refreshMinute = Math.floor(minuteOfDay / 15) * 15;
-      const slotKey = `${now.date}-${String(refreshMinute).padStart(4, '0')}`;
-      void refreshLiveChain(slotKey);
+      // During market hours refresh every 15 minutes. After the close, make
+      // one final EOD refresh (15:35 IST) so tomorrow's study has a closing snapshot.
+      if (minuteOfDay >= marketOpen && minuteOfDay < marketClose) {
+        const refreshMinute = Math.floor(minuteOfDay / 15) * 15;
+        const slotKey = `${now.date}-${String(refreshMinute).padStart(4, '0')}`;
+        void refreshLiveChain(slotKey);
+        return;
+      }
+      if (minuteOfDay >= 15 * 60 + 35 && minuteOfDay < 16 * 60) {
+        void refreshLiveChain(`${now.date}-EOD`);
+      }
     };
     const connectAndStart = async () => {
       try {
@@ -443,7 +450,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
         if (!response.ok) throw new Error(body.error || 'FYERS connection status unavailable.');
         connected = Boolean(body.connected);
         if (!active) return;
-        setLiveStatus(connected ? 'FYERS connected · NSE market hours मध्ये दर 15 मिनिटांनी auto-refresh' : 'FYERS connected नाही · status दर 60 सेकंदांनी तपासत आहे; Connect FYERS करा.');
+        setLiveStatus(connected ? 'FYERS connected · NSE market hours मध्ये दर 15 मिनिटांनी आणि 15:35 नंतर एक EOD refresh' : 'FYERS connected नाही · status दर 60 सेकंदांनी तपासत आहे; Connect FYERS करा.');
         if (connected) checkHourlyWindow();
       } catch (e) {
         if (active) setLiveStatus(e instanceof Error ? e.message : 'FYERS status check failed.');
@@ -1069,6 +1076,14 @@ export const NiftyOptionsScannerView: React.FC = () => {
         <div className="rounded-lg bg-cyan-300/10 p-3"><p className="text-[10px] text-cyan-200">Short Covering</p><p className="mt-1 text-xl font-black text-white">{momentumSummary.covering}</p><p className="text-[9px] text-slate-400">Price ↑ · OI ↓</p></div>
         <div className="rounded-lg bg-amber-300/10 p-3"><p className="text-[10px] text-amber-200">Long Unwinding</p><p className="mt-1 text-xl font-black text-white">{momentumSummary.unwinding}</p><p className="text-[9px] text-slate-400">Price ↓ · OI ↓</p></div>
       </div>
+      {(() => {
+        const priorDate = momentumAlerts[0]?.previousDate || null;
+        const ageDays = priorDate ? Math.max(0, Math.round((new Date(localDateKey() + 'T00:00:00').getTime() - new Date(priorDate + 'T00:00:00').getTime()) / 86400000)) : null;
+        return <div className="mt-3 rounded-lg border border-amber-300/20 bg-[#080f1b] p-3 text-[11px] text-amber-100">
+          {priorDate ? <>Comparison snapshot: <strong>{priorDate}</strong> · {ageDays} calendar day(s) old. {ageDays > 1 ? 'STALE HISTORY — हा multi-day comparison आहे; intraday signal समजू नका.' : 'Latest available prior-day snapshot.'}</> : 'Prior snapshot उपलब्ध नाही. किमान दोन वेगवेगळ्या दिवसांचे snapshots आवश्यक आहेत.'}
+          <span className="block mt-1 text-slate-400">Market close नंतर 15:35 IST ला एक final FYERS EOD refresh करण्याचा प्रयत्न होतो. Browser tab चालू असणे आणि FYERS API ने data देणे आवश्यक आहे.</span>
+        </div>;
+      })()}
       {!momentumAlerts.length ? <p className="mt-3 rounded-lg bg-[#080f1b] p-3 text-xs text-amber-100">अजून prior-day comparison उपलब्ध नाही किंवा स्पष्ट चारपैकी कोणताही बदल आढळला नाही. किमान दोन वेगवेगळ्या दिवसांचे snapshots आवश्यक आहेत.</p> : <div className="mt-3 overflow-x-auto"><table className="w-full min-w-[760px] text-left text-xs"><thead className="text-[10px] uppercase text-slate-400"><tr>{['Expiry','Strike','Type','Signal','Price Δ %','OI Δ','Prior Date'].map(x=><th key={x} className="px-3 py-2">{x}</th>)}</tr></thead><tbody className="divide-y divide-slate-700">{momentumAlerts.slice(0,30).map(r=><tr key={r.expiry + r.strike + r.type}><td className="px-3 py-2 text-slate-300">{r.expiry}</td><td className="px-3 py-2 font-bold text-white">{fmt(r.strike)}</td><td className="px-3 py-2">{r.type}</td><td className={'px-3 py-2 font-bold '+(r.signalType==='bullish'?'text-emerald-200':'text-rose-200')}>{r.signal}</td><td className="px-3 py-2">{r.priceChangePct>=0?'+':''}{fmt(r.priceChangePct)}%</td><td className="px-3 py-2">{r.oiDelta>=0?'+':''}{fmt(r.oiDelta)}</td><td className="px-3 py-2 text-slate-400">{r.previousDate}</td></tr>)}</tbody></table></div>}
       <p className="mt-3 text-[10px] text-amber-200/80">Formula: Long Buildup = Price ↑ + OI ↑; Short Buildup = Price ↓ + OI ↑; Short Covering = Price ↑ + OI ↓; Long Unwinding = Price ↓ + OI ↓. हे historical snapshot comparison alerts आहेत, live alerts किंवा BUY/SELL आदेश नाहीत.</p>
     </section>
