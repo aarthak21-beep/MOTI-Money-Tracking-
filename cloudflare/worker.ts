@@ -55,7 +55,7 @@ function response(body, status, origin) {
       'cache-control': 'no-store',
       'access-control-allow-origin': origin,
       'access-control-allow-methods': 'GET, PUT, OPTIONS',
-      'access-control-allow-headers': 'content-type, authorization',
+      'access-control-allow-headers': 'content-type, authorization, x-finova-feature',
       'vary': 'Origin',
     },
   });
@@ -142,7 +142,7 @@ export default {
         headers: {
           'access-control-allow-origin': origin,
           'access-control-allow-methods': 'GET, PUT, OPTIONS',
-          'access-control-allow-headers': 'content-type, authorization',
+          'access-control-allow-headers': 'content-type, authorization, x-finova-feature',
           'access-control-max-age': '86400',
           'vary': 'Origin',
         },
