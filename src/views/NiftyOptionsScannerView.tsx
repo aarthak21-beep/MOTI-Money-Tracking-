@@ -273,7 +273,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
   const liveRequestBusy = useRef(false);
   const selectedExpiryForLiveRef = useRef('');
 
-  // NIFTY Options Scanner: cloud-backed FYERS refresh every 15 minutes during NSE market hours.
+  // NIFTY Options Scanner: cloud-backed FYERS refresh every 60 seconds during NSE market hours.
   // Browser timers can pause when the tab is suspended; the next eligible check catches up.
   useEffect(() => {
     let active = true;
@@ -289,10 +289,10 @@ export const NiftyOptionsScannerView: React.FC = () => {
     };
     const refreshLiveChain = async (hourKey: string) => {
       if (!active || !connected || liveRequestBusy.current) return;
-      const previous = localStorage.getItem('moti_nifty_live_hourly_request_v1');
+      const previous = localStorage.getItem('moti_nifty_live_60s_request_v1');
       if (previous === hourKey) return;
       liveRequestBusy.current = true;
-      localStorage.setItem('moti_nifty_live_hourly_request_v1', hourKey);
+      localStorage.setItem('moti_nifty_live_60s_request_v1', hourKey);
       setLiveStatus('FYERS कडून NIFTY option chain घेत आहे…');
       try {
         const jwt = await getAppwriteJwt();
@@ -385,12 +385,12 @@ export const NiftyOptionsScannerView: React.FC = () => {
           setHistory(nextHistory);
           localStorage.setItem(HISTORY_KEY, JSON.stringify(nextHistory));
           setLiveUpdatedAt(new Date().toISOString());
-          setLiveStatus(`FYERS Live · ${liveRows.length} rows · ${eligibleExpiry.date} · पुढील refresh 15 मिनिटांच्या slot मध्ये`);
+          setLiveStatus(`FYERS Live · ${liveRows.length} rows · ${eligibleExpiry.date} · पुढील refresh 60 सेकंदांत`);
           setMessage('NIFTY Scanner cloud data FYERS वरून update झाला.');
         }
       } catch (e) {
         if (active) {
-          localStorage.removeItem('moti_nifty_live_hourly_request_v1');
+          localStorage.removeItem('moti_nifty_live_60s_request_v1');
           setLiveStatus(e instanceof Error ? e.message : 'FYERS live update failed.');
           setError(e instanceof Error ? e.message : 'FYERS live update failed.');
         }
@@ -405,8 +405,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
       const marketOpen = 9 * 60 + 15;
       const marketClose = 15 * 60 + 30;
       if (minuteOfDay < marketOpen || minuteOfDay >= marketClose) return;
-      const slot = Math.floor((minuteOfDay - marketOpen) / 15);
-      const slotKey = `${now.date}-${String(slot).padStart(2, '0')}`;
+      const slotKey = `${now.date}-${String(minuteOfDay).padStart(4, '0')}`;
       void refreshLiveChain(slotKey);
     };
     const connectAndStart = async () => {
@@ -417,7 +416,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
         if (!response.ok) throw new Error(body.error || 'FYERS connection status unavailable.');
         connected = Boolean(body.connected);
         if (!active) return;
-        setLiveStatus(connected ? 'FYERS connected · NSE market hours मध्ये दर 15 मिनिटांनी auto-refresh' : 'FYERS connected नाही · पुन्हा दर 60 सेकंदांनी तपासत आहे; Connect FYERS करा.');
+        setLiveStatus(connected ? 'FYERS connected · NSE market hours मध्ये दर 60 सेकंदांनी auto-refresh' : 'FYERS connected नाही · पुन्हा दर 60 सेकंदांनी तपासत आहे; Connect FYERS करा.');
         if (connected) checkHourlyWindow();
       } catch (e) {
         if (active) setLiveStatus(e instanceof Error ? e.message : 'FYERS status check failed.');
@@ -874,7 +873,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
       <h1 className="mt-3 text-2xl font-black text-white sm:text-3xl">NIFTY Options Positional Scanner</h1>
       <p className="mt-2 max-w-3xl text-sm text-slate-300">Positional Scanner · या आठवड्याची expiry वगळली आहे. पुढील 1, 2, 3 किंवा 4 आठवड्यांतील expiry स्वतंत्रपणे निवडा; त्यापुढील expiry 5+ Weeks मध्ये दिसेल. OI हे positioning data आहे; ते एकटे buy signal नाही.</p>
       <div className="mt-3 rounded-xl border border-cyan-300/20 bg-[#080f1b] px-3 py-2 text-[11px] text-cyan-100">
-        <div className="flex flex-wrap items-center justify-between gap-2"><span className="font-bold">FYERS Auto Live · 15 min · 09:15–15:30 IST</span><span>{liveStatus}</span></div>
+        <div className="flex flex-wrap items-center justify-between gap-2"><span className="font-bold">FYERS Auto Live · 60 sec · 09:15–15:30 IST</span><span>{liveStatus}</span></div>
         {liveUpdatedAt && <p className="mt-1 text-[10px] text-slate-400">Last response: {new Date(liveUpdatedAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })} · Cloud saved</p>}
         <p className="mt-1 text-[10px] text-slate-500">निवडलेली expiry refresh होते. Scanner tab उघडा असणे आवश्यक; browser बंद / suspended असल्यास refresh थांबतो.</p>
       </div>
