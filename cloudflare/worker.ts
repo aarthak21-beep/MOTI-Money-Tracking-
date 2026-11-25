@@ -23,6 +23,27 @@ function normalizeSwingDate(value) {
   }
   return '';
 }
+// All market-data requests pass through one Durable Object so mobile and laptop
+// share the same FYERS rate budget, response cache and in-flight request coalescing.
+async function fyersRequest(env, url, headers, cacheTtlSeconds = 0) {
+  if (!env.FYERS_COORDINATOR) {
+    return new Response(JSON.stringify({ error: 'Shared FYERS request coordinator is not configured.' }), {
+      status: 503, headers: { 'content-type': 'application/json; charset=utf-8' }
+    });
+  }
+  const id = env.FYERS_COORDINATOR.idFromName('fyers-primary-account');
+  const stub = env.FYERS_COORDINATOR.get(id);
+  return stub.fetch('https://fyers-coordinator.internal/fetch', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      url: url.toString(),
+      headers: Object.fromEntries(new Headers(headers).entries()),
+      cacheTtlSeconds
+    })
+  });
+}
+
 const ALLOWED_ORIGINS = new Set(['https://moti-money-tracking.pages.dev', 'https://finova.themotigroup.co.in', 'https://aarthak21-beep.github.io']);
 
 function response(body, status, origin) {
@@ -251,9 +272,7 @@ export default {
         const symbols = ['NSE:NIFTY50-INDEX', 'NSE:INDIAVIX-INDEX'];
         const quoteUrl = new URL('https://api-t1.fyers.in/data/quotes');
         quoteUrl.searchParams.set('symbols', symbols.join(','));
-        const quoteResponse = await fetch(quoteUrl, {
-          headers: { 'Authorization': env.FYERS_APP_ID + ':' + accessToken }
-        });
+        const quoteResponse = await fyersRequest(env, quoteUrl, { 'Authorization': env.FYERS_APP_ID + ':' + accessToken }, 15);
         const quoteBody = await quoteResponse.json();
         if (!quoteResponse.ok || quoteBody.s !== 'ok') {
           const message = String(quoteBody.message || quoteBody.error || 'FYERS quote request failed.');
@@ -297,7 +316,7 @@ export default {
         const authHeaders = { 'Authorization': env.FYERS_APP_ID + ':' + accessToken };
         const futuresUrl = new URL('https://api-t1.fyers.in/data/futures-chain');
         futuresUrl.searchParams.set('symbol', 'NSE:NIFTY50-INDEX');
-        const futuresResponse = await fetch(futuresUrl, { headers: authHeaders });
+        const futuresResponse = await fyersRequest(env, futuresUrl, authHeaders, 60);
         const futuresBody = await futuresResponse.json();
         if (!futuresResponse.ok || futuresBody.s !== 'ok' || !Array.isArray(futuresBody.data)) {
           return response({ error: String(futuresBody.message || 'FYERS NIFTY futures chain unavailable.') }, 502, origin);
@@ -323,7 +342,7 @@ export default {
         historyUrl.searchParams.set('date_format', '0');
         historyUrl.searchParams.set('range_from', String(sessionStart));
         historyUrl.searchParams.set('range_to', String(completedMinuteEnd));
-        const historyResponse = await fetch(historyUrl, { headers: authHeaders });
+        const historyResponse = await fyersRequest(env, historyUrl, authHeaders, 60);
         const historyBody = await historyResponse.json();
         if (!historyResponse.ok || historyBody.s !== 'ok' || !Array.isArray(historyBody.candles)) {
           return response({ error: String(historyBody.message || 'FYERS NIFTY futures candles unavailable.') }, 502, origin);
@@ -375,7 +394,7 @@ export default {
         const authHeaders = { 'Authorization': env.FYERS_APP_ID + ':' + accessToken };
         const futuresUrl = new URL('https://api-t1.fyers.in/data/futures-chain');
         futuresUrl.searchParams.set('symbol', 'NSE:NIFTY50-INDEX');
-        const futuresResponse = await fetch(futuresUrl, { headers: authHeaders });
+        const futuresResponse = await fyersRequest(env, futuresUrl, authHeaders, 60);
         const futuresBody = await futuresResponse.json();
         if (!futuresResponse.ok || futuresBody.s !== 'ok' || !Array.isArray(futuresBody.data)) {
           return response({ error: String(futuresBody.message || 'FYERS NIFTY futures chain unavailable.') }, 502, origin);
@@ -389,7 +408,7 @@ export default {
         const depthUrl = new URL('https://api-t1.fyers.in/data/depth');
         depthUrl.searchParams.set('symbol', contract.symbol);
         depthUrl.searchParams.set('ohlcv_flag', '1');
-        const depthResponse = await fetch(depthUrl, { headers: authHeaders });
+        const depthResponse = await fyersRequest(env, depthUrl, authHeaders, 15);
         const depthBody = await depthResponse.json();
         const depth = depthBody?.d?.[contract.symbol];
         if (!depthResponse.ok || depthBody.s !== 'ok' || !depth) {
@@ -464,9 +483,7 @@ export default {
         chainUrl.searchParams.set('strikecount', String(strikecount));
         chainUrl.searchParams.set('greeks', '1');
         if (timestamp) chainUrl.searchParams.set('timestamp', timestamp);
-        const chainResponse = await fetch(chainUrl, {
-          headers: { 'Authorization': env.FYERS_APP_ID + ':' + accessToken }
-        });
+        const chainResponse = await fyersRequest(env, chainUrl, { 'Authorization': env.FYERS_APP_ID + ':' + accessToken }, 30);
         const chainBody = await chainResponse.json();
         if (!chainResponse.ok || chainBody.s !== 'ok' || !chainBody.data) {
           return response({
@@ -972,3 +989,121 @@ export default {
     return response({ error: 'Method not allowed' }, 405, origin);
   },
 };
+
+
+// One globally named Durable Object coordinates every FYERS market-data call
+// from every Finova device. It enforces a conservative 45/minute and 4/second
+// budget (the minute budget is the tighter guard), caches successful responses,
+// and coalesces simultaneous identical requests.
+export class FyersCoordinator {
+  constructor(state, env) {
+    this.state = state;
+    this.env = env;
+    this.inFlight = new Map();
+  }
+
+  async fetch(request) {
+    if (request.method !== 'POST') return new Response('Method not allowed', { status: 405 });
+    let payload;
+    try { payload = await request.json(); } catch { return new Response('Invalid request', { status: 400 }); }
+
+    let target;
+    try { target = new URL(String(payload.url || '')); } catch { return new Response('Invalid FYERS URL', { status: 400 }); }
+    if (target.hostname !== 'api-t1.fyers.in' || !target.pathname.startsWith('/data/')) {
+      return new Response(JSON.stringify({ error: 'Only FYERS market-data endpoints are allowed.' }), {
+        status: 400, headers: { 'content-type': 'application/json' }
+      });
+    }
+
+    const cacheKey = 'response:' + target.toString();
+    const ttl = Math.max(0, Math.min(120, Number(payload.cacheTtlSeconds) || 0));
+    if (ttl > 0) {
+      const cached = await this.state.storage.get(cacheKey);
+      if (cached && cached.expiresAt > Date.now()) {
+        return new Response(cached.body, {
+          status: cached.status,
+          headers: { 'content-type': cached.contentType || 'application/json' }
+        });
+      }
+      if (cached) await this.state.storage.delete(cacheKey);
+    }
+
+    let pending = this.inFlight.get(cacheKey);
+    if (!pending) {
+      pending = this.fetchAndCache(target, payload.headers || {}, cacheKey, ttl);
+      this.inFlight.set(cacheKey, pending);
+      pending.finally(() => {
+        if (this.inFlight.get(cacheKey) === pending) this.inFlight.delete(cacheKey);
+      });
+    }
+    const result = await pending;
+    return new Response(result.body, {
+      status: result.status,
+      headers: { 'content-type': result.contentType || 'application/json' }
+    });
+  }
+
+  async reserveSlot() {
+    const now = Date.now();
+    return this.state.storage.transaction(async txn => {
+      const minute = (await txn.get('minuteReservations') || []).filter(t => t > now - 60000);
+      const day = (await txn.get('dayReservations') || []).filter(t => t > now - 86400000);
+      if (minute.length >= 45) {
+        const retryAfterMs = Math.max(1000, minute[0] + 60000 - now);
+        await txn.put('minuteReservations', minute);
+        await txn.put('dayReservations', day);
+        return { allowed: false, retryAfterMs, reason: 'FYERS safety limit reached (45 requests/minute).' };
+      }
+      if (day.length >= 4500) {
+        const retryAfterMs = Math.max(60000, day[0] + 86400000 - now);
+        await txn.put('minuteReservations', minute);
+        await txn.put('dayReservations', day);
+        return { allowed: false, retryAfterMs, reason: 'FYERS daily safety budget reached.' };
+      }
+      const nextAllowedAt = Number(await txn.get('nextAllowedAt') || 0);
+      const scheduledAt = Math.max(now, nextAllowedAt);
+      minute.push(scheduledAt);
+      day.push(scheduledAt);
+      await txn.put('minuteReservations', minute);
+      await txn.put('dayReservations', day);
+      await txn.put('nextAllowedAt', scheduledAt + 1300);
+      return { allowed: true, scheduledAt };
+    });
+  }
+
+  async fetchAndCache(target, headers, cacheKey, ttl) {
+    const slot = await this.reserveSlot();
+    if (!slot.allowed) {
+      return {
+        status: 429,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          error: slot.reason,
+          retryAfterSeconds: Math.ceil(slot.retryAfterMs / 1000)
+        })
+      };
+    }
+    const waitMs = slot.scheduledAt - Date.now();
+    if (waitMs > 0) await new Promise(resolve => setTimeout(resolve, waitMs));
+
+    try {
+      const upstream = await fetch(target.toString(), { headers: new Headers(headers) });
+      const body = await upstream.text();
+      const result = {
+        status: upstream.status,
+        contentType: upstream.headers.get('content-type') || 'application/json',
+        body
+      };
+      if (upstream.ok && ttl > 0) {
+        await this.state.storage.put(cacheKey, { ...result, expiresAt: Date.now() + ttl * 1000 });
+      }
+      return result;
+    } catch (error) {
+      return {
+        status: 502,
+        contentType: 'application/json',
+        body: JSON.stringify({ error: 'FYERS network request failed.', details: String(error?.message || error) })
+      };
+    }
+  }
+}
