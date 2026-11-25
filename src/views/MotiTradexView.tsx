@@ -158,8 +158,9 @@ export const MotiTradexView: React.FC = () => {
   };
 
   const fetchOptionChain = async (requestExpiry: string = optionExpiry, force = false) => {
-    // Never call FYERS while the Indian market is closed. Keep showing the last cached chain.
-    if (!fyersConnected || !isIndianMarketOpenNow()) return;
+    // Try FYERS Option Chain even after market hours; if FYERS returns data,
+    // the Worker persists it to D1. If it fails, the last D1 snapshot stays visible.
+    if (!fyersConnected) return;
     if (optionChainAbort.current && !force) return;
     optionChainAbort.current?.abort();
     const controller = new AbortController();
@@ -273,12 +274,12 @@ export const MotiTradexView: React.FC = () => {
     // Always hydrate the shared D1 snapshot first, even before FYERS status resolves
     // or when FYERS is disconnected. This keeps the last saved chain visible.
     void fetchCachedOptionChain();
-    // Live FYERS requests are permitted only while connected and during market hours.
-    if (fyersConnected && isIndianMarketOpenNow()) void fetchOptionChain(optionExpiry, true);
-    const refreshMs = optionIndex === 'NIFTY' ? 60000 : 600000;
+    // Try once immediately, then retry every 60 minutes even after market hours.
+    // Successful responses are saved by the Worker to D1; failures leave the D1 snapshot intact.
+    if (fyersConnected) void fetchOptionChain(optionExpiry, true);
+    const refreshMs = 60 * 60 * 1000;
     const timer = window.setInterval(() => {
-      // No FYERS API requests while the market is closed or disconnected.
-      if (!fyersConnected || !isIndianMarketOpenNow()) return;
+      if (!fyersConnected) return;
       if (optionIndex === 'NIFTY') {
         const expiries = niftyExpiryRotation.current;
         if (expiries.length > 1) {
