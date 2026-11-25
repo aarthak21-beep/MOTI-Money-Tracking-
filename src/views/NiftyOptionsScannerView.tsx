@@ -272,6 +272,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
   const [futuresBuildup, setFuturesBuildup] = useState<{ symbol: string; ltp: number; priceChange: number; priceChangePct: number; oi: number; previousOi: number; oiChange: number; oiChangePct: number; classification: string; label: string; lastTradeAt: number } | null>(null);
   const [intradayPreviousRows, setIntradayPreviousRows] = useState<OptionRow[]>(() => { try { return JSON.parse(localStorage.getItem('moti_nifty_intraday_previous_v1') || '[]') as OptionRow[]; } catch { return []; } });
   const liveRequestBusy = useRef(false);
+  const lastLiveRequestKey = useRef('');
   const selectedExpiryForLiveRef = useRef('');
 
   // NIFTY Options Scanner: cloud-backed FYERS refresh every 15 minutes during NSE market hours.
@@ -290,17 +291,19 @@ export const NiftyOptionsScannerView: React.FC = () => {
     };
     const refreshLiveChain = async (hourKey: string) => {
       if (!active || !connected || liveRequestBusy.current) return;
-      const previous = localStorage.getItem('moti_nifty_live_15m_request_v1');
-      if (previous === hourKey) return;
+      // Always allow one refresh after this component mounts, even if a previous
+      // tab session stored the same 15-minute slot in localStorage.
+      if (lastLiveRequestKey.current === hourKey) return;
       liveRequestBusy.current = true;
+      lastLiveRequestKey.current = hourKey;
       localStorage.setItem('moti_nifty_live_15m_request_v1', hourKey);
       setLiveStatus('FYERS कडून NIFTY option chain घेत आहे…');
       try {
         const jwt = await getAppwriteJwt();
         const headers = { authorization: `Bearer ${jwt}`, 'x-finova-feature': 'nifty-options-scanner' };
         const [chainResponse, quoteResponse, vwapResponse, buildupResponse] = await Promise.all([
-          fetch(`${workerUrl}/api/fyers/option-chain?index=NIFTY&strikecount=50`, { headers, cache: 'no-store' }),
-          fetch(`${workerUrl}/api/fyers/quote`, { headers, cache: 'no-store' }),
+          fetch(`${workerUrl}/api/fyers/option-chain?index=NIFTY&strikecount=50`, { headers, cache: 'no-store' }).catch(() => null),
+          fetch(`${workerUrl}/api/fyers/quote`, { headers, cache: 'no-store' }).catch(() => null),
           fetch(`${workerUrl}/api/fyers/vwap`, { headers, cache: 'no-store' }).catch(() => null),
           fetch(`${workerUrl}/api/fyers/futures-buildup`, { headers, cache: 'no-store' }).catch(() => null)
         ]);
@@ -309,13 +312,15 @@ export const NiftyOptionsScannerView: React.FC = () => {
         setFuturesVwap(vwapResponse?.ok && vwapValue > 0 && Number(vwapBody.lastCandleAt) > 0 ? { value: vwapValue, symbol: String(vwapBody.symbol || ''), updatedAt: String(vwapBody.updatedAt || ''), lastCandleAt: Number(vwapBody.lastCandleAt) } : null);
         const buildupBody = buildupResponse ? await buildupResponse.json().catch(() => ({})) : {};
         setFuturesBuildup(buildupResponse?.ok && Number(buildupBody.ltp) > 0 && Number(buildupBody.lastTradeAt) > 0 ? { symbol: String(buildupBody.symbol || ''), ltp: Number(buildupBody.ltp), priceChange: Number(buildupBody.priceChange || 0), priceChangePct: Number(buildupBody.priceChangePct || 0), oi: Number(buildupBody.oi || 0), previousOi: Number(buildupBody.previousOi || 0), oiChange: Number(buildupBody.oiChange || 0), oiChangePct: Number(buildupBody.oiChangePct || 0), classification: String(buildupBody.classification || 'NEUTRAL'), label: String(buildupBody.label || 'Neutral / mixed'), lastTradeAt: Number(buildupBody.lastTradeAt) } : null);
-        const firstBody = await chainResponse.json().catch(() => ({}));
-        const quoteBody = await quoteResponse.json().catch(() => ({}));
+        const firstBody = chainResponse ? await chainResponse.json().catch(() => ({})) : {};
+        const quoteBody = quoteResponse ? await quoteResponse.json().catch(() => ({})) : {};
         const buildupError = buildupResponse ? await buildupResponse.clone().json().catch(() => ({})) : {};
         const diagnostic = (response: Response | null, body: any, label: string) => !response ? `${label}: NETWORK ERROR / no response` : response.ok ? `${label}: HTTP ${response.status} · OK` : `${label}: HTTP ${response.status} · ${String(body?.error || body?.message || response.statusText || 'Request failed')}`;
         setLiveDiagnostics({ chain: diagnostic(chainResponse, firstBody, 'Option chain'), quote: diagnostic(quoteResponse, quoteBody, 'Spot / VIX'), vwap: diagnostic(vwapResponse, vwapBody, 'VWAP'), buildup: diagnostic(buildupResponse, buildupError, 'Futures OI') });
         const vixValue = Number(quoteBody.quotes?.['NSE:INDIAVIX-INDEX']?.ltp || 0);
         setIndiaVix(vixValue > 0 ? { value: vixValue, updatedAt: String(quoteBody.updatedAt || new Date().toISOString()) } : null);
+        if (!chainResponse) throw new Error('Option chain: network error / no response.');
+        if (!quoteResponse) throw new Error('Spot / VIX: network error / no response.');
         if (!chainResponse.ok) throw new Error(firstBody.error || 'FYERS NIFTY option-chain request failed.');
         if (!quoteResponse.ok) throw new Error(quoteBody.error || 'FYERS NIFTY spot quote request failed.');
         const expiryData = Array.isArray(firstBody.data?.expiryData) ? firstBody.data.expiryData : [];
@@ -405,8 +410,16 @@ export const NiftyOptionsScannerView: React.FC = () => {
       } catch (e) {
         if (active) {
           localStorage.removeItem('moti_nifty_live_15m_request_v1');
-          setLiveStatus(e instanceof Error ? e.message : 'FYERS live update failed.');
-          setError(e instanceof Error ? e.message : 'FYERS live update failed.');
+          lastLiveRequestKey.current = '';
+          const failure = e instanceof Error ? e.message : 'FYERS live update failed.';
+          setLiveDiagnostics(current => ({
+            chain: current.chain === 'Waiting for refresh' ? `FAILED · ${failure}` : current.chain,
+            quote: current.quote === 'Waiting for refresh' ? `FAILED · ${failure}` : current.quote,
+            vwap: current.vwap === 'Waiting for refresh' ? `FAILED · ${failure}` : current.vwap,
+            buildup: current.buildup === 'Waiting for refresh' ? `FAILED · ${failure}` : current.buildup
+          }));
+          setLiveStatus(failure);
+          setError(failure);
         }
       } finally {
         liveRequestBusy.current = false;
