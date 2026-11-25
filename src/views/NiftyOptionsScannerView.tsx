@@ -266,6 +266,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
 
   const [liveStatus, setLiveStatus] = useState('FYERS live status तपासत आहे…');
   const [liveUpdatedAt, setLiveUpdatedAt] = useState<string | null>(null);
+  const [liveDiagnostics, setLiveDiagnostics] = useState<Record<string, string>>({ chain: 'Waiting for refresh', quote: 'Waiting for refresh', vwap: 'Waiting for refresh', buildup: 'Waiting for refresh' });
   const [indiaVix, setIndiaVix] = useState<{ value: number; updatedAt: string } | null>(null);
   const [futuresVwap, setFuturesVwap] = useState<{ value: number; symbol: string; updatedAt: string; lastCandleAt: number } | null>(null);
   const [futuresBuildup, setFuturesBuildup] = useState<{ symbol: string; ltp: number; priceChange: number; priceChangePct: number; oi: number; previousOi: number; oiChange: number; oiChangePct: number; classification: string; label: string; lastTradeAt: number } | null>(null);
@@ -308,8 +309,11 @@ export const NiftyOptionsScannerView: React.FC = () => {
         setFuturesVwap(vwapResponse?.ok && vwapValue > 0 && Number(vwapBody.lastCandleAt) > 0 ? { value: vwapValue, symbol: String(vwapBody.symbol || ''), updatedAt: String(vwapBody.updatedAt || ''), lastCandleAt: Number(vwapBody.lastCandleAt) } : null);
         const buildupBody = buildupResponse ? await buildupResponse.json().catch(() => ({})) : {};
         setFuturesBuildup(buildupResponse?.ok && Number(buildupBody.ltp) > 0 && Number(buildupBody.lastTradeAt) > 0 ? { symbol: String(buildupBody.symbol || ''), ltp: Number(buildupBody.ltp), priceChange: Number(buildupBody.priceChange || 0), priceChangePct: Number(buildupBody.priceChangePct || 0), oi: Number(buildupBody.oi || 0), previousOi: Number(buildupBody.previousOi || 0), oiChange: Number(buildupBody.oiChange || 0), oiChangePct: Number(buildupBody.oiChangePct || 0), classification: String(buildupBody.classification || 'NEUTRAL'), label: String(buildupBody.label || 'Neutral / mixed'), lastTradeAt: Number(buildupBody.lastTradeAt) } : null);
-        const firstBody = await chainResponse.json();
-        const quoteBody = await quoteResponse.json();
+        const firstBody = await chainResponse.json().catch(() => ({}));
+        const quoteBody = await quoteResponse.json().catch(() => ({}));
+        const buildupError = buildupResponse ? await buildupResponse.clone().json().catch(() => ({})) : {};
+        const diagnostic = (response: Response | null, body: any, label: string) => !response ? `${label}: NETWORK ERROR / no response` : response.ok ? `${label}: HTTP ${response.status} · OK` : `${label}: HTTP ${response.status} · ${String(body?.error || body?.message || response.statusText || 'Request failed')}`;
+        setLiveDiagnostics({ chain: diagnostic(chainResponse, firstBody, 'Option chain'), quote: diagnostic(quoteResponse, quoteBody, 'Spot / VIX'), vwap: diagnostic(vwapResponse, vwapBody, 'VWAP'), buildup: diagnostic(buildupResponse, buildupError, 'Futures OI') });
         const vixValue = Number(quoteBody.quotes?.['NSE:INDIAVIX-INDEX']?.ltp || 0);
         setIndiaVix(vixValue > 0 ? { value: vixValue, updatedAt: String(quoteBody.updatedAt || new Date().toISOString()) } : null);
         if (!chainResponse.ok) throw new Error(firstBody.error || 'FYERS NIFTY option-chain request failed.');
@@ -887,6 +891,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
         <div className="flex flex-wrap items-center justify-between gap-2"><span className="font-bold">FYERS Auto Live · 15 min · 09:15–15:30 IST</span><span>{liveStatus}</span></div>
         {liveUpdatedAt && <p className="mt-1 text-[10px] text-slate-400">Last response: {new Date(liveUpdatedAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })} · Cloud saved</p>}
         <p className="mt-1 text-[10px] text-slate-500">निवडलेली expiry refresh होते. Scanner tab उघडा असणे आवश्यक; browser बंद / suspended असल्यास refresh थांबतो.</p>
+        <div className="mt-2 grid gap-1 border-t border-slate-700 pt-2 sm:grid-cols-2">{(['chain', 'quote', 'vwap', 'buildup'] as const).map(key => <p key={key} className="text-[10px] leading-4 text-slate-300">{liveDiagnostics[key]}</p>)}</div>
       </div>
       <div className="mt-3 rounded-xl border border-slate-700 bg-[#080f1b] p-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
