@@ -62,6 +62,7 @@ export const MotiTradexView: React.FC = () => {
   const [optionChainUpdatedAt, setOptionChainUpdatedAt] = useState<string | null>(null);
   const [optionChainBusy, setOptionChainBusy] = useState(false);
   const [optionChainError, setOptionChainError] = useState('');
+  const [optionChainCacheChecked, setOptionChainCacheChecked] = useState(false);
   const optionChainRequestId = useRef(0);
   const niftyExpiryRotation = useRef<string[]>([]);
   const niftyExpiryCursor = useRef(0);
@@ -120,9 +121,14 @@ export const MotiTradexView: React.FC = () => {
         setOptionChainUpdatedAt(body.updatedAt || null);
         const firstExpiry = body.data.expiryData?.[0]?.expiry;
         if (firstExpiry) setOptionExpiry(String(firstExpiry));
+      } else {
+        setOptionChain(null);
+        setOptionChainUpdatedAt(body.updatedAt || null);
       }
     } catch (error) {
       setOptionChainError(error instanceof Error ? error.message : 'Saved option chain load failed.');
+    } finally {
+      setOptionChainCacheChecked(true);
     }
   };
 
@@ -530,7 +536,8 @@ export const MotiTradexView: React.FC = () => {
       </div>}
       {optionChainError && <p role="alert" className="mt-3 text-xs text-rose-300">{optionChainError}</p>}
       {optionChainUpdatedAt && Date.now() - new Date(optionChainUpdatedAt).getTime() > 120000 && <p role="status" className="mt-3 rounded-lg border border-amber-400/30 bg-amber-400/10 px-3 py-2 text-xs text-amber-200">Option Chain डेटा 2 मिनिटांपेक्षा जुना आहे. Refresh करा; जुना premium पाहून trade घेऊ नका.</p>}
-      {!optionChain && !optionChainError ? <p className="mt-4 text-xs text-slate-500">{fyersConnected ? 'D1 मधून saved Option Chain load होत आहे…' : 'Saved Option Chain शोधत आहे… FYERS connect केल्यावर market open असताना नवीन data येईल.'}</p> : null}
+      {!optionChain && !optionChainError && !optionChainCacheChecked ? <p className="mt-4 text-xs text-slate-500">D1 मधून saved Option Chain load होत आहे…</p> : null}
+      {!optionChain && !optionChainError && optionChainCacheChecked ? <p className="mt-4 text-xs text-amber-300">D1 मध्ये अजून saved Option Chain उपलब्ध नाही. Market open असताना FYERS कडून पहिला successful fetch झाला की डेटा इथे save होईल.</p> : null}
       {optionChain?.optionsChain && <div className="mt-4 overflow-x-auto">
         <table className="w-full min-w-[1050px] text-right text-[11px]">
           <thead className="text-slate-400"><tr>
