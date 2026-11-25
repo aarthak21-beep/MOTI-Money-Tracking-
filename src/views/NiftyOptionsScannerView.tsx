@@ -292,7 +292,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
       const previous = localStorage.getItem('moti_nifty_live_15m_request_v1');
       if (previous === hourKey) return;
       liveRequestBusy.current = true;
-      localStorage.setItem('moti_nifty_live_60s_request_v1', hourKey);
+      localStorage.setItem('moti_nifty_live_15m_request_v1', hourKey);
       setLiveStatus('FYERS कडून NIFTY option chain घेत आहे…');
       try {
         const jwt = await getAppwriteJwt();
@@ -322,51 +322,59 @@ export const NiftyOptionsScannerView: React.FC = () => {
         const requestedExpiry = selectedExpiryForLiveRef.current;
         const eligibleExpiry = eligibleExpiries.find((item: { date: string }) => item.date === requestedExpiry) || eligibleExpiries[0];
         if (!eligibleExpiry) throw new Error('FYERS कडून eligible NIFTY expiry मिळाली नाही.');
-        let chainData = firstBody.data;
         const firstExpiry = expiryData[0] ? parseDate(String(expiryData[0].date || '')) : '';
-        if (firstExpiry !== eligibleExpiry.date) {
-          const params = new URLSearchParams({ index: 'NIFTY', strikecount: '50', timestamp: eligibleExpiry.timestamp });
-          const selectedResponse = await fetch(`${workerUrl}/api/fyers/option-chain?${params.toString()}`, { headers, cache: 'no-store' });
-          const selectedBody = await selectedResponse.json();
-          if (!selectedResponse.ok) throw new Error(selectedBody.error || 'Selected NIFTY expiry request failed.');
-          chainData = selectedBody.data;
-        }
-        const spotQuote = Number(quoteBody.quotes?.['NSE:NIFTY50-INDEX']?.ltp || 0);
-        const chainUnderlyingSpot = Number(chainData?.underlyingValue || 0);
-        const rawOptions = Array.isArray(chainData?.optionsChain) ? chainData.optionsChain : [];
-        const converted: OptionRow[] = rawOptions.flatMap((item: any) => {
-          const optionType = String(item.option_type || '').toUpperCase();
-          const ltp = Number(item.ltp || 0);
-          const strike = Number(item.strike_price || 0);
-          if (!['CE', 'PE'].includes(optionType) || !(ltp > 0) || !(strike > 0)) return [];
-          // FYERS returns OI/volume in quantity units; scanner's NSE CSV values are lot counts.
-          return [{
-            expiry: eligibleExpiry.date, strike, type: optionType as 'CE' | 'PE', ltp,
-            oi: Math.round(Number(item.oi || 0) / 65),
-            changeOi: Math.round(Number(item.oich || 0) / 65),
-            volume: Math.round(Number(item.volume || 0) / 65),
-            iv: Number(item.greeks?.iv || item.iv || 0) || undefined,
-            bid: Number(item.bid ?? item.bid_price ?? item.bidPrice ?? 0) || undefined,
-            ask: Number(item.ask ?? item.ask_price ?? item.askPrice ?? 0) || undefined,
-            spot: spotQuote > 0 ? spotQuote : chainUnderlyingSpot
-          }];
-        });
-        const parityEstimatedSpot = estimateSpot(Array.from(new Set(converted.map(r => r.strike))).map(strike => ({
-          strike,
-          ce: converted.find(r => r.strike === strike && r.type === 'CE')?.ltp || 0,
-          pe: converted.find(r => r.strike === strike && r.type === 'PE')?.ltp || 0
-        })));
-        const spotSource: OptionRow['spotSource'] = spotQuote > 0 ? 'FYERS LIVE' : chainUnderlyingSpot > 0 ? 'CHAIN UNDERLYING' : 'ESTIMATED';
-        const estimatedSpot = spotQuote > 0 ? spotQuote : chainUnderlyingSpot > 0 ? chainUnderlyingSpot : parityEstimatedSpot;
-        if (!(estimatedSpot > 0) || !converted.length) throw new Error('FYERS response मध्ये वैध NIFTY spot / option rows मिळाले नाहीत.');
         const liveTimestamp = new Date().toISOString();
-        const liveRows = converted.map(row => ({ ...row, spot: estimatedSpot, source: 'FYERS LIVE' as const, sourceUpdatedAt: liveTimestamp, spotSource }));
+        const expiryChains = await Promise.all(eligibleExpiries.map(async (expiry: { date: string; timestamp: string }) => {
+          let chainData = firstBody.data;
+          if (firstExpiry !== expiry.date) {
+            const params = new URLSearchParams({ index: 'NIFTY', strikecount: '50', timestamp: expiry.timestamp });
+            const response = await fetch(`${workerUrl}/api/fyers/option-chain?${params.toString()}`, { headers, cache: 'no-store' });
+            const body = await response.json();
+            if (!response.ok) throw new Error(body.error || `NIFTY ${expiry.date} expiry request failed.`);
+            chainData = body.data;
+          }
+          const spotQuote = Number(quoteBody.quotes?.['NSE:NIFTY50-INDEX']?.ltp || 0);
+          const chainUnderlyingSpot = Number(chainData?.underlyingValue || 0);
+          const rawOptions = Array.isArray(chainData?.optionsChain) ? chainData.optionsChain : [];
+          const converted: OptionRow[] = rawOptions.flatMap((item: any) => {
+            const optionType = String(item.option_type || '').toUpperCase();
+            const ltp = Number(item.ltp || 0);
+            const strike = Number(item.strike_price || 0);
+            if (!['CE', 'PE'].includes(optionType) || !(ltp > 0) || !(strike > 0)) return [];
+            // FYERS returns OI/volume in quantity units; scanner's NSE CSV values are lot counts.
+            return [{
+              expiry: expiry.date, strike, type: optionType as 'CE' | 'PE', ltp,
+              oi: Math.round(Number(item.oi || 0) / 65),
+              changeOi: Math.round(Number(item.oich || 0) / 65),
+              volume: Math.round(Number(item.volume || 0) / 65),
+              iv: Number(item.greeks?.iv || item.iv || 0) || undefined,
+              bid: Number(item.bid ?? item.bid_price ?? item.bidPrice ?? 0) || undefined,
+              ask: Number(item.ask ?? item.ask_price ?? item.askPrice ?? 0) || undefined,
+              spot: spotQuote > 0 ? spotQuote : chainUnderlyingSpot
+            }];
+          });
+          const parityEstimatedSpot = estimateSpot(Array.from(new Set(converted.map(r => r.strike))).map(strike => ({
+            strike,
+            ce: converted.find(r => r.strike === strike && r.type === 'CE')?.ltp || 0,
+            pe: converted.find(r => r.strike === strike && r.type === 'PE')?.ltp || 0
+          })));
+          const spotSource: OptionRow['spotSource'] = spotQuote > 0 ? 'FYERS LIVE' : chainUnderlyingSpot > 0 ? 'CHAIN UNDERLYING' : 'ESTIMATED';
+          const estimatedSpot = spotQuote > 0 ? spotQuote : chainUnderlyingSpot > 0 ? chainUnderlyingSpot : parityEstimatedSpot;
+          if (!(estimatedSpot > 0) || !converted.length) throw new Error(`FYERS ${expiry.date} expiry मध्ये वैध option rows मिळाले नाहीत.`);
+          const liveRows = converted.map(row => ({ ...row, spot: estimatedSpot, source: 'FYERS LIVE' as const, sourceUpdatedAt: liveTimestamp, spotSource }));
+          return { expiry: expiry.date, spot: estimatedSpot, rows: liveRows };
+        }));
+        const liveRows = expiryChains.flatMap(item => item.rows);
+        const selectedExpiryChain = expiryChains.find(item => item.expiry === eligibleExpiry.date);
+        if (!selectedExpiryChain) throw new Error('Selected NIFTY expiry data unavailable.');
+        const estimatedSpot = selectedExpiryChain.spot;
         let previousLiveRows: OptionRow[] = [];
         try { previousLiveRows = JSON.parse(localStorage.getItem('moti_nifty_intraday_previous_v1') || '[]') as OptionRow[]; } catch { previousLiveRows = []; }
         setIntradayPreviousRows(previousLiveRows.filter(row => row.expiry === eligibleExpiry.date));
-        localStorage.setItem('moti_nifty_intraday_previous_v1', JSON.stringify(liveRows));
+        localStorage.setItem('moti_nifty_intraday_previous_v1', JSON.stringify(liveRows.filter(row => row.expiry === eligibleExpiry.date)));
         const cloudRows = await loadScannerData<OptionRow[]>('nifty-options');
-        const existing = (cloudRows || rows).filter(row => isEligiblePositionalExpiry(row.expiry) && row.expiry !== eligibleExpiry.date);
+        const refreshedExpiryDates = new Set(eligibleExpiries.map((item: { date: string }) => item.date));
+        const existing = (cloudRows || rows).filter(row => isEligiblePositionalExpiry(row.expiry) && !refreshedExpiryDates.has(row.expiry));
         const merged = [...existing, ...liveRows].sort((a, b) => a.expiry.localeCompare(b.expiry) || a.strike - b.strike || a.type.localeCompare(b.type));
         await saveScannerData('nifty-options', merged);
         if (!active) return;
@@ -374,23 +382,22 @@ export const NiftyOptionsScannerView: React.FC = () => {
         localStorage.setItem(STORAGE_KEY, JSON.stringify(merged));
         const now = new Date();
         const dateParts = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
-        const snapshot: DailySnapshot = {
-          date: dateParts, expiry: eligibleExpiry.date, spot: estimatedSpot, source: 'FYERS LIVE',
-          rows: liveRows.map(r => ({ expiry: r.expiry, strike: r.strike, type: r.type, ltp: r.ltp, oi: r.oi, changeOi: r.changeOi, volume: r.volume, iv: r.iv }))
-        };
-        await saveNiftyOptionsSnapshot(snapshot);
+        await Promise.all(expiryChains.map(item => saveNiftyOptionsSnapshot({
+          date: dateParts, expiry: item.expiry, spot: item.spot, source: 'FYERS LIVE',
+          rows: item.rows.map(r => ({ expiry: r.expiry, strike: r.strike, type: r.type, ltp: r.ltp, oi: r.oi, changeOi: r.changeOi, volume: r.volume, iv: r.iv }))
+        })));
         const cloudHistory = await loadNiftyOptionsHistory<DailySnapshot>();
         const nextHistory = [...cloudHistory].sort((a, b) => a.date.localeCompare(b.date) || String(a.expiry || '').localeCompare(String(b.expiry || ''))).slice(-30);
         if (active) {
           setHistory(nextHistory);
           localStorage.setItem(HISTORY_KEY, JSON.stringify(nextHistory));
           setLiveUpdatedAt(new Date().toISOString());
-          setLiveStatus(`FYERS Live · ${liveRows.length} rows · ${eligibleExpiry.date} · पुढील refresh 60 सेकंदांत`);
+          setLiveStatus(`FYERS Live · ${eligibleExpiries.length} expiries · ${liveRows.length} rows · पुढील refresh 15 मिनिटांत`);
           setMessage('NIFTY Scanner cloud data FYERS वरून update झाला.');
         }
       } catch (e) {
         if (active) {
-          localStorage.removeItem('moti_nifty_live_60s_request_v1');
+          localStorage.removeItem('moti_nifty_live_15m_request_v1');
           setLiveStatus(e instanceof Error ? e.message : 'FYERS live update failed.');
           setError(e instanceof Error ? e.message : 'FYERS live update failed.');
         }
