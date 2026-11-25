@@ -14,7 +14,8 @@ import {
   LayoutDashboard,
   CalendarDays,
   Wallet,
-  Settings
+  Settings,
+  Gauge
 } from 'lucide-react';
 import { UserProfile, AppNotification, FinancialContextSummary } from '../types';
 import { formatINR } from '../utils/exportUtils';
@@ -245,6 +246,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             { id: 'smartMoney', label: 'Smart Money', icon: Activity },
             { id: 'tipsInvest', label: 'Tips Invest', icon: Wallet },
             { id: 'weeklyIncome', label: 'Weekly', icon: CalendarDays },
+            { id: 'apiUsage', label: 'API Monitor', icon: Gauge },
             
           ].map((item) => {
             const Icon = item.icon;
