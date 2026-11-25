@@ -144,8 +144,14 @@ export const MotiTradexView: React.FC = () => {
         const rows = body.data?.optionsChain || [];
         if (expiryISO && rows.length) setOptions(old => old.map(trade => {
           if (trade.status === 'CLOSED' || trade.index !== 'NIFTY' || trade.expiry !== expiryISO) return trade;
-          const quote = rows.find((row: { strike_price: number; option_type: string; ltp?: number }) => row.strike_price === trade.strike && row.option_type === trade.side);
-          return typeof quote?.ltp === 'number' ? { ...trade, currentPremium: quote.ltp } : trade;
+          // FYERS payloads may encode strike/LTP as strings; normalize before matching/updating.
+          const quote = rows.find((row: { strike_price: number | string; option_type: string; ltp?: number | string }) =>
+            Number(row.strike_price) === Number(trade.strike) && String(row.option_type).toUpperCase() === trade.side
+          );
+          const livePremium = Number(quote?.ltp);
+          return Number.isFinite(livePremium) && livePremium > 0
+            ? { ...trade, currentPremium: livePremium }
+            : trade;
         }));
       }
     } catch (error) {
