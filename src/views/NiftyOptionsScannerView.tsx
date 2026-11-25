@@ -296,7 +296,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
       setLiveStatus('FYERS कडून NIFTY option chain घेत आहे…');
       try {
         const jwt = await getAppwriteJwt();
-        const headers = { authorization: `Bearer ${jwt}` };
+        const headers = { authorization: `Bearer ${jwt}`, 'x-finova-feature': 'nifty-options-scanner' };
         const [chainResponse, quoteResponse, vwapResponse, buildupResponse] = await Promise.all([
           fetch(`${workerUrl}/api/fyers/option-chain?index=NIFTY&strikecount=50`, { headers, cache: 'no-store' }),
           fetch(`${workerUrl}/api/fyers/quote`, { headers, cache: 'no-store' }),
