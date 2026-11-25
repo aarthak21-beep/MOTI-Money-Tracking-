@@ -26,6 +26,8 @@ export const MotiTradexView: React.FC = () => {
     try { return JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]') as Holding[]; } catch { return []; }
   });
   const [options, setOptions] = useState<OptionTrade[]>(() => { try { return JSON.parse(localStorage.getItem(OPTIONS_KEY) || '[]') as OptionTrade[]; } catch { return []; } });
+  const optionsRef = useRef<OptionTrade[]>(options);
+  useEffect(() => { optionsRef.current = options; }, [options]);
   const [index, setIndex] = useState<OptionTrade['index']>('NIFTY');
   const [side, setSide] = useState<OptionTrade['side']>('CE');
   const [strike, setStrike] = useState('');
@@ -131,7 +133,7 @@ export const MotiTradexView: React.FC = () => {
       const expiries = body.data?.expiryData || [];
       {
         // Prioritize expiries that have OPEN paper positions, then rotate through the nearest five.
-        const openPositionExpiries = options
+        const openPositionExpiries = optionsRef.current
           .filter(trade => trade.status !== 'CLOSED' && trade.index === 'NIFTY')
           .map(trade => trade.expiry);
         const positionExpiryKeys = openPositionExpiries
