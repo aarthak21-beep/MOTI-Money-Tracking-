@@ -147,6 +147,7 @@ export const MotiTradexView: React.FC = () => {
         niftyExpiryRotation.current = [...new Set([...positionExpiryKeys.map(String), ...rotationKeys])];
         const activePosition = niftyExpiryRotation.current.indexOf(String(requestExpiry));
         if (activePosition >= 0) niftyExpiryCursor.current = activePosition;
+        else if (!requestExpiry && positionExpiryKeys.length) niftyExpiryCursor.current = niftyExpiryRotation.current.length - 1;
       }
       const activeExpiry = expiries.find((item: { date: string; expiry: string }) => String(item.expiry) === requestExpiry)
         || (!requestExpiry ? expiries[0] : undefined);
