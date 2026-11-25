@@ -6,12 +6,19 @@ type EndpointStats = { upstreamRequests?: number; cacheHits?: number; coalesced?
 type UsageData = {
   date?: string;
   endpoints?: Record<string, EndpointStats>;
+  features?: Record<string, EndpointStats>;
   requestsLastMinute?: number;
   requestsToday?: number;
   minuteLimit?: number;
   dailySafetyLimit?: number;
   updatedAt?: string | null;
 };
+
+const FEATURES = [
+  { key: 'nifty-options-scanner', label: 'NIFTY Options Scanner', note: 'Option chain, Spot/VIX, VWAP आणि Futures OI' },
+  { key: 'moti-tradex', label: 'MOTI Tradex', note: 'Tradex मधील option chain आणि index quotes' },
+  { key: 'shared-market-data', label: 'Shared Market Data', note: 'दोन्ही screens साठी एकत्र वापरलेला Futures Chain आणि untagged calls' },
+];
 
 const ENDPOINTS = [
   { key: 'options-chain-v3', label: 'NIFTY Option Chain', note: 'प्रत्येक expiry साठी option-chain data' },
@@ -51,6 +58,8 @@ export const ApiUsageMonitorView: React.FC = () => {
     const timer = window.setInterval(refresh, 30000);
     return () => window.clearInterval(timer);
   }, [refresh]);
+
+  const featureRows = useMemo(() => FEATURES.map(item => ({ ...item, stats: usage?.features?.[item.key] || {} })), [usage]);
 
   const endpointRows = useMemo(() => ENDPOINTS.map(item => ({
     ...item,
@@ -93,7 +102,22 @@ export const ApiUsageMonitorView: React.FC = () => {
       </div>
 
       <section className="overflow-hidden rounded-2xl border border-white/[0.08] bg-[#0b1421]">
-        <div className="flex items-center gap-2 border-b border-white/[0.07] px-4 py-3"><Database className="h-4 w-4 text-emerald-300" /><h2 className="font-bold text-white">Scanner / Feature Breakdown</h2></div>
+        <div className="flex items-center gap-2 border-b border-white/[0.07] px-4 py-3"><Database className="h-4 w-4 text-emerald-300" /><h2 className="font-bold text-white">Scanner-wise Usage</h2></div>
+        <div className="divide-y divide-white/[0.06]">
+          {featureRows.map(row => (
+            <div key={row.key} className="grid grid-cols-2 gap-3 px-4 py-4 sm:grid-cols-[minmax(0,1fr)_repeat(4,minmax(75px,auto))] sm:items-center">
+              <div className="col-span-2 sm:col-span-1"><div className="text-sm font-bold text-slate-100">{row.label}</div><div className="mt-0.5 text-xs text-slate-500">{row.note}</div></div>
+              <div><div className="text-lg font-bold tabular-nums text-white">{number(row.stats.upstreamRequests)}</div><div className="text-[10px] uppercase tracking-wide text-slate-500">API Calls</div></div>
+              <div><div className="text-lg font-bold tabular-nums text-emerald-300">{number(row.stats.cacheHits)}</div><div className="text-[10px] uppercase tracking-wide text-slate-500">Cache Hits</div></div>
+              <div><div className="text-lg font-bold tabular-nums text-sky-300">{number(row.stats.coalesced)}</div><div className="text-[10px] uppercase tracking-wide text-slate-500">Shared Calls</div></div>
+              <div><div className="text-lg font-bold tabular-nums text-rose-300">{number(row.stats.errors)}</div><div className="text-[10px] uppercase tracking-wide text-slate-500">Errors</div></div>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <section className="overflow-hidden rounded-2xl border border-white/[0.08] bg-[#0b1421]">
+        <div className="flex items-center gap-2 border-b border-white/[0.07] px-4 py-3"><Database className="h-4 w-4 text-emerald-300" /><h2 className="font-bold text-white">Endpoint Details</h2></div>
         <div className="divide-y divide-white/[0.06]">
           {endpointRows.map(row => (
             <div key={row.key} className="grid grid-cols-2 gap-3 px-4 py-4 sm:grid-cols-[minmax(0,1fr)_repeat(4,minmax(75px,auto))] sm:items-center">
@@ -112,7 +136,7 @@ export const ApiUsageMonitorView: React.FC = () => {
 
       <div className="flex items-start gap-2 rounded-xl border border-amber-300/15 bg-amber-300/5 p-3 text-xs leading-relaxed text-amber-100/80">
         <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-        <span>Cache Hits आणि Shared Calls FYERS quota मध्ये नवीन upstream request म्हणून मोजले जात नाहीत. Futures Chain हा VWAP आणि Futures OI मध्ये shared असल्यामुळे त्याची request त्या स्वतंत्र feature मध्ये पुन्हा मोजलेली दिसणार नाही. जुना usage history उपलब्ध नाही; tracking सुरू झाल्यापासूनचे आकडे दिसतील.</span>
+        <span>Cache Hits आणि Shared Calls FYERS quota मध्ये नवीन upstream request म्हणून मोजले जात नाहीत. Futures Chain हा दोन्ही screens साठी shared म्हणून दाखवला आहे. Scanner-wise attribution हा app मधून पाठवलेल्या feature tag वर आधारित आहे; जुन्या usage history ला attribution लागू होत नाही. Deploy नंतरचेच आकडे दिसतील.</span>
       </div>
     </div>
   );
