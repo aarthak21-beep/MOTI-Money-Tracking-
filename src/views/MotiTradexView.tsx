@@ -116,14 +116,39 @@ export const MotiTradexView: React.FC = () => {
       });
       const body = await res.json();
       if (!res.ok) throw new Error(body.error || 'Saved option chain load failed.');
-      if (body.data) {
-        setOptionChain(body.data);
-        setOptionChainUpdatedAt(body.updatedAt || null);
-        const firstExpiry = body.data.expiryData?.[0]?.expiry;
+      let cachedData = body.data || null;
+      let cachedAt = body.updatedAt || null;
+      // One-time migration: recover the legacy browser snapshot into shared D1
+      // only when D1 has no saved chain yet. No market-data API request is made.
+      if (!cachedData) {
+        try {
+          const legacyRaw = localStorage.getItem('moti_tradex_option_chain');
+          if (legacyRaw) {
+            const legacyData = JSON.parse(legacyRaw) as OptionChainData;
+            if (legacyData && typeof legacyData === 'object' && Array.isArray(legacyData.optionsChain) && legacyData.optionsChain.length) {
+              cachedAt = localStorage.getItem('moti_tradex_option_chain_updated_at') || new Date().toISOString();
+              const migration = await fetch(`${CLOUD_WORKER_URL}/api/fyers/option-chain/cache?index=NIFTY`, {
+                method: 'PUT',
+                headers: { authorization: `Bearer ${jwt}`, 'x-finova-feature': 'moti-tradex', 'content-type': 'application/json' },
+                body: JSON.stringify({ index: 'NIFTY', data: legacyData, updatedAt: cachedAt })
+              });
+              const migrationBody = await migration.json();
+              if (!migration.ok) throw new Error(migrationBody.error || 'Legacy option chain migration failed.');
+              cachedData = legacyData;
+            }
+          }
+        } catch (migrationError) {
+          console.warn('Legacy Option Chain migration skipped:', migrationError);
+        }
+      }
+      if (cachedData) {
+        setOptionChain(cachedData);
+        setOptionChainUpdatedAt(cachedAt);
+        const firstExpiry = cachedData.expiryData?.[0]?.expiry;
         if (firstExpiry) setOptionExpiry(String(firstExpiry));
       } else {
         setOptionChain(null);
-        setOptionChainUpdatedAt(body.updatedAt || null);
+        setOptionChainUpdatedAt(cachedAt);
       }
     } catch (error) {
       setOptionChainError(error instanceof Error ? error.message : 'Saved option chain load failed.');
