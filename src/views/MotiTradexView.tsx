@@ -93,7 +93,7 @@ export const MotiTradexView: React.FC = () => {
     setQuoteBusy(true); setQuoteError('');
     try {
       const jwt = await getAppwriteJwt();
-      const res = await fetch(`${CLOUD_WORKER_URL}/api/fyers/quote`, { headers: { authorization: `Bearer ${jwt}` }, cache: 'no-store' });
+      const res = await fetch(`${CLOUD_WORKER_URL}/api/fyers/quote`, { headers: { authorization: `Bearer ${jwt}`, 'x-finova-feature': 'moti-tradex' }, cache: 'no-store' });
       const body = await res.json();
       if (!res.ok) throw new Error(body.error || 'Index quotes fetch failed.');
       setIndexQuotes(body.quotes || {});
