@@ -224,7 +224,8 @@ export const MotiTradexView: React.FC = () => {
     void fetchOptionChain(optionExpiry, true);
     const refreshMs = optionIndex === 'NIFTY' ? 60000 : 600000;
     const timer = window.setInterval(() => {
-      if (!isIndianMarketOpenNow()) return;
+      // Keep the FYERS option chain refreshed outside market hours too, so expiry data
+      // and the latest available (usually previous close) prices are preloaded for tomorrow.
       if (optionIndex === 'NIFTY') {
         const expiries = niftyExpiryRotation.current;
         if (expiries.length > 1) {
@@ -490,7 +491,7 @@ export const MotiTradexView: React.FC = () => {
           <h2 className="text-sm font-bold text-white">Live Option Chain · FYERS</h2>
           <p className="mt-1 text-xs text-slate-400">NIFTY: 5 expiry rotation (दर 1 मिनिटाला पुढची expiry) · ATM ±10 strikes.</p>
         </div>
-        <button type="button" onClick={() => void fetchOptionChain(optionExpiry, true)} disabled={optionChainBusy || !fyersConnected || !isIndianMarketOpenNow()} className="rounded-xl bg-cyan-300 px-3 py-2 text-xs font-bold text-slate-950 disabled:opacity-50">{optionChainBusy ? 'Fetching…' : 'Refresh Chain'}</button>
+        <button type="button" onClick={() => void fetchOptionChain(optionExpiry, true)} disabled={optionChainBusy || !fyersConnected} className="rounded-xl bg-cyan-300 px-3 py-2 text-xs font-bold text-slate-950 disabled:opacity-50">{optionChainBusy ? 'Fetching…' : 'Refresh Chain'}</button>
       </div>
       <div className="mt-4 flex flex-wrap items-end gap-4">
         <div>
@@ -511,17 +512,17 @@ export const MotiTradexView: React.FC = () => {
       {optionChain?.optionsChain && <div className="mt-4 overflow-x-auto">
         <table className="w-full min-w-[1050px] text-right text-[11px]">
           <thead className="text-slate-400"><tr>
-            <th className="p-2 text-left">CE LTP</th><th className="p-2">CE Chg%</th><th className="p-2">CE OI</th><th className="p-2">CE OI Chg</th><th className="p-2">CE Vol</th><th className="p-2">CE IV</th>
+            <th className="p-2 text-left">CE LTP</th><th className="p-2">CE Chg (₹)</th><th className="p-2">CE OI</th><th className="p-2">CE OI Chg</th><th className="p-2">CE Vol</th><th className="p-2">CE IV</th>
             <th className="bg-slate-800 p-2 text-center text-white">STRIKE</th>
-            <th className="p-2">PE IV</th><th className="p-2">PE Vol</th><th className="p-2">PE OI Chg</th><th className="p-2">PE OI</th><th className="p-2">PE Chg%</th><th className="p-2 text-right">PE LTP</th>
+            <th className="p-2">PE IV</th><th className="p-2">PE Vol</th><th className="p-2">PE OI Chg</th><th className="p-2">PE OI</th><th className="p-2">PE Chg (₹)</th><th className="p-2 text-right">PE LTP</th>
           </tr></thead>
           <tbody>{Array.from(new Set(optionChain.optionsChain.filter(x => x.strike_price >= 0).map(x => x.strike_price))).sort((a,b) => a-b).map(price => {
             const ce = optionChain.optionsChain?.find(x => x.strike_price === price && x.option_type === 'CE');
             const pe = optionChain.optionsChain?.find(x => x.strike_price === price && x.option_type === 'PE');
             return <tr key={price} className="border-t border-slate-700/70 text-slate-200">
-              <td className="p-2 text-left">{ce?.ltp == null ? '—' : <button type="button" title="Paper trade this CE" onClick={() => prefillPaperTrade('CE', price, ce.ltp!)} className="rounded-lg px-2 py-1 font-bold text-emerald-300 hover:bg-emerald-300/10 hover:underline">{money(ce.ltp)}</button>}</td><td className="p-2">{ce?.ltpchp == null ? '—' : ce.ltpchp.toFixed(2)+'%'}</td><td className="p-2">{ce?.oi == null ? '—' : money(Math.round(ce.oi / optionChainLotSize))}</td><td className="p-2">{ce?.oich == null ? '—' : money(Math.round(ce.oich / optionChainLotSize))}</td><td className="p-2">{ce?.volume == null ? '—' : money(Math.round(ce.volume / optionChainLotSize))}</td><td className="p-2">{ce?.greeks?.iv == null ? '—' : ce.greeks.iv.toFixed(2)}</td>
+              <td className="p-2 text-left">{ce?.ltp == null ? '—' : <button type="button" title="Paper trade this CE" onClick={() => prefillPaperTrade('CE', price, ce.ltp!)} className="rounded-lg px-2 py-1 font-bold text-emerald-300 hover:bg-emerald-300/10 hover:underline">{money(ce.ltp)}</button>}</td><td className="p-2">{ce?.ltpch == null ? '—' : '₹'+money(ce.ltpch)}</td><td className="p-2">{ce?.oi == null ? '—' : money(Math.round(ce.oi / optionChainLotSize))}</td><td className="p-2">{ce?.oich == null ? '—' : money(Math.round(ce.oich / optionChainLotSize))}</td><td className="p-2">{ce?.volume == null ? '—' : money(Math.round(ce.volume / optionChainLotSize))}</td><td className="p-2">{ce?.greeks?.iv == null ? '—' : ce.greeks.iv.toFixed(2)}</td>
               <td className="bg-slate-800/70 p-2 text-center font-black text-white">{money(price)}</td>
-              <td className="p-2">{pe?.greeks?.iv == null ? '—' : pe.greeks.iv.toFixed(2)}</td><td className="p-2">{pe?.volume == null ? '—' : money(Math.round(pe.volume / optionChainLotSize))}</td><td className="p-2">{pe?.oich == null ? '—' : money(Math.round(pe.oich / optionChainLotSize))}</td><td className="p-2">{pe?.oi == null ? '—' : money(Math.round(pe.oi / optionChainLotSize))}</td><td className="p-2">{pe?.ltpchp == null ? '—' : pe.ltpchp.toFixed(2)+'%'}</td><td className="p-2 text-right">{pe?.ltp == null ? '—' : <button type="button" title="Paper trade this PE" onClick={() => prefillPaperTrade('PE', price, pe.ltp!)} className="rounded-lg px-2 py-1 font-bold text-rose-300 hover:bg-rose-300/10 hover:underline">{money(pe.ltp)}</button>}</td>
+              <td className="p-2">{pe?.greeks?.iv == null ? '—' : pe.greeks.iv.toFixed(2)}</td><td className="p-2">{pe?.volume == null ? '—' : money(Math.round(pe.volume / optionChainLotSize))}</td><td className="p-2">{pe?.oich == null ? '—' : money(Math.round(pe.oich / optionChainLotSize))}</td><td className="p-2">{pe?.oi == null ? '—' : money(Math.round(pe.oi / optionChainLotSize))}</td><td className="p-2">{pe?.ltpch == null ? '—' : '₹'+money(pe.ltpch)}</td><td className="p-2 text-right">{pe?.ltp == null ? '—' : <button type="button" title="Paper trade this PE" onClick={() => prefillPaperTrade('PE', price, pe.ltp!)} className="rounded-lg px-2 py-1 font-bold text-rose-300 hover:bg-rose-300/10 hover:underline">{money(pe.ltp)}</button>}</td>
             </tr>;
           })}</tbody>
         </table>
