@@ -314,9 +314,8 @@ export const NiftyOptionsScannerView: React.FC = () => {
         setFuturesBuildup(buildupResponse?.ok && Number(buildupBody.ltp) > 0 && Number(buildupBody.lastTradeAt) > 0 ? { symbol: String(buildupBody.symbol || ''), ltp: Number(buildupBody.ltp), priceChange: Number(buildupBody.priceChange || 0), priceChangePct: Number(buildupBody.priceChangePct || 0), oi: Number(buildupBody.oi || 0), previousOi: Number(buildupBody.previousOi || 0), oiChange: Number(buildupBody.oiChange || 0), oiChangePct: Number(buildupBody.oiChangePct || 0), classification: String(buildupBody.classification || 'NEUTRAL'), label: String(buildupBody.label || 'Neutral / mixed'), lastTradeAt: Number(buildupBody.lastTradeAt) } : null);
         const firstBody = chainResponse ? await chainResponse.json().catch(() => ({})) : {};
         const quoteBody = quoteResponse ? await quoteResponse.json().catch(() => ({})) : {};
-        const buildupError = buildupResponse ? await buildupResponse.clone().json().catch(() => ({})) : {};
         const diagnostic = (response: Response | null, body: any, label: string) => !response ? `${label}: NETWORK ERROR / no response` : response.ok ? `${label}: HTTP ${response.status} · OK` : `${label}: HTTP ${response.status} · ${String(body?.error || body?.message || response.statusText || 'Request failed')}`;
-        setLiveDiagnostics({ chain: diagnostic(chainResponse, firstBody, 'Option chain'), quote: diagnostic(quoteResponse, quoteBody, 'Spot / VIX'), vwap: diagnostic(vwapResponse, vwapBody, 'VWAP'), buildup: diagnostic(buildupResponse, buildupError, 'Futures OI') });
+        setLiveDiagnostics({ chain: diagnostic(chainResponse, firstBody, 'Option chain'), quote: diagnostic(quoteResponse, quoteBody, 'Spot / VIX'), vwap: diagnostic(vwapResponse, vwapBody, 'VWAP'), buildup: diagnostic(buildupResponse, buildupBody, 'Futures OI') });
         const vixValue = Number(quoteBody.quotes?.['NSE:INDIAVIX-INDEX']?.ltp || 0);
         setIndiaVix(vixValue > 0 ? { value: vixValue, updatedAt: String(quoteBody.updatedAt || new Date().toISOString()) } : null);
         if (!chainResponse) throw new Error('Option chain: network error / no response.');
