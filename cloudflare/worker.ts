@@ -435,12 +435,38 @@ export default {
         const oi = Number(depth.oi || 0);
         const previousOi = Number(depth.pdoi || 0);
         const lastTradeAt = Number(depth.ltt || 0);
-        if (depth.oiflag !== true || !(oi > 0) || !(previousOi > 0) || !(ltp > 0) || !(previousClose > 0) || !(lastTradeAt > 0)) {
-          return response({ error: 'FYERS कडून Futures OI / previous-day OI / price timestamp अपूर्ण आहे. Buildup उपलब्ध नाही.' }, 409, origin);
+        const missingFields = [
+          ...(depth.oiflag !== true ? ['OI flag'] : []),
+          ...(oi > 0 ? [] : ['current OI']),
+          ...(previousOi > 0 ? [] : ['previous-day OI']),
+          ...(ltp > 0 ? [] : ['LTP']),
+          ...(previousClose > 0 ? [] : ['previous close']),
+          ...(lastTradeAt > 0 ? [] : ['last-trade timestamp'])
+        ];
+        if (missingFields.length) {
+          return response({
+            error: 'FYERS Futures depth fields incomplete: ' + missingFields.join(', ') + '. Buildup confirmation बंद आहे.',
+            unavailableFields: missingFields,
+            contract: contract.symbol,
+            depthFieldStatus: {
+              oiFlagEnabled: depth.oiflag === true,
+              currentOiAvailable: oi > 0,
+              previousDayOiAvailable: previousOi > 0,
+              ltpAvailable: ltp > 0,
+              previousCloseAvailable: previousClose > 0,
+              lastTradeTimestampAvailable: lastTradeAt > 0
+            }
+          }, 409, origin);
         }
         const ageSeconds = nowSeconds - lastTradeAt;
         if (ageSeconds < 0 || ageSeconds > 180) {
-          return response({ error: 'NIFTY Futures OI / price stale आहे; buildup confirmation बंद आहे.', stale: true }, 409, origin);
+          return response({
+            error: 'NIFTY Futures depth timestamp stale आहे (' + ageSeconds + ' seconds); 180 seconds च्या आत live data आवश्यक.',
+            stale: true,
+            ageSeconds,
+            maxAgeSeconds: 180,
+            contract: contract.symbol
+          }, 409, origin);
         }
         const priceChange = ltp - previousClose;
         const oiChange = oi - previousOi;
