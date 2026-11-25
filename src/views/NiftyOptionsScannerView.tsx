@@ -468,14 +468,26 @@ export const NiftyOptionsScannerView: React.FC = () => {
 
 
 
-  const expiries = useMemo(() => Array.from(new Set(rows.map(r => r.expiry))).sort(), [rows]);
+  const [liveFreshnessNow, setLiveFreshnessNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = window.setInterval(() => setLiveFreshnessNow(Date.now()), 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
+  // Main scanner analytics must use only verified FYERS rows refreshed within 20 minutes.
+  // Stored CSV rows and stale FYERS rows remain archived but cannot drive live decisions.
+  const freshLiveRows = useMemo(() => rows.filter(r => {
+    if (r.source !== 'FYERS LIVE' || !r.sourceUpdatedAt) return false;
+    const age = liveFreshnessNow - new Date(r.sourceUpdatedAt).getTime();
+    return Number.isFinite(age) && age >= 0 && age <= 20 * 60 * 1000;
+  }), [rows, liveFreshnessNow]);
+  const expiries = useMemo(() => Array.from(new Set(freshLiveRows.map(r => r.expiry))).sort(), [freshLiveRows]);
   const groupExpiries = useMemo(() => {
     // Classify every expiry by its actual calendar distance, not by its position in the uploaded file.
     return expiries.filter(expiry => getExpiryBucket(expiry) === expiryGroup);
   }, [expiries, expiryGroup, todayKey]);
   const selectedExpiry = groupExpiries.includes(expiryChoice) ? expiryChoice : groupExpiries[0] || '';
   selectedExpiryForLiveRef.current = selectedExpiry;
-  const chain = useMemo(() => rows.filter(r => r.expiry === selectedExpiry), [rows, selectedExpiry]);
+  const chain = useMemo(() => freshLiveRows.filter(r => r.expiry === selectedExpiry), [freshLiveRows, selectedExpiry]);
   const selectedExpirySource = useMemo(() => {
     const timestamps = chain.map(r => r.sourceUpdatedAt || '').filter(Boolean).sort();
     const source = chain[0]?.source;
@@ -527,7 +539,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
   const priceOiComparisonLabel = intradayComparisonRows.length
     ? 'LIVE REFRESH vs मागील LIVE REFRESH'
     : comparisonSnapshot ? 'LIVE DATA vs DAILY SNAPSHOT' : 'LIVE DATA · PRIOR DATA उपलब्ध नाही';
-  const priorByContract = useMemo(() => new Map((intradayComparisonRows.length ? intradayComparisonRows : previousRows).map(r => [`${r.strike}-${r.type}`, r])), [intradayComparisonRows, previousRows]);
+  const priorByContract = useMemo(() => new Map(intradayComparisonRows.map(r => [`${r.strike}-${r.type}`, r])), [intradayComparisonRows]);
   const priceOiSignals = useMemo(() => chain.map(r => {
     const old = priorByContract.get(`${r.strike}-${r.type}`);
     const peerVolumes = chain.filter(x => x.type === r.type && x.volume > 0).map(x => x.volume).sort((a, b) => a - b);
@@ -575,7 +587,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
   const proRadar = useMemo(() => {
     // Build the radar independently for every expiry currently loaded in the scanner.
     return expiries.flatMap(expiry => {
-      const expiryRows = rows.filter(r => r.expiry === expiry);
+      const expiryRows = freshLiveRows.filter(r => r.expiry === expiry);
       const spot = expiryRows[0]?.spot || 0;
       if (!expiryRows.length || !spot) return [];
       const expiryChain = expiryRows;
@@ -638,9 +650,9 @@ export const NiftyOptionsScannerView: React.FC = () => {
         }).sort((a, b) => b.score - a.score).slice(0, 3).map(option => ({ ...option, expiry }));
       });
     });
-  }, [expiries, rows, history, capital, lotSize, stopPct, intradayPreviousRows, liveUpdatedAt]);
+  }, [expiries, freshLiveRows, history, capital, lotSize, stopPct, intradayPreviousRows, liveUpdatedAt]);
   const allExpiryAnalytics = useMemo(() => expiries.map(expiry => {
-    const expiryRows = rows.filter(r => r.expiry === expiry);
+    const expiryRows = freshLiveRows.filter(r => r.expiry === expiry);
     const spot = expiryRows[0]?.spot || 0;
     const ceRows = expiryRows.filter(r => r.type === 'CE'), peRows = expiryRows.filter(r => r.type === 'PE');
     const ceOi = ceRows.reduce((v,r)=>v+r.oi,0), peOi = peRows.reduce((v,r)=>v+r.oi,0);
@@ -659,7 +671,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
     const bias=pcr>=1.1&&peChange>ceChange?'BULLISH':pcr<=0.9&&ceChange>peChange?'BEARISH':'NEUTRAL';
     const heatmap=strikes.filter(x=>x.ceOi>0||x.peOi>0).sort((a,b)=>(b.ceOi+b.peOi)-(a.ceOi+a.peOi)).slice(0,12).sort((a,b)=>a.strike-b.strike);
     return {expiry,spot,ceOi,peOi,ceChange,peChange,pcr,previousPcr,pcrTrend,resistance,support,buildup,hasPrevious:Boolean(previous),rowCount:expiryRows.length,bias,heatmap};
-  }).filter(x=>x.rowCount>0),[expiries,rows,history]);
+  }).filter(x=>x.rowCount>0),[expiries,freshLiveRows,history]);
   // Market Pulse uses only the five nearest eligible expiries; distant contracts
   // with negligible OI must not distort the combined PCR / directional read.
   const marketPulseExpiries = useMemo(() => allExpiryAnalytics.slice(0, 5), [allExpiryAnalytics]);
@@ -921,7 +933,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
       <div className="mt-3 rounded-xl border border-cyan-300/20 bg-[#080f1b] px-3 py-2 text-[11px] text-cyan-100">
         <div className="flex flex-wrap items-center justify-between gap-2"><span className="font-bold">🟢 LIVE DATA · FYERS Auto Refresh · 15 min · 09:15–15:30 IST</span><span>{liveStatus}</span></div>
         {liveUpdatedAt && <p className="mt-1 text-[10px] text-slate-400">Last response: {new Date(liveUpdatedAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })} · Cloud saved</p>}
-        <p className="mt-1 text-[10px] text-slate-500">LIVE DATA = प्रत्येक 15 मिनिटांनी refresh होणारा current chain. Scanner tab उघडा असणे आवश्यक; browser बंद / suspended असल्यास refresh थांबतो.</p>
+        <p className="mt-1 text-[10px] text-slate-500">LIVE DATA = प्रत्येक 15 मिनिटांनी refresh होणारा current chain. Scanner tab उघडा असणे आवश्यक; browser बंद / suspended असल्यास refresh थांबतो.</p>\n        <p className={`mt-1 text-[10px] font-bold ${freshLiveRows.length ? 'text-emerald-300' : 'text-rose-300'}`}>{freshLiveRows.length ? `LIVE ANALYSIS ACTIVE · ${freshLiveRows.length} fresh FYERS rows · 20 मिनिटांच्या आत` : 'LIVE DATA STALE / UNAVAILABLE · मुख्य Scanner analysis, Radar आणि strike signals थांबवले आहेत. Fresh FYERS refresh ची वाट पाहत आहे.'}</p>
         <p className="mt-1 text-[10px] text-amber-200">🟡 DAILY SNAPSHOT = दिवसातून एकदाच, market close नंतर 15:35–16:00 IST दरम्यान save करण्याचा प्रयत्न. हा historical comparison साठी आहे; live feed नाही.</p>
         <div className="mt-2 grid gap-1 border-t border-slate-700 pt-2 sm:grid-cols-2">{(['chain', 'quote', 'vwap', 'buildup'] as const).map(key => <p key={key} className="text-[10px] leading-4 text-slate-300">{liveDiagnostics[key]}</p>)}</div>
       </div>
