@@ -324,7 +324,10 @@ export const NiftyOptionsScannerView: React.FC = () => {
         if (!eligibleExpiry) throw new Error('FYERS कडून eligible NIFTY expiry मिळाली नाही.');
         const firstExpiry = expiryData[0] ? parseDate(String(expiryData[0].date || '')) : '';
         const liveTimestamp = new Date().toISOString();
-        const expiryChains = await Promise.all(eligibleExpiries.map(async (expiry: { date: string; timestamp: string }) => {
+        const expiryChains: { expiry: string; spot: number; rows: OptionRow[] }[] = [];
+        for (let expiryIndex = 0; expiryIndex < eligibleExpiries.length; expiryIndex += 1) {
+          const expiry = eligibleExpiries[expiryIndex];
+          if (expiryIndex > 0) await new Promise(resolve => window.setTimeout(resolve, 450));
           let chainData = firstBody.data;
           if (firstExpiry !== expiry.date) {
             const params = new URLSearchParams({ index: 'NIFTY', strikecount: '50', timestamp: expiry.timestamp });
@@ -362,8 +365,8 @@ export const NiftyOptionsScannerView: React.FC = () => {
           const estimatedSpot = spotQuote > 0 ? spotQuote : chainUnderlyingSpot > 0 ? chainUnderlyingSpot : parityEstimatedSpot;
           if (!(estimatedSpot > 0) || !converted.length) throw new Error(`FYERS ${expiry.date} expiry मध्ये वैध option rows मिळाले नाहीत.`);
           const liveRows = converted.map(row => ({ ...row, spot: estimatedSpot, source: 'FYERS LIVE' as const, sourceUpdatedAt: liveTimestamp, spotSource }));
-          return { expiry: expiry.date, spot: estimatedSpot, rows: liveRows };
-        }));
+          expiryChains.push({ expiry: expiry.date, spot: estimatedSpot, rows: liveRows });
+        }
         const liveRows = expiryChains.flatMap(item => item.rows);
         const selectedExpiryChain = expiryChains.find(item => item.expiry === eligibleExpiry.date);
         if (!selectedExpiryChain) throw new Error('Selected NIFTY expiry data unavailable.');
