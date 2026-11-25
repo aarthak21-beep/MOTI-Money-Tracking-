@@ -14,7 +14,7 @@ type UsageData = {
 };
 
 const ENDPOINTS = [
-  { key: 'option-chain', label: 'NIFTY Option Chain', note: 'प्रत्येक expiry साठी option-chain data' },
+  { key: 'options-chain-v3', label: 'NIFTY Option Chain', note: 'प्रत्येक expiry साठी option-chain data' },
   { key: 'quotes', label: 'Spot + India VIX', note: 'NIFTY spot आणि India VIX एकाच request मध्ये' },
   { key: 'futures-chain', label: 'Futures Chain (Shared)', note: 'VWAP आणि Futures OI दोन्हीमध्ये वापरला जाणारा shared data' },
   { key: 'history', label: 'Futures VWAP Candles', note: 'VWAP साठी 1-minute history candles' },
@@ -81,9 +81,9 @@ export const ApiUsageMonitorView: React.FC = () => {
           <div className="mt-3 h-2 overflow-hidden rounded-full bg-slate-800"><div className={`h-full rounded-full ${limitPercent >= 80 ? 'bg-amber-400' : 'bg-emerald-400'}`} style={{ width: `${limitPercent}%` }} /></div>
         </div>
         <div className="rounded-2xl border border-white/[0.08] bg-[#0b1421] p-4">
-          <div className="flex items-center gap-2 text-xs text-slate-400"><Activity className="h-4 w-4" /> Requests · Today (IST)</div>
+          <div className="flex items-center gap-2 text-xs text-slate-400"><Activity className="h-4 w-4" /> Requests · Last 24 hours</div>
           <div className="mt-2 text-3xl font-black tabular-nums text-white">{number(usage?.requestsToday)} <span className="text-sm font-semibold text-slate-500">/ {number(usage?.dailySafetyLimit || 4500)}</span></div>
-          <p className="mt-3 text-xs text-slate-500">Coordinator कडून reserve केलेल्या upstream calls.</p>
+          <p className="mt-3 text-xs text-slate-500">Coordinator कडून reserve केलेल्या मागील 24 तासांतील upstream calls.</p>
         </div>
         <div className="rounded-2xl border border-white/[0.08] bg-[#0b1421] p-4">
           <div className="flex items-center gap-2 text-xs text-slate-400"><Clock3 className="h-4 w-4" /> Last activity</div>
