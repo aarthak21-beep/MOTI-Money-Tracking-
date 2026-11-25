@@ -534,7 +534,6 @@ export const NiftyOptionsScannerView: React.FC = () => {
   const comparisonSnapshot = expirySnapshots.filter(h => h.date < localDateKey()).sort((a, b) => b.date.localeCompare(a.date))[0] || null;
   const historyDays = useMemo(() => new Set(history.map(h => h.date)).size, [history]);
   const historySourceCounts = useMemo(() => ({ live: history.filter(h => h.source === 'FYERS LIVE').length, csv: history.filter(h => h.source === 'CSV IMPORT').length, legacy: history.filter(h => !h.source).length }), [history]);
-  const previousRows = useMemo(() => previousSnapshot?.rows.filter(r => r.expiry === selectedExpiry) || [], [previousSnapshot, selectedExpiry]);
   const intradayComparisonRows = useMemo(() => intradayPreviousRows.filter(r => r.expiry === selectedExpiry), [intradayPreviousRows, selectedExpiry]);
   const priceOiComparisonLabel = intradayComparisonRows.length
     ? 'LIVE REFRESH vs मागील LIVE REFRESH'
@@ -697,7 +696,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
       const previous = snapshots[0];
       if (!previous) return [];
       const oldMap = new Map(previous.rows.filter(r => r.expiry === expiry).map(r => [`${r.strike}-${r.type}`, r]));
-      return rows.filter(r => r.expiry === expiry).flatMap(r => {
+      return freshLiveRows.filter(r => r.expiry === expiry).flatMap(r => {
         const old = oldMap.get(`${r.strike}-${r.type}`);
         if (!old) return [];
         const priceUp = r.ltp > old.ltp, priceDown = r.ltp < old.ltp;
@@ -707,7 +706,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
         return [{ ...r, previousDate: previous.date, previousLtp: old.ltp, previousOi: old.oi, priceChangePct: old.ltp > 0 ? (r.ltp - old.ltp) / old.ltp * 100 : 0, oiDelta: r.oi - old.oi, signal, signalType: signal === 'LONG BUILDUP' || signal === 'SHORT COVERING' ? 'bullish' : 'bearish' }];
       });
     }).sort((a, b) => Math.abs(b.oiDelta) - Math.abs(a.oiDelta));
-  }, [selectedExpiry, rows, history]);
+  }, [selectedExpiry, freshLiveRows, history]);
   const momentumSummary = useMemo(() => ({
     long: momentumAlerts.filter(x => x.signal === 'LONG BUILDUP').length,
     short: momentumAlerts.filter(x => x.signal === 'SHORT BUILDUP').length,
