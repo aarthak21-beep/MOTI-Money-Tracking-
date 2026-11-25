@@ -1077,6 +1077,7 @@ export class FyersCoordinator {
     const endpoint = pathname.split('/').pop() || 'unknown';
     await this.state.storage.transaction(async txn => {
       const stats = await txn.get(key) || { date, endpoints: {}, features: {}, updatedAt: null };
+      stats.features ||= {};
       const current = stats.endpoints[endpoint] || { upstreamRequests: 0, cacheHits: 0, coalesced: 0, errors: 0 };
       current[field] = (current[field] || 0) + 1;
       stats.endpoints[endpoint] = current;
