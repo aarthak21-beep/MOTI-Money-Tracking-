@@ -499,9 +499,10 @@ export default {
       }
     }
 
-    if (url.pathname === '/api/fyers/option-chain/cache' && request.method === 'GET') {
+    if (url.pathname === '/api/fyers/option-chain/cache' && ['GET', 'PUT'].includes(request.method)) {
       try {
         const indexKey = (url.searchParams.get('index') || 'NIFTY').toUpperCase();
+        if (indexKey !== 'NIFTY') return response({ error: 'Unsupported option-chain cache index.' }, 400, origin);
         await env.MOTI_DB.prepare(`
           CREATE TABLE IF NOT EXISTS moti_fyers_option_chain_cache (
             index_key TEXT PRIMARY KEY NOT NULL,
@@ -509,13 +510,34 @@ export default {
             updated_at TEXT NOT NULL
           )
         `).run();
+        if (request.method === 'PUT') {
+          const contentLength = Number(request.headers.get('content-length') || 0);
+          if (contentLength > 2 * 1024 * 1024) return response({ error: 'Option-chain cache exceeds 2 MB.' }, 413, origin);
+          let payload;
+          try { payload = await request.json(); } catch { return response({ error: 'Invalid option-chain cache JSON.' }, 400, origin); }
+          const data = payload?.data;
+          if (!data || typeof data !== 'object' || !Array.isArray(data.optionsChain) || !data.optionsChain.length) {
+            return response({ error: 'Option-chain cache data is incomplete.' }, 400, origin);
+          }
+          const json = JSON.stringify(data);
+          if (new TextEncoder().encode(json).byteLength > 2 * 1024 * 1024) return response({ error: 'Option-chain cache exceeds 2 MB.' }, 413, origin);
+          const updatedAt = typeof payload.updatedAt === 'string' && !Number.isNaN(Date.parse(payload.updatedAt))
+            ? payload.updatedAt : new Date().toISOString();
+          await env.MOTI_DB.prepare(
+            'INSERT INTO moti_fyers_option_chain_cache (index_key, data_json, updated_at) VALUES (?1, ?2, ?3) ON CONFLICT(index_key) DO NOTHING'
+          ).bind(indexKey, json, updatedAt).run();
+          const saved = await env.MOTI_DB.prepare(
+            'SELECT data_json, updated_at FROM moti_fyers_option_chain_cache WHERE index_key = ?1'
+          ).bind(indexKey).first();
+          return response({ ok: true, index: indexKey, updatedAt: saved?.updated_at || updatedAt, migrated: true }, 200, origin);
+        }
         const saved = await env.MOTI_DB.prepare(
           'SELECT data_json, updated_at FROM moti_fyers_option_chain_cache WHERE index_key = ?1'
         ).bind(indexKey).first();
         if (!saved) return response({ index: indexKey, data: null, updatedAt: null }, 200, origin);
         return response({ index: indexKey, data: JSON.parse(saved.data_json), updatedAt: saved.updated_at, cached: true }, 200, origin);
       } catch (error) {
-        return response({ error: 'Unable to load saved FYERS option chain.', details: String(error?.message || error) }, 500, origin);
+        return response({ error: 'Unable to access saved FYERS option chain.', details: String(error?.message || error) }, 500, origin);
       }
     }
 
