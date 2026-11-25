@@ -823,6 +823,39 @@ export const NiftyOptionsScannerView: React.FC = () => {
   },[summary.pcr,summary.spot,maxCe,maxPe,momentumAlerts]);
   const vwapFresh = Boolean(futuresVwap && Date.now() - (futuresVwap.lastCandleAt + 60) * 1000 >= 0 && Date.now() - (futuresVwap.lastCandleAt + 60) * 1000 <= 180_000);
   const vwapSpotFresh = selectedExpirySource.spotSource === 'FYERS LIVE' && Boolean(selectedExpirySource.updatedAt) && Date.now() - new Date(selectedExpirySource.updatedAt).getTime() >= 0 && Date.now() - new Date(selectedExpirySource.updatedAt).getTime() <= 20 * 60 * 1000;
+  const marketContext = useMemo(() => {
+    const now = Date.now();
+    const chainTimes = chain.map(row => row.sourceUpdatedAt ? new Date(row.sourceUpdatedAt).getTime() : 0);
+    const chainFresh = selectedExpirySource.source === 'FYERS LIVE' && chain.length > 0 && chainTimes.every(ts => ts > 0 && now - ts >= 0 && now - ts <= 20 * 60 * 1000);
+    const spotFresh = chainFresh && selectedExpirySource.spotSource === 'FYERS LIVE' && summary.spot > 0;
+    const vixAge = indiaVix ? now - new Date(indiaVix.updatedAt).getTime() : Number.POSITIVE_INFINITY;
+    const vixFresh = vixAge >= 0 && vixAge <= 20 * 60 * 1000;
+    const buildupAge = futuresBuildup ? now - futuresBuildup.lastTradeAt * 1000 : Number.POSITIVE_INFINITY;
+    const buildupFresh = buildupAge >= 0 && buildupAge <= 180_000;
+    const vwapConfirmed = vwapFresh && vwapSpotFresh && spotFresh && Boolean(futuresVwap);
+    const votes: Array<{ name: string; side: 'BULLISH' | 'BEARISH'; detail: string }> = [];
+    if (chainFresh && maxPainAnalytics.ready && maxPainAnalytics.atmCeOi > 0) {
+      if (summary.bias === 'BULLISH') votes.push({ name: 'ATM PCR + Options OI', side: 'BULLISH', detail: 'PCR ' + maxPainAnalytics.atmPcr.toFixed(2) + ' · PE OI change तुलनेने जास्त' });
+      else if (summary.bias === 'BEARISH') votes.push({ name: 'ATM PCR + Options OI', side: 'BEARISH', detail: 'PCR ' + maxPainAnalytics.atmPcr.toFixed(2) + ' · CE OI change तुलनेने जास्त' });
+    }
+    if (buildupFresh && futuresBuildup) {
+      if (futuresBuildup.classification === 'LONG_BUILDUP' || futuresBuildup.classification === 'SHORT_COVERING') votes.push({ name: 'Futures daily OI buildup', side: 'BULLISH', detail: futuresBuildup.label + ' · daily OI basis' });
+      else if (futuresBuildup.classification === 'SHORT_BUILDUP' || futuresBuildup.classification === 'LONG_UNWINDING') votes.push({ name: 'Futures daily OI buildup', side: 'BEARISH', detail: futuresBuildup.label + ' · daily OI basis' });
+    }
+    if (vwapConfirmed && futuresVwap) {
+      if (summary.spot > futuresVwap.value) votes.push({ name: 'Spot vs Futures VWAP', side: 'BULLISH', detail: 'Spot VWAP च्या वर · cross-instrument basis लक्षात घ्या' });
+      else if (summary.spot < futuresVwap.value) votes.push({ name: 'Spot vs Futures VWAP', side: 'BEARISH', detail: 'Spot VWAP च्या खाली · cross-instrument basis लक्षात घ्या' });
+    }
+    const bullish = votes.filter(v => v.side === 'BULLISH').length;
+    const bearish = votes.filter(v => v.side === 'BEARISH').length;
+    const label = bullish > bearish ? 'BULLISH CONTEXT' : bearish > bullish ? 'BEARISH CONTEXT' : bullish + bearish > 0 ? 'MIXED' : 'NO CONFIRMATION';
+    return {
+      label, bullish, bearish, votes,
+      chainFresh, spotFresh, vwapConfirmed, buildupFresh, vixFresh,
+      maxPainText: maxPainAnalytics.ready ? '₹' + fmt(maxPainAnalytics.maxPain) + ' · Spot पासून ' + (maxPainAnalytics.gap > 0 ? '+' : '') + fmt(maxPainAnalytics.gap) + ' pts' : 'Unavailable / stale',
+      vixText: vixFresh && indiaVix ? indiaVix.value.toFixed(2) + ' · volatility only' : 'Unavailable / stale'
+    };
+  }, [chain, selectedExpirySource, summary, maxPainAnalytics, indiaVix, futuresBuildup, vwapFresh, vwapSpotFresh, futuresVwap]);
   const paperStats = useMemo(() => {
     const closed=paperTrades.filter(t=>t.status==='CLOSED'&&t.exit!==undefined);
     const pnl=closed.reduce((v,t)=>v+((t.exit||0)-t.entry)*t.qty,0);
@@ -875,6 +908,20 @@ export const NiftyOptionsScannerView: React.FC = () => {
           <p className="mt-2 text-[10px] leading-5 text-slate-500">Price ↑ + OI ↑ = Long Buildup; Price ↓ + OI ↑ = Short Buildup; Price ↑ + OI ↓ = Short Covering; Price ↓ + OI ↓ = Long Unwinding. OI = current OI vs previous-day OI from FYERS. Stale/missing data असल्यास निष्कर्ष नाही. हा BUY/SELL signal नाही.</p>
         </div>
       </div>
+      <section className="mt-4 rounded-xl border border-violet-300/25 bg-[#080f1b] p-3">
+        <div className="flex flex-wrap items-center justify-between gap-2"><div><p className="text-[10px] font-bold uppercase tracking-wider text-violet-200">Unified Market Context · Selected Expiry</p><p className="mt-1 text-lg font-black text-white">{marketContext.label}</p></div><span className="rounded-md bg-slate-700/70 px-2 py-1 text-[10px] font-bold text-slate-200">{marketContext.bullish} Bullish · {marketContext.bearish} Bearish votes</span></div>
+        <div className="mt-3 grid gap-2 sm:grid-cols-2">
+          <div className="rounded-lg bg-slate-900/80 p-3"><p className="text-[10px] font-bold text-slate-300">Directional evidence</p>{marketContext.votes.length ? marketContext.votes.map(v => <p key={v.name} className="mt-2 text-[11px] text-slate-200"><b>{v.side}</b> · {v.name}<span className="block text-[10px] text-slate-400">{v.detail}</span></p>) : <p className="mt-2 text-[11px] text-amber-200">सध्या ताज्या आणि वैध directional inputs मधून पुष्टी मिळालेली नाही.</p>}</div>
+          <div className="rounded-lg bg-slate-900/80 p-3"><p className="text-[10px] font-bold text-slate-300">Input quality / non-directional context</p>
+            <p className="mt-2 text-[11px] text-slate-300">Options chain + Spot: <b className={marketContext.spotFresh ? 'text-emerald-300' : 'text-amber-200'}>{marketContext.spotFresh ? 'FRESH' : 'UNAVAILABLE / STALE'}</b></p>
+            <p className="mt-1 text-[11px] text-slate-300">Futures VWAP: <b className={marketContext.vwapConfirmed ? 'text-emerald-300' : 'text-amber-200'}>{marketContext.vwapConfirmed ? 'FRESH' : 'UNAVAILABLE / STALE'}</b></p>
+            <p className="mt-1 text-[11px] text-slate-300">Futures OI: <b className={marketContext.buildupFresh ? 'text-emerald-300' : 'text-amber-200'}>{marketContext.buildupFresh ? 'FRESH' : 'UNAVAILABLE / STALE'}</b></p>
+            <p className="mt-1 text-[11px] text-slate-300">India VIX: <b className={marketContext.vixFresh ? 'text-emerald-300' : 'text-amber-200'}>{marketContext.vixText}</b></p>
+            <p className="mt-1 text-[11px] text-slate-300">Estimated Max Pain: <b className="text-slate-100">{marketContext.maxPainText}</b></p>
+          </div>
+        </div>
+        <p className="mt-3 text-[10px] leading-5 text-slate-500">Directional context फक्त ताज्या Options PCR/OI, Futures daily OI आणि Spot-vs-Futures VWAP वरून. VIX फक्त volatility दर्शवतो; Max Pain हा OI payoff estimate आहे—दोन्ही directional votes नाहीत. Spot आणि Futures VWAP वेगवेगळ्या instruments चे असल्याने basis फरक संभवतो. Missing/stale input ला vote दिलेला नाही. हा BUY/SELL signal किंवा automatic trade नाही.</p>
+      </section>
       <div className="mt-4 rounded-xl border border-slate-700 bg-[#080f1b] p-3">
         <div className="flex flex-wrap items-center gap-2 text-xs">
           <span className="rounded-md bg-emerald-300/15 px-2 py-1 font-black text-emerald-300">PRIMARY · FYERS LIVE</span>
