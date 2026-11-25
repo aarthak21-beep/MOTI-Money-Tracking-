@@ -1081,7 +1081,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
     </section>
 
     <section className="rounded-2xl border border-amber-300/20 bg-[#171827] p-4 sm:p-5">
-      <div className="flex flex-wrap items-center justify-between gap-2"><div><p className="text-[10px] font-bold uppercase tracking-[0.18em] text-amber-200">MOTI PRO · Price + OI Momentum</p><h2 className="mt-1 text-lg font-black text-white">Four OI Build-up / Unwinding Signals · Selected Expiry</h2></div><span className="rounded-full border border-amber-300/30 px-3 py-1 text-[10px] font-bold text-amber-100">PRIOR SNAPSHOT BASED</span></div>
+      <div className="flex flex-wrap items-center justify-between gap-2"><div><p className="text-[10px] font-bold uppercase tracking-[0.18em] text-amber-200">MOTI PRO · Price + OI Momentum</p><h2 className="mt-1 text-lg font-black text-white">Four OI Build-up / Unwinding Signals · Selected Expiry</h2></div><div className="flex flex-wrap items-center gap-2"><span className="rounded-full border border-amber-300/30 px-3 py-1 text-[10px] font-bold text-amber-100">🟡 DAILY SNAPSHOT</span><span className="rounded-full border border-cyan-300/30 px-3 py-1 text-[10px] font-bold text-cyan-100">{priceOiComparisonLabel}</span></div></div>
       <p className="mt-2 text-[11px] text-slate-400">🟢 Current LTP/OI: LIVE REFRESH DATA · 🟡 तुलना: मागील DAILY SNAPSHOT. हा intraday live signal नाही; दोन वेगळ्या दिवसांमधील बदल दाखवतो.</p>
       <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
         <div className="rounded-lg bg-emerald-300/10 p-3"><p className="text-[10px] text-emerald-200">Long Buildup</p><p className="mt-1 text-xl font-black text-white">{momentumSummary.long}</p><p className="text-[9px] text-slate-400">Price ↑ · OI ↑</p></div>
