@@ -514,6 +514,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
   const previousSnapshot = latestSnapshot
     ? expirySnapshots.filter(h => h.date < latestSnapshot.date).sort((a, b) => b.date.localeCompare(a.date))[0] || null
     : null;
+  const comparisonSnapshot = expirySnapshots.filter(h => h.date < localDateKey()).sort((a, b) => b.date.localeCompare(a.date))[0] || null;
   const historyDays = useMemo(() => new Set(history.map(h => h.date)).size, [history]);
   const historySourceCounts = useMemo(() => ({ live: history.filter(h => h.source === 'FYERS LIVE').length, csv: history.filter(h => h.source === 'CSV IMPORT').length, legacy: history.filter(h => !h.source).length }), [history]);
   const previousRows = useMemo(() => previousSnapshot?.rows.filter(r => r.expiry === selectedExpiry) || [], [previousSnapshot, selectedExpiry]);
@@ -1077,10 +1078,10 @@ export const NiftyOptionsScannerView: React.FC = () => {
         <div className="rounded-lg bg-amber-300/10 p-3"><p className="text-[10px] text-amber-200">Long Unwinding</p><p className="mt-1 text-xl font-black text-white">{momentumSummary.unwinding}</p><p className="text-[9px] text-slate-400">Price ↓ · OI ↓</p></div>
       </div>
       {(() => {
-        const priorDate = previousSnapshot?.date || null;
+        const priorDate = comparisonSnapshot?.date || null;
         const ageDays = priorDate ? Math.max(0, Math.round((new Date(localDateKey() + 'T00:00:00').getTime() - new Date(priorDate + 'T00:00:00').getTime()) / 86400000)) : null;
         return <div className="mt-3 rounded-lg border border-amber-300/20 bg-[#080f1b] p-3 text-[11px] text-amber-100">
-          {priorDate ? <>Comparison snapshot: <strong>{priorDate}</strong> · {ageDays} calendar day(s) old. {ageDays > 1 ? 'STALE HISTORY — हा multi-day comparison आहे; intraday signal समजू नका.' : 'Latest available prior-day snapshot.'} {previousSnapshot?.updatedAt ? `Saved at ${new Date(previousSnapshot.updatedAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })} IST.` : ''}</> : 'Prior snapshot उपलब्ध नाही. किमान दोन वेगवेगळ्या दिवसांचे snapshots आवश्यक आहेत.'}
+          {priorDate ? <>Comparison snapshot: <strong>{priorDate}</strong> · {ageDays} calendar day(s) old. {ageDays > 1 ? 'STALE HISTORY — हा multi-day comparison आहे; intraday signal समजू नका.' : 'Latest available prior-day snapshot.'} {comparisonSnapshot?.updatedAt ? `Saved at ${new Date(comparisonSnapshot.updatedAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })} IST.` : ''}</> : 'Prior snapshot उपलब्ध नाही. किमान दोन वेगवेगळ्या दिवसांचे snapshots आवश्यक आहेत.'}
           <span className="block mt-1 text-slate-400">Market close नंतर 15:35 IST ला एक final FYERS EOD refresh करण्याचा प्रयत्न होतो. Browser tab चालू असणे आणि FYERS API ने data देणे आवश्यक आहे.</span>
         </div>;
       })()}
