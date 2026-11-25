@@ -130,7 +130,19 @@ export const MotiTradexView: React.FC = () => {
       setOptionChainUpdatedAt(body.updatedAt || new Date().toISOString());
       const expiries = body.data?.expiryData || [];
       {
-        niftyExpiryRotation.current = expiries.slice(0, 5).map((item: { expiry: string }) => String(item.expiry));
+        // Prioritize expiries that have OPEN paper positions, then rotate through the nearest five.
+        const openPositionExpiries = options
+          .filter(trade => trade.status !== 'CLOSED' && trade.index === 'NIFTY')
+          .map(trade => trade.expiry);
+        const positionExpiryKeys = openPositionExpiries
+          .map(iso => expiries.find((item: { date: string; expiry: string }) => {
+            const parts = String(item.date || '').split('-');
+            const itemISO = parts.length === 3 ? `${parts[2]}-${parts[1]}-${parts[0]}` : '';
+            return itemISO === iso;
+          })?.expiry)
+          .filter((value): value is string => Boolean(value));
+        const rotationKeys = expiries.slice(0, 5).map((item: { expiry: string }) => String(item.expiry));
+        niftyExpiryRotation.current = [...new Set([...positionExpiryKeys.map(String), ...rotationKeys])];
         const activePosition = niftyExpiryRotation.current.indexOf(String(requestExpiry));
         if (activePosition >= 0) niftyExpiryCursor.current = activePosition;
       }
