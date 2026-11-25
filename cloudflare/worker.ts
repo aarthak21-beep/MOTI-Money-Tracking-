@@ -499,6 +499,26 @@ export default {
       }
     }
 
+    if (url.pathname === '/api/fyers/option-chain/cache' && request.method === 'GET') {
+      try {
+        const indexKey = (url.searchParams.get('index') || 'NIFTY').toUpperCase();
+        await env.MOTI_DB.prepare(`
+          CREATE TABLE IF NOT EXISTS moti_fyers_option_chain_cache (
+            index_key TEXT PRIMARY KEY NOT NULL,
+            data_json TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+          )
+        `).run();
+        const saved = await env.MOTI_DB.prepare(
+          'SELECT data_json, updated_at FROM moti_fyers_option_chain_cache WHERE index_key = ?1'
+        ).bind(indexKey).first();
+        if (!saved) return response({ index: indexKey, data: null, updatedAt: null }, 200, origin);
+        return response({ index: indexKey, data: JSON.parse(saved.data_json), updatedAt: saved.updated_at, cached: true }, 200, origin);
+      } catch (error) {
+        return response({ error: 'Unable to load saved FYERS option chain.', details: String(error?.message || error) }, 500, origin);
+      }
+    }
+
     if (url.pathname === '/api/fyers/option-chain' && request.method === 'GET') {
       try {
         if (!env.FYERS_APP_ID || !env.FYERS_TOKEN_ENCRYPTION_KEY) {
@@ -533,11 +553,22 @@ export default {
             code: chainBody.code || chainResponse.status
           }, 502, origin);
         }
+        const updatedAt = new Date().toISOString();
+        await env.MOTI_DB.prepare(`
+          CREATE TABLE IF NOT EXISTS moti_fyers_option_chain_cache (
+            index_key TEXT PRIMARY KEY NOT NULL,
+            data_json TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+          )
+        `).run();
+        await env.MOTI_DB.prepare(
+          'INSERT INTO moti_fyers_option_chain_cache (index_key, data_json, updated_at) VALUES (?1, ?2, ?3) ON CONFLICT(index_key) DO UPDATE SET data_json = excluded.data_json, updated_at = excluded.updated_at'
+        ).bind(indexKey, JSON.stringify(chainBody.data), updatedAt).run();
         return response({
           index: indexKey,
           symbol,
           data: chainBody.data,
-          updatedAt: new Date().toISOString(),
+          updatedAt,
           connectedAt: row.connected_at
         }, 200, origin);
       } catch (error) {
