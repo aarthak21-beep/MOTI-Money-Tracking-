@@ -992,8 +992,8 @@ export default {
 
 
 // One globally named Durable Object coordinates every FYERS market-data call
-// from every Finova device. It enforces a conservative 45/minute and 4/second
-// budget (the minute budget is the tighter guard), caches successful responses,
+// from every Finova device. It enforces a conservative 45/minute budget plus
+// 1.3 seconds between requests, caches successful responses,
 // and coalesces simultaneous identical requests.
 export class FyersCoordinator {
   constructor(state, env) {
@@ -1032,9 +1032,10 @@ export class FyersCoordinator {
     if (!pending) {
       pending = this.fetchAndCache(target, payload.headers || {}, cacheKey, ttl);
       this.inFlight.set(cacheKey, pending);
-      pending.finally(() => {
+      const cleanup = () => {
         if (this.inFlight.get(cacheKey) === pending) this.inFlight.delete(cacheKey);
-      });
+      };
+      pending.then(cleanup, cleanup);
     }
     const result = await pending;
     return new Response(result.body, {
