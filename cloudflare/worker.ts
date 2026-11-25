@@ -748,7 +748,7 @@ export default {
 
       if (request.method === 'GET') {
         const result = await env.MOTI_DB.prepare(`
-          SELECT snapshot_date, expiry_date, spot, data_json, source
+          SELECT snapshot_date, expiry_date, spot, data_json, source, updated_at
           FROM nifty_options_history_by_expiry
           WHERE snapshot_date IN (
             SELECT DISTINCT snapshot_date FROM nifty_options_history_by_expiry
@@ -763,6 +763,7 @@ export default {
               expiry: row.expiry_date,
               spot: row.spot,
               source: row.source === 'FYERS LIVE' || row.source === 'CSV IMPORT' ? row.source : 'LEGACY / UNKNOWN',
+              updatedAt: row.updated_at || null,
               rows: JSON.parse(row.data_json)
             }];
           } catch { return []; }
