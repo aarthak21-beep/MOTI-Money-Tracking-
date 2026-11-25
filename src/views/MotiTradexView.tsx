@@ -107,6 +107,25 @@ export const MotiTradexView: React.FC = () => {
     } finally { setQuoteBusy(false); }
   };
 
+  const fetchCachedOptionChain = async () => {
+    try {
+      const jwt = await getAppwriteJwt();
+      const res = await fetch(`${CLOUD_WORKER_URL}/api/fyers/option-chain/cache?index=NIFTY`, {
+        headers: { authorization: `Bearer ${jwt}`, 'x-finova-feature': 'moti-tradex' }, cache: 'no-store'
+      });
+      const body = await res.json();
+      if (!res.ok) throw new Error(body.error || 'Saved option chain load failed.');
+      if (body.data) {
+        setOptionChain(body.data);
+        setOptionChainUpdatedAt(body.updatedAt || null);
+        const firstExpiry = body.data.expiryData?.[0]?.expiry;
+        if (firstExpiry) setOptionExpiry(String(firstExpiry));
+      }
+    } catch (error) {
+      setOptionChainError(error instanceof Error ? error.message : 'Saved option chain load failed.');
+    }
+  };
+
   const fetchOptionChain = async (requestExpiry: string = optionExpiry, force = false) => {
     // Never call FYERS while the Indian market is closed. Keep showing the last cached chain.
     if (!fyersConnected || !isIndianMarketOpenNow()) return;
@@ -129,11 +148,9 @@ export const MotiTradexView: React.FC = () => {
       if (!res.ok) throw new Error(body.error || 'Option chain fetch failed.');
       if (controller.signal.aborted || requestId !== optionChainRequestId.current) return;
       setOptionChain(body.data || null);
-      localStorage.setItem('moti_tradex_option_chain', JSON.stringify(body.data || null));
       // This timestamp is when MOTI received the response, not an exchange tick timestamp.
       const receivedAt = body.updatedAt || new Date().toISOString();
       setOptionChainUpdatedAt(receivedAt);
-      localStorage.setItem('moti_tradex_option_chain_updated_at', receivedAt);
       const expiries = body.data?.expiryData || [];
       {
         // Prioritize expiries that have OPEN paper positions, then rotate through the nearest five.
@@ -225,6 +242,7 @@ export const MotiTradexView: React.FC = () => {
     if (!fyersConnected) return;
     // Load/refresh only during market hours; outside hours the previously cached chain stays visible.
     if (isIndianMarketOpenNow()) void fetchOptionChain(optionExpiry, true);
+    else void fetchCachedOptionChain();
     const refreshMs = optionIndex === 'NIFTY' ? 60000 : 600000;
     const timer = window.setInterval(() => {
       // No FYERS API requests while the market is closed; cached option-chain data remains on screen.
