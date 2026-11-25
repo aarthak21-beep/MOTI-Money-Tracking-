@@ -1,5 +1,5 @@
 import React from 'react';
-import { LayoutDashboard, TrendingUp, CandlestickChart, CalendarDays, Activity, Search, ShieldCheck, Wallet } from 'lucide-react';
+import { LayoutDashboard, TrendingUp, CandlestickChart, CalendarDays, Activity, Search, ShieldCheck, Wallet, Gauge } from 'lucide-react';
 
 interface MobileBottomNavProps {
   currentTab: string;
@@ -15,6 +15,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({ currentTab, on
     { id: 'smartMoney', label: 'Smart Money', icon: Search },
     { id: 'tipsInvest', label: 'Tips Invest', icon: Wallet },
     { id: 'weeklyIncome', label: 'Weekly', icon: CalendarDays },
+    { id: 'apiUsage', label: 'API', icon: Gauge },
   ];
   return <nav className="fixed bottom-0 left-0 right-0 z-40 flex h-[60px] items-center justify-start overflow-x-auto border-t border-white/[0.09] bg-[#050a12]/95 px-2 pb-[env(safe-area-inset-bottom)] backdrop-blur-md lg:hidden">
     {tabs.map((tab) => {
