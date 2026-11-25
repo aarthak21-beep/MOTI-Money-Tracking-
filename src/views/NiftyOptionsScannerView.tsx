@@ -538,7 +538,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
   const intradayComparisonRows = useMemo(() => intradayPreviousRows.filter(r => r.expiry === selectedExpiry), [intradayPreviousRows, selectedExpiry]);
   const priceOiComparisonLabel = intradayComparisonRows.length
     ? 'LIVE REFRESH vs मागील LIVE REFRESH'
-    : comparisonSnapshot ? 'LIVE DATA vs DAILY SNAPSHOT' : 'LIVE DATA · PRIOR DATA उपलब्ध नाही';
+    : 'LIVE DATA · PRIOR LIVE REFRESH उपलब्ध नाही';
   const priorByContract = useMemo(() => new Map(intradayComparisonRows.map(r => [`${r.strike}-${r.type}`, r])), [intradayComparisonRows]);
   const priceOiSignals = useMemo(() => chain.map(r => {
     const old = priorByContract.get(`${r.strike}-${r.type}`);
@@ -933,7 +933,8 @@ export const NiftyOptionsScannerView: React.FC = () => {
       <div className="mt-3 rounded-xl border border-cyan-300/20 bg-[#080f1b] px-3 py-2 text-[11px] text-cyan-100">
         <div className="flex flex-wrap items-center justify-between gap-2"><span className="font-bold">🟢 LIVE DATA · FYERS Auto Refresh · 15 min · 09:15–15:30 IST</span><span>{liveStatus}</span></div>
         {liveUpdatedAt && <p className="mt-1 text-[10px] text-slate-400">Last response: {new Date(liveUpdatedAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })} · Cloud saved</p>}
-        <p className="mt-1 text-[10px] text-slate-500">LIVE DATA = प्रत्येक 15 मिनिटांनी refresh होणारा current chain. Scanner tab उघडा असणे आवश्यक; browser बंद / suspended असल्यास refresh थांबतो.</p>\n        <p className={`mt-1 text-[10px] font-bold ${freshLiveRows.length ? 'text-emerald-300' : 'text-rose-300'}`}>{freshLiveRows.length ? `LIVE ANALYSIS ACTIVE · ${freshLiveRows.length} fresh FYERS rows · 20 मिनिटांच्या आत` : 'LIVE DATA STALE / UNAVAILABLE · मुख्य Scanner analysis, Radar आणि strike signals थांबवले आहेत. Fresh FYERS refresh ची वाट पाहत आहे.'}</p>
+        <p className="mt-1 text-[10px] text-slate-500">LIVE DATA = प्रत्येक 15 मिनिटांनी refresh होणारा current chain. Scanner tab उघडा असणे आवश्यक; browser बंद / suspended असल्यास refresh थांबतो.</p>
+        <p className={`mt-1 text-[10px] font-bold ${freshLiveRows.length ? 'text-emerald-300' : 'text-rose-300'}`}>{freshLiveRows.length ? `LIVE ANALYSIS ACTIVE · ${freshLiveRows.length} fresh FYERS rows · 20 मिनिटांच्या आत` : 'LIVE DATA STALE / UNAVAILABLE · मुख्य Scanner analysis, Radar आणि strike signals थांबवले आहेत. Fresh FYERS refresh ची वाट पाहत आहे.'}</p>
         <p className="mt-1 text-[10px] text-amber-200">🟡 DAILY SNAPSHOT = दिवसातून एकदाच, market close नंतर 15:35–16:00 IST दरम्यान save करण्याचा प्रयत्न. हा historical comparison साठी आहे; live feed नाही.</p>
         <div className="mt-2 grid gap-1 border-t border-slate-700 pt-2 sm:grid-cols-2">{(['chain', 'quote', 'vwap', 'buildup'] as const).map(key => <p key={key} className="text-[10px] leading-4 text-slate-300">{liveDiagnostics[key]}</p>)}</div>
       </div>
