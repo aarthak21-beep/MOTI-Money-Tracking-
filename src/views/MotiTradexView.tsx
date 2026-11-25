@@ -239,14 +239,15 @@ export const MotiTradexView: React.FC = () => {
   }, [fyersConnected]);
 
   useEffect(() => {
-    if (!fyersConnected) return;
-    // Load/refresh only during market hours; outside hours the previously cached chain stays visible.
-    if (isIndianMarketOpenNow()) void fetchOptionChain(optionExpiry, true);
-    else void fetchCachedOptionChain();
+    // Always hydrate the shared D1 snapshot first, even before FYERS status resolves
+    // or when FYERS is disconnected. This keeps the last saved chain visible.
+    void fetchCachedOptionChain();
+    // Live FYERS requests are permitted only while connected and during market hours.
+    if (fyersConnected && isIndianMarketOpenNow()) void fetchOptionChain(optionExpiry, true);
     const refreshMs = optionIndex === 'NIFTY' ? 60000 : 600000;
     const timer = window.setInterval(() => {
-      // No FYERS API requests while the market is closed; cached option-chain data remains on screen.
-      if (!isIndianMarketOpenNow()) return;
+      // No FYERS API requests while the market is closed or disconnected.
+      if (!fyersConnected || !isIndianMarketOpenNow()) return;
       if (optionIndex === 'NIFTY') {
         const expiries = niftyExpiryRotation.current;
         if (expiries.length > 1) {
@@ -529,7 +530,7 @@ export const MotiTradexView: React.FC = () => {
       </div>}
       {optionChainError && <p role="alert" className="mt-3 text-xs text-rose-300">{optionChainError}</p>}
       {optionChainUpdatedAt && Date.now() - new Date(optionChainUpdatedAt).getTime() > 120000 && <p role="status" className="mt-3 rounded-lg border border-amber-400/30 bg-amber-400/10 px-3 py-2 text-xs text-amber-200">Option Chain डेटा 2 मिनिटांपेक्षा जुना आहे. Refresh करा; जुना premium पाहून trade घेऊ नका.</p>}
-      {!fyersConnected ? <p className="mt-4 text-xs text-slate-500">Option chain पाहण्यासाठी FYERS connect करा.</p> : !optionChain && !optionChainError ? <p className="mt-4 text-xs text-slate-500">Option chain मिळवत आहे…</p> : null}
+      {!optionChain && !optionChainError ? <p className="mt-4 text-xs text-slate-500">{fyersConnected ? 'D1 मधून saved Option Chain load होत आहे…' : 'Saved Option Chain शोधत आहे… FYERS connect केल्यावर market open असताना नवीन data येईल.'}</p> : null}
       {optionChain?.optionsChain && <div className="mt-4 overflow-x-auto">
         <table className="w-full min-w-[1050px] text-right text-[11px]">
           <thead className="text-slate-400"><tr>
