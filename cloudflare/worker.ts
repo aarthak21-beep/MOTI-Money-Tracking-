@@ -249,6 +249,18 @@ export default {
       }
     }
 
+    if (url.pathname === '/api/fyers/usage' && request.method === 'GET') {
+      try {
+        const id = env.FYERS_COORDINATOR.idFromName('fyers-primary-account');
+        const stub = env.FYERS_COORDINATOR.get(id);
+        const usageResponse = await stub.fetch('https://fyers-coordinator.internal/fetch', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'usage' }) });
+        const usage = await usageResponse.json();
+        return response(usage, usageResponse.status, origin);
+      } catch (error) {
+        return response({ error: 'Unable to read FYERS usage statistics.', details: String(error?.message || error) }, 502, origin);
+      }
+    }
+
     if (url.pathname === '/api/fyers/status' && request.method === 'GET') {
       try {
         await env.MOTI_DB.prepare(`CREATE TABLE IF NOT EXISTS fyers_credentials (id TEXT PRIMARY KEY, token_iv TEXT NOT NULL, token_ciphertext TEXT NOT NULL, connected_at TEXT NOT NULL)`).run();
@@ -1006,6 +1018,14 @@ export class FyersCoordinator {
     if (request.method !== 'POST') return new Response('Method not allowed', { status: 405 });
     let payload;
     try { payload = await request.json(); } catch { return new Response('Invalid request', { status: 400 }); }
+    if (payload.action === 'usage') {
+      const now = Date.now();
+      const indiaDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(now));
+      const stats = await this.state.storage.get('usage:' + indiaDate) || { date: indiaDate, endpoints: {}, updatedAt: null };
+      const minute = (await this.state.storage.get('minuteReservations') || []).filter(t => t > now - 60000);
+      const day = (await this.state.storage.get('dayReservations') || []).filter(t => t > now - 86400000);
+      return Response.json({ ...stats, requestsLastMinute: minute.length, requestsToday: day.length, minuteLimit: 45, dailySafetyLimit: 4500, updatedAt: stats.updatedAt || null });
+    }
 
     let target;
     try { target = new URL(String(payload.url || '')); } catch { return new Response('Invalid FYERS URL', { status: 400 }); }
@@ -1020,6 +1040,7 @@ export class FyersCoordinator {
     if (ttl > 0) {
       const cached = await this.state.storage.get(cacheKey);
       if (cached && cached.expiresAt > Date.now()) {
+        await this.recordUsage(target.pathname, 'cacheHits');
         return new Response(cached.body, {
           status: cached.status,
           headers: { 'content-type': cached.contentType || 'application/json' }
@@ -1029,6 +1050,7 @@ export class FyersCoordinator {
     }
 
     let pending = this.inFlight.get(cacheKey);
+    if (pending) await this.recordUsage(target.pathname, 'coalesced');
     if (!pending) {
       pending = this.fetchAndCache(target, payload.headers || {}, cacheKey, ttl);
       this.inFlight.set(cacheKey, pending);
@@ -1041,6 +1063,21 @@ export class FyersCoordinator {
     return new Response(result.body, {
       status: result.status,
       headers: { 'content-type': result.contentType || 'application/json' }
+    });
+  }
+
+  async recordUsage(pathname, field) {
+    const now = Date.now();
+    const date = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(now));
+    const key = 'usage:' + date;
+    const endpoint = pathname.split('/').pop() || 'unknown';
+    await this.state.storage.transaction(async txn => {
+      const stats = await txn.get(key) || { date, endpoints: {}, updatedAt: null };
+      const current = stats.endpoints[endpoint] || { upstreamRequests: 0, cacheHits: 0, coalesced: 0, errors: 0 };
+      current[field] = (current[field] || 0) + 1;
+      stats.endpoints[endpoint] = current;
+      stats.updatedAt = new Date(now).toISOString();
+      await txn.put(key, stats);
     });
   }
 
@@ -1087,6 +1124,7 @@ export class FyersCoordinator {
     const waitMs = slot.scheduledAt - Date.now();
     if (waitMs > 0) await new Promise(resolve => setTimeout(resolve, waitMs));
 
+    await this.recordUsage(target.pathname, 'upstreamRequests');
     try {
       const upstream = await fetch(target.toString(), { headers: new Headers(headers) });
       const body = await upstream.text();
@@ -1095,11 +1133,13 @@ export class FyersCoordinator {
         contentType: upstream.headers.get('content-type') || 'application/json',
         body
       };
+      if (!upstream.ok) await this.recordUsage(target.pathname, 'errors');
       if (upstream.ok && ttl > 0) {
         await this.state.storage.put(cacheKey, { ...result, expiresAt: Date.now() + ttl * 1000 });
       }
       return result;
     } catch (error) {
+      await this.recordUsage(target.pathname, 'errors');
       return {
         status: 502,
         contentType: 'application/json',
