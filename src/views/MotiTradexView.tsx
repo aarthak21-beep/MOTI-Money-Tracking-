@@ -79,7 +79,7 @@ export const MotiTradexView: React.FC = () => {
     setFyersBusy(true); setFyersError('');
     try {
       const jwt = await getAppwriteJwt();
-      const res = await fetch(`${CLOUD_WORKER_URL}/api/fyers/status`, { headers: { authorization: `Bearer ${jwt}` }, cache: 'no-store' });
+      const res = await fetch(`${CLOUD_WORKER_URL}/api/fyers/status`, { headers: { authorization: `Bearer ${jwt}`, 'x-finova-feature': 'moti-tradex' }, cache: 'no-store' });
       const body = await res.json();
       if (!res.ok) throw new Error(body.error || 'FYERS status check failed.');
       setFyersConnected(Boolean(body.connected)); setFyersConnectedAt(body.connectedAt || null);
@@ -120,7 +120,7 @@ export const MotiTradexView: React.FC = () => {
       const params = new URLSearchParams({ index: 'NIFTY', strikecount: '10' });
       if (requestExpiry) params.set('timestamp', requestExpiry);
       const res = await fetch(`${CLOUD_WORKER_URL}/api/fyers/option-chain?${params.toString()}`, {
-        headers: { authorization: `Bearer ${jwt}` }, cache: 'no-store', signal: controller.signal
+        headers: { authorization: `Bearer ${jwt}`, 'x-finova-feature': 'moti-tradex' }, cache: 'no-store', signal: controller.signal
       });
       const body = await res.json();
       if (!res.ok) throw new Error(body.error || 'Option chain fetch failed.');
