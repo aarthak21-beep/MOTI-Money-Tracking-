@@ -25,7 +25,7 @@ function normalizeSwingDate(value) {
 }
 // All market-data requests pass through one Durable Object so mobile and laptop
 // share the same FYERS rate budget, response cache and in-flight request coalescing.
-async function fyersRequest(env, url, headers, cacheTtlSeconds = 0) {
+async function fyersRequest(env, url, headers, cacheTtlSeconds = 0, feature = 'shared-market-data') {
   if (!env.FYERS_COORDINATOR) {
     return new Response(JSON.stringify({ error: 'Shared FYERS request coordinator is not configured.' }), {
       status: 503, headers: { 'content-type': 'application/json; charset=utf-8' }
@@ -39,7 +39,8 @@ async function fyersRequest(env, url, headers, cacheTtlSeconds = 0) {
     body: JSON.stringify({
       url: url.toString(),
       headers: Object.fromEntries(new Headers(headers).entries()),
-      cacheTtlSeconds
+      cacheTtlSeconds,
+      feature
     })
   });
 }
@@ -271,6 +272,9 @@ export default {
       }
     }
 
+    const requestedUsageFeature = request.headers.get('x-finova-feature') || '';
+    const usageFeature = ['nifty-options-scanner', 'moti-tradex'].includes(requestedUsageFeature) ? requestedUsageFeature : 'shared-market-data';
+
     if (url.pathname === '/api/fyers/quote' && request.method === 'GET') {
       try {
         if (!env.FYERS_APP_ID || !env.FYERS_TOKEN_ENCRYPTION_KEY) {
@@ -284,7 +288,7 @@ export default {
         const symbols = ['NSE:NIFTY50-INDEX', 'NSE:INDIAVIX-INDEX'];
         const quoteUrl = new URL('https://api-t1.fyers.in/data/quotes');
         quoteUrl.searchParams.set('symbols', symbols.join(','));
-        const quoteResponse = await fyersRequest(env, quoteUrl, { 'Authorization': env.FYERS_APP_ID + ':' + accessToken }, 15);
+        const quoteResponse = await fyersRequest(env, quoteUrl, { 'Authorization': env.FYERS_APP_ID + ':' + accessToken }, 15, usageFeature);
         const quoteBody = await quoteResponse.json();
         if (!quoteResponse.ok || quoteBody.s !== 'ok') {
           const message = String(quoteBody.message || quoteBody.error || 'FYERS quote request failed.');
@@ -328,7 +332,7 @@ export default {
         const authHeaders = { 'Authorization': env.FYERS_APP_ID + ':' + accessToken };
         const futuresUrl = new URL('https://api-t1.fyers.in/data/futures-chain');
         futuresUrl.searchParams.set('symbol', 'NSE:NIFTY50-INDEX');
-        const futuresResponse = await fyersRequest(env, futuresUrl, authHeaders, 60);
+        const futuresResponse = await fyersRequest(env, futuresUrl, authHeaders, 60, 'shared-market-data');
         const futuresBody = await futuresResponse.json();
         if (!futuresResponse.ok || futuresBody.s !== 'ok' || !Array.isArray(futuresBody.data)) {
           return response({ error: String(futuresBody.message || 'FYERS NIFTY futures chain unavailable.') }, 502, origin);
@@ -354,7 +358,7 @@ export default {
         historyUrl.searchParams.set('date_format', '0');
         historyUrl.searchParams.set('range_from', String(sessionStart));
         historyUrl.searchParams.set('range_to', String(completedMinuteEnd));
-        const historyResponse = await fyersRequest(env, historyUrl, authHeaders, 60);
+        const historyResponse = await fyersRequest(env, historyUrl, authHeaders, 60, usageFeature);
         const historyBody = await historyResponse.json();
         if (!historyResponse.ok || historyBody.s !== 'ok' || !Array.isArray(historyBody.candles)) {
           return response({ error: String(historyBody.message || 'FYERS NIFTY futures candles unavailable.') }, 502, origin);
@@ -420,7 +424,7 @@ export default {
         const depthUrl = new URL('https://api-t1.fyers.in/data/depth');
         depthUrl.searchParams.set('symbol', contract.symbol);
         depthUrl.searchParams.set('ohlcv_flag', '1');
-        const depthResponse = await fyersRequest(env, depthUrl, authHeaders, 15);
+        const depthResponse = await fyersRequest(env, depthUrl, authHeaders, 15, usageFeature);
         const depthBody = await depthResponse.json();
         const depth = depthBody?.d?.[contract.symbol];
         if (!depthResponse.ok || depthBody.s !== 'ok' || !depth) {
@@ -495,7 +499,7 @@ export default {
         chainUrl.searchParams.set('strikecount', String(strikecount));
         chainUrl.searchParams.set('greeks', '1');
         if (timestamp) chainUrl.searchParams.set('timestamp', timestamp);
-        const chainResponse = await fyersRequest(env, chainUrl, { 'Authorization': env.FYERS_APP_ID + ':' + accessToken }, 30);
+        const chainResponse = await fyersRequest(env, chainUrl, { 'Authorization': env.FYERS_APP_ID + ':' + accessToken }, 30, usageFeature);
         const chainBody = await chainResponse.json();
         if (!chainResponse.ok || chainBody.s !== 'ok' || !chainBody.data) {
           return response({
@@ -1021,7 +1025,7 @@ export class FyersCoordinator {
     if (payload.action === 'usage') {
       const now = Date.now();
       const indiaDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(now));
-      const stats = await this.state.storage.get('usage:' + indiaDate) || { date: indiaDate, endpoints: {}, updatedAt: null };
+      const stats = await this.state.storage.get('usage:' + indiaDate) || { date: indiaDate, endpoints: {}, features: {}, updatedAt: null };
       const minute = (await this.state.storage.get('minuteReservations') || []).filter(t => t > now - 60000);
       const day = (await this.state.storage.get('dayReservations') || []).filter(t => t > now - 86400000);
       return Response.json({ ...stats, requestsLastMinute: minute.length, requestsToday: day.length, minuteLimit: 45, dailySafetyLimit: 4500, updatedAt: stats.updatedAt || null });
@@ -1040,7 +1044,7 @@ export class FyersCoordinator {
     if (ttl > 0) {
       const cached = await this.state.storage.get(cacheKey);
       if (cached && cached.expiresAt > Date.now()) {
-        await this.recordUsage(target.pathname, 'cacheHits');
+        await this.recordUsage(payload.feature, target.pathname, 'cacheHits');
         return new Response(cached.body, {
           status: cached.status,
           headers: { 'content-type': cached.contentType || 'application/json' }
@@ -1050,9 +1054,9 @@ export class FyersCoordinator {
     }
 
     let pending = this.inFlight.get(cacheKey);
-    if (pending) await this.recordUsage(target.pathname, 'coalesced');
+    if (pending) await this.recordUsage(payload.feature, target.pathname, 'coalesced');
     if (!pending) {
-      pending = this.fetchAndCache(target, payload.headers || {}, cacheKey, ttl);
+      pending = this.fetchAndCache(target, payload.headers || {}, cacheKey, ttl, payload.feature);
       this.inFlight.set(cacheKey, pending);
       const cleanup = () => {
         if (this.inFlight.get(cacheKey) === pending) this.inFlight.delete(cacheKey);
@@ -1066,16 +1070,20 @@ export class FyersCoordinator {
     });
   }
 
-  async recordUsage(pathname, field) {
+  async recordUsage(feature, pathname, field) {
     const now = Date.now();
     const date = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(now));
     const key = 'usage:' + date;
     const endpoint = pathname.split('/').pop() || 'unknown';
     await this.state.storage.transaction(async txn => {
-      const stats = await txn.get(key) || { date, endpoints: {}, updatedAt: null };
+      const stats = await txn.get(key) || { date, endpoints: {}, features: {}, updatedAt: null };
       const current = stats.endpoints[endpoint] || { upstreamRequests: 0, cacheHits: 0, coalesced: 0, errors: 0 };
       current[field] = (current[field] || 0) + 1;
       stats.endpoints[endpoint] = current;
+      const featureKey = ['nifty-options-scanner', 'moti-tradex', 'shared-market-data'].includes(feature) ? feature : 'shared-market-data';
+      const featureStats = stats.features[featureKey] || { upstreamRequests: 0, cacheHits: 0, coalesced: 0, errors: 0 };
+      featureStats[field] = (featureStats[field] || 0) + 1;
+      stats.features[featureKey] = featureStats;
       stats.updatedAt = new Date(now).toISOString();
       await txn.put(key, stats);
     });
@@ -1109,7 +1117,7 @@ export class FyersCoordinator {
     });
   }
 
-  async fetchAndCache(target, headers, cacheKey, ttl) {
+  async fetchAndCache(target, headers, cacheKey, ttl, feature) {
     const slot = await this.reserveSlot();
     if (!slot.allowed) {
       return {
@@ -1124,7 +1132,7 @@ export class FyersCoordinator {
     const waitMs = slot.scheduledAt - Date.now();
     if (waitMs > 0) await new Promise(resolve => setTimeout(resolve, waitMs));
 
-    await this.recordUsage(target.pathname, 'upstreamRequests');
+    await this.recordUsage(feature, target.pathname, 'upstreamRequests');
     try {
       const upstream = await fetch(target.toString(), { headers: new Headers(headers) });
       const body = await upstream.text();
@@ -1133,13 +1141,13 @@ export class FyersCoordinator {
         contentType: upstream.headers.get('content-type') || 'application/json',
         body
       };
-      if (!upstream.ok) await this.recordUsage(target.pathname, 'errors');
+      if (!upstream.ok) await this.recordUsage(feature, target.pathname, 'errors');
       if (upstream.ok && ttl > 0) {
         await this.state.storage.put(cacheKey, { ...result, expiresAt: Date.now() + ttl * 1000 });
       }
       return result;
     } catch (error) {
-      await this.recordUsage(target.pathname, 'errors');
+      await this.recordUsage(feature, target.pathname, 'errors');
       return {
         status: 502,
         contentType: 'application/json',
