@@ -1,5 +1,5 @@
 import React from 'react';
-import { LayoutDashboard, TrendingUp, CandlestickChart, CalendarDays, Activity, Search, ShieldCheck, Wallet, Gauge } from 'lucide-react';
+import { LayoutDashboard, CandlestickChart, CalendarDays, Activity, Search, ShieldCheck, Wallet, Gauge } from 'lucide-react';
 
 interface MobileBottomNavProps {
   currentTab: string;
