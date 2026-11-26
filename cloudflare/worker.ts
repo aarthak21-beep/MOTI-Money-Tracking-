@@ -606,25 +606,36 @@ export default {
         return response({ ok: false, error: 'Pass a valid NSE symbol, e.g. KSOILS.' }, 400, origin);
       }
       try {
-        const feedUrl = new URL('https://www.nseindia.com/api/integrated-filing-results');
-        feedUrl.searchParams.set('index', 'equities');
-        feedUrl.searchParams.set('type', 'Integrated Filing- Financials');
-        feedUrl.searchParams.set('page', '1');
-        feedUrl.searchParams.set('size', '100');
-        feedUrl.searchParams.set('period_ended', 'all');
         const headers = {
           'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
           'accept': 'application/json, text/plain, */*',
           'referer': 'https://www.nseindia.com/companies-listing/corporate-integrated-filing',
           'accept-language': 'en-IN,en;q=0.9'
         };
-        const feedResponse = await fetch(feedUrl.toString(), { headers, cf: { cacheTtl: 0 } });
-        const feed = await feedResponse.json().catch(() => null);
-        if (!feedResponse.ok || !Array.isArray(feed?.data)) {
-          return response({ ok: false, error: 'NSE filing feed unavailable.', httpStatus: feedResponse.status }, 502, origin);
+        // Search multiple recent pages: popular symbols may not appear in page 1.
+        // Bound the scan to 20 pages (2,000 filings) to keep Worker execution safe.
+        let filing = null;
+        let totalCount = 0;
+        let scannedCount = 0;
+        for (let page = 1; page <= 20 && !filing; page++) {
+          const feedUrl = new URL('https://www.nseindia.com/api/integrated-filing-results');
+          feedUrl.searchParams.set('index', 'equities');
+          feedUrl.searchParams.set('type', 'Integrated Filing- Financials');
+          feedUrl.searchParams.set('page', String(page));
+          feedUrl.searchParams.set('size', '100');
+          feedUrl.searchParams.set('period_ended', 'all');
+          const feedResponse = await fetch(feedUrl.toString(), { headers, cf: { cacheTtl: 0 } });
+          const feed = await feedResponse.json().catch(() => null);
+          if (!feedResponse.ok || !Array.isArray(feed?.data)) {
+            return response({ ok: false, error: 'NSE filing feed unavailable while searching pages.', httpStatus: feedResponse.status, page, symbol: requestedSymbol }, 502, origin);
+          }
+          totalCount = Number(feed.totalCount || totalCount);
+          if (!feed.data.length) break;
+          scannedCount += feed.data.length;
+          filing = feed.data.find(row => String(row.symbol || '').trim().toUpperCase() === requestedSymbol) || null;
+          if (feed.data.length < 100) break;
         }
-        const filing = feed.data.find(row => String(row.symbol || '').trim().toUpperCase() === requestedSymbol);
-        if (!filing) return response({ ok: false, error: 'Symbol not found in the latest 100 NSE filings.', symbol: requestedSymbol }, 404, origin);
+        if (!filing) return response({ ok: false, error: 'Symbol not found in the first ' + scannedCount + ' recent NSE filings. Search is limited to 2,000 records; try again later or extend the search window.', symbol: requestedSymbol, scannedCount, totalCount, readOnly: true }, 404, origin);
         const rawUrl = filing.ixbrl || filing.xbrl || filing.ixbrlFile || filing.xbrlFile;
         if (typeof rawUrl !== 'string' || !rawUrl.trim()) {
           return response({ ok: false, error: 'NSE filing has no iXBRL/XBRL document URL.', symbol: requestedSymbol }, 404, origin);
