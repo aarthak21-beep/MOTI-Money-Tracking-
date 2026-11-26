@@ -1743,17 +1743,31 @@ export default {
           )
         `).run();
       }
-      const row = await env.MOTI_DB.prepare(
-        'SELECT data_json, updated_at FROM moti_scanner_data WHERE scanner = ?1'
-      ).bind(scanner).first();
-      const chunks = await env.MOTI_DB.prepare(
-        'SELECT data_json, updated_at FROM moti_scanner_data_chunks WHERE scanner = ?1 ORDER BY chunk_key'
-      ).bind(scanner).all();
-        const legacy = row?.data_json ? JSON.parse(row.data_json) : [];
-        const chunkRows = (chunks.results || []).flatMap(item => {
-          const parsed = JSON.parse(item.data_json);
-          return Array.isArray(parsed) ? parsed : [];
-        });
+      const pageSize = 5;
+      const pageOffset = (scanner === 'swing' || scanner === 'smart-money')
+        ? Math.max(0, Number.parseInt(url.searchParams.get('offset') || '0', 10) || 0) : 0;
+      const row = pageOffset === 0 || (scanner !== 'swing' && scanner !== 'smart-money')
+        ? await env.MOTI_DB.prepare(
+            'SELECT data_json, updated_at FROM moti_scanner_data WHERE scanner = ?1'
+          ).bind(scanner).first()
+        : null;
+      const chunks = (scanner === 'swing' || scanner === 'smart-money')
+        ? await env.MOTI_DB.prepare(
+            'SELECT data_json, updated_at FROM moti_scanner_data_chunks WHERE scanner = ?1 ORDER BY chunk_key LIMIT ?2 OFFSET ?3'
+          ).bind(scanner, pageSize, pageOffset).all()
+        : await env.MOTI_DB.prepare(
+            'SELECT data_json, updated_at FROM moti_scanner_data_chunks WHERE scanner = ?1 ORDER BY chunk_key'
+          ).bind(scanner).all();
+      const chunkCount = (scanner === 'swing' || scanner === 'smart-money')
+        ? await env.MOTI_DB.prepare(
+            'SELECT COUNT(*) AS total FROM moti_scanner_data_chunks WHERE scanner = ?1'
+          ).bind(scanner).first()
+        : null;
+      const legacy = row?.data_json ? JSON.parse(row.data_json) : [];
+      const chunkRows = (chunks.results || []).flatMap(item => {
+        const parsed = JSON.parse(item.data_json);
+        return Array.isArray(parsed) ? parsed : [];
+      });
         if (scanner === 'swing' || scanner === 'smart-money') {
           const merged = new Map();
           for (const item of [...(Array.isArray(legacy) ? legacy : []), ...chunkRows]) {
@@ -1771,7 +1785,9 @@ export default {
             scanner,
             data: data.length ? data : null,
             legacyMigrationBlocked: state?.legacy_migration_blocked === 1,
-            updatedAt: chunks.results?.[0]?.updated_at || row?.updated_at || null
+            updatedAt: chunks.results?.[0]?.updated_at || row?.updated_at || null,
+            nextOffset: pageOffset + (chunks.results || []).length < Number(chunkCount?.total || 0)
+              ? pageOffset + (chunks.results || []).length : null
           }, 200, origin);
         }
         return response({ scanner, data: row ? JSON.parse(row.data_json) : null, updatedAt: row?.updated_at || null }, 200, origin);
