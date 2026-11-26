@@ -19,7 +19,6 @@ import { AiAssistantView } from './views/AiAssistantView';
 import { SettingsView } from './views/SettingsView';
 import { SwingScannerView } from './views/SwingScannerView';
 import { SmartMoneyScreenerView } from './views/SmartMoneyScreenerView';
-import { MotiTradexView } from './views/MotiTradexView';
 import { TipsToInvestView } from './views/TipsToInvestView';
 import { ApiUsageMonitorView } from './views/ApiUsageMonitorView';
 
@@ -399,7 +398,6 @@ function AuthenticatedApp() {
           {currentTab === 'swingScanner' && <SwingScannerView />}
           {currentTab === 'niftyOptions' && <NiftyOptionsScannerView />}
           {currentTab === 'bankNiftyOptions' && <NiftyOptionsScannerView />}
-          {currentTab === 'motiTradex' && <MotiTradexView />}
           {currentTab === 'smartMoney' && <SmartMoneyScreenerView />}
           {currentTab === 'tipsInvest' && <TipsToInvestView />}
           {currentTab === 'apiUsage' && <ApiUsageMonitorView />}
