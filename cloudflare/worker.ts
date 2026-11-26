@@ -713,32 +713,32 @@ export default {
           tableSamples.push({ id: tableAttrs.id || null, className: tableAttrs.class || null, rows });
         }
         const financialRows = [];
-        const allTableRe = /<table\\b([^>]*)>([\\s\\S]*?)<\\/table\\s*>/gi;
+        const allTableRe = /<table\b([^>]*)>([\s\S]*?)<\/table\s*>/gi;
         let allTableMatch, tableIndex = 0;
         const parseFinancialNumber = raw => {
           const value = decodeText(raw).replace(/[₹$€£]/g, '').replace(/,/g, '').trim();
-          if (!value || /^(?:-|—|NA|N\\/?A)$/i.test(value)) return null;
-          const paren = value.match(/^\\((.*)\\)$/);
+          if (!value || /^(?:-|—|NA|N\/?A)$/i.test(value)) return null;
+          const paren = value.match(/^\((.*)\)$/);
           const number = Number(paren ? paren[1] : value);
           return Number.isFinite(number) ? (paren ? -number : number) : null;
         };
         while ((allTableMatch = allTableRe.exec(html)) && tableIndex < 100) {
-          const rowReAll = /<tr\\b[^>]*>([\\s\\S]*?)<\\/tr\\s*>/gi;
+          const rowReAll = /<tr\b[^>]*>([\s\S]*?)<\/tr\s*>/gi;
           let rowMatchAll;
           while ((rowMatchAll = rowReAll.exec(allTableMatch[2])) && financialRows.length < 250) {
             const cells = [];
-            const cellReAll = /<(?:td|th)\\b[^>]*>([\\s\\S]*?)<\\/(?:td|th)\\s*>/gi;
+            const cellReAll = /<(?:td|th)\b[^>]*>([\s\S]*?)<\/(?:td|th)\s*>/gi;
             let cellMatchAll;
             while ((cellMatchAll = cellReAll.exec(rowMatchAll[1])) && cells.length < 20) cells.push(decodeText(cellMatchAll[1]));
             const numbers = cells.map(parseFinancialNumber).filter(value => value !== null);
-            const label = cells.filter(value => value && parseFinancialNumber(value) === null && !/^\\(?[a-z]\\)?$/i.test(value)).join(' ').trim();
+            const label = cells.filter(value => value && parseFinancialNumber(value) === null && !/^\(?[a-z]\)?$/i.test(value)).join(' ').trim();
             if (label && numbers.length && /revenue|income|expense|material|purchase|profit|loss|earning|eps|asset|liabilit|borrow|debt|equity|cash|receivable|inventory|depreciation|finance cost|tax|dividend|capital|reserve|margin|ratio|turnover|sales/i.test(label)) {
               financialRows.push({ tableIndex, label: label.slice(0, 220), cells: cells.slice(0, 12), numericValues: numbers.slice(0, 8) });
             }
           }
           tableIndex++;
         }
-        const amountUnitHint = (html.match(/(?:amounts?\\s+in|\\(\\s*₹?\\s*in)\\s*(lakhs?|millions?|crores?)/i) || [])[1] || null;
+        const amountUnitHint = (html.match(/(?:amounts?\s+in|\(\s*₹?\s*in)\s*(lakhs?|millions?|crores?)/i) || [])[1] || null;
         return response({
           ok: true,
           readOnly: true,
