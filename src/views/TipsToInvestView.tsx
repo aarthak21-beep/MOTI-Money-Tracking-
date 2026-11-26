@@ -304,11 +304,13 @@ export const TipsToInvestView: React.FC = () => {
       .filter(r => r.symbol === symbol && Number.isFinite(r.close) && r.close > 0)
       .sort((a, b) => normalizeDateKey(a.date).localeCompare(normalizeDateKey(b.date)));
     // Build true calendar-month candles from daily NSE rows: month-end close and summed monthly volume.
+    const now = new Date();
+    const currentMonth = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0');
     const monthlyMap = new Map<string, { month: string; close: number; volume: number; lastDate: string }>();
     daily.forEach(row => {
       const dateKey = normalizeDateKey(row.date);
       const month = dateKey.slice(0, 7);
-      if (!/^\\d{4}-\\d{2}$/.test(month)) return;
+      if (!/^\\d{4}-\\d{2}$/.test(month) || month >= currentMonth) return;
       const existing = monthlyMap.get(month);
       if (!existing) monthlyMap.set(month, { month, close: row.close, volume: Math.max(0, row.volume || 0), lastDate: dateKey });
       else {
