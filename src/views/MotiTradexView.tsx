@@ -11,7 +11,7 @@ const STARTING_CAPITAL = 100000;
 const INDEX_LOT_SIZES: Record<'NIFTY' | 'BANKNIFTY', number> = { NIFTY: 65, BANKNIFTY: 30 };
 const money = (n: number) => new Intl.NumberFormat('en-IN', { maximumFractionDigits: 2 }).format(n);
 const expiryDateISO = (value: string) => {
-  const normalized = String(value || '').trim().replace(/\\//g, '-');
+  const normalized = String(value || '').trim().replace(/\//g, '-');
   const parts = normalized.split('-');
   if (parts.length !== 3) return '';
   if (parts[0].length === 4) return parts[0] + '-' + parts[1].padStart(2, '0') + '-' + parts[2].padStart(2, '0');
