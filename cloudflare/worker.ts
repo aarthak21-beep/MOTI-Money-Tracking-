@@ -1714,6 +1714,7 @@ export default {
     if (request.method === 'GET') {
       const scanner = url.searchParams.get('scanner') || '';
       if (!SCANNERS.has(scanner)) return response({ error: 'Unknown scanner' }, 400, origin);
+      try {
       // Ensure the legacy snapshot table exists before reading it. Older deployments
       // created it through the write path; a fresh D1 database otherwise throws a
       // SQL "no such table" error here, which the browser surfaces as Failed to fetch.
@@ -1748,7 +1749,6 @@ export default {
       const chunks = await env.MOTI_DB.prepare(
         'SELECT data_json, updated_at FROM moti_scanner_data_chunks WHERE scanner = ?1 ORDER BY chunk_key'
       ).bind(scanner).all();
-      try {
         const legacy = row?.data_json ? JSON.parse(row.data_json) : [];
         const chunkRows = (chunks.results || []).flatMap(item => {
           const parsed = JSON.parse(item.data_json);
@@ -1775,8 +1775,9 @@ export default {
           }, 200, origin);
         }
         return response({ scanner, data: row ? JSON.parse(row.data_json) : null, updatedAt: row?.updated_at || null }, 200, origin);
-      } catch {
-        return response({ error: 'Stored data is invalid JSON' }, 500, origin);
+      } catch (error) {
+        console.error('Scanner data GET failed:', error);
+        return response({ error: 'Unable to load scanner data', details: String(error?.message || error) }, 500, origin);
       }
     }
 
