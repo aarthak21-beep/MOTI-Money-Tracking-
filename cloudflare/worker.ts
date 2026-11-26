@@ -229,7 +229,7 @@ async function runWeeklyNseImport(env, options = {}) {
       const deliveryQty = col.deliveryQty >= 0 ? nseNumber(cells[col.deliveryQty]) : undefined;
       const deliveryPct = col.deliveryPct >= 0 ? nseNumber(cells[col.deliveryPct]) : undefined;
       const base = { date, symbol, series, open, high, low, close, prevClose, volume,
-        turnover: close * volume / 100000, deliveryQty, deliveryPct };
+        turnover: close * volume, deliveryQty, deliveryPct };
       swingRows.push({ ...base, pctChange: prevClose ? (close / prevClose - 1) * 100 : undefined, sources: ['bhavcopy'] });
       if (series === 'EQ') {
         smartRows.push(base);
