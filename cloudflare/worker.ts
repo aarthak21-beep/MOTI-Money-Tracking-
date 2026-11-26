@@ -560,14 +560,17 @@ export default {
             if (value && typeof value === 'object') value = value.url || value.href || value.uri || value.fileUrl || value.path || null;
             if (typeof value !== 'string' || !value.trim()) return null;
             const candidate = value.trim().replace(/&amp;/g, '&');
+            if (/^(null|undefined|na|n\/a)$/i.test(candidate)) return null;
             if (!/^(https?:\/\/|\/)/i.test(candidate)) return null;
             try {
               const resolved = new URL(candidate, 'https://www.nseindia.com');
-              if (!['www.nseindia.com', 'nseindia.com', 'nsearchives.nseindia.com'].includes(resolved.hostname)) return null;
+              const host = resolved.hostname.toLowerCase();
+              if (!(host === 'nseindia.com' || host.endsWith('.nseindia.com'))) return null;
               return resolved.toString();
             } catch { return null; }
           };
-          const xbrlValue = pick('xbrl', 'ixbrl', 'xbrl_url', 'ixbrl_url', 'xbrlFile', 'ixbrlFile');
+          // Prefer the human-readable iXBRL HTML page; fall back to raw XBRL XML.
+          const xbrlValue = pick('ixbrl', 'ixbrl_url', 'ixbrlFile', 'xbrl', 'xbrl_url', 'xbrlFile');
           const pdfValue = pick('pdf_attach', 'pdfAttach', 'pdf_url');
           const xbrlUrl = asUrl(xbrlValue);
           const pdfUrl = asUrl(pdfValue);
