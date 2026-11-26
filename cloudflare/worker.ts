@@ -468,6 +468,11 @@ export default {
       }
     }
 
+    const authorizedUserId = await authorizeFinovaUser(request, env);
+    if (!authorizedUserId) {
+      return response({ error: 'Sign in with an approved MOTI Finova account to continue.' }, 401, origin);
+    }
+
     if (url.pathname === '/api/fundamentals/status' && request.method === 'GET') {
       try {
         await ensureFundamentalStorage(env);
@@ -498,10 +503,6 @@ export default {
       }
     }
 
-    const authorizedUserId = await authorizeFinovaUser(request, env);
-    if (!authorizedUserId) {
-      return response({ error: 'Sign in with an approved MOTI Finova account to continue.' }, 401, origin);
-    }
 
     if (url.pathname === '/api/tradex/portfolio') {
       try {
