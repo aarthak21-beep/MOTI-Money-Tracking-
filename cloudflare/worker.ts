@@ -549,26 +549,46 @@ export default {
           return response({ ok: false, error: 'NSE filing metadata unavailable.', httpStatus: upstream.status, checkedAt: new Date().toISOString() }, 502, origin);
         }
         const filings = parsed.data.slice(0, 10).map((row) => {
-          const rawUrl = row?.xbrl || row?.ixbrl || row?.pdf_attach || null;
-          let xbrlUrl = null;
-          if (typeof rawUrl === 'string' && rawUrl.trim()) {
+          const pick = (...keys) => {
+            for (const key of keys) {
+              const found = Object.keys(row || {}).find((name) => name.toLowerCase() === key.toLowerCase());
+              if (found && row[found] !== null && row[found] !== undefined && String(row[found]).trim() !== '') return row[found];
+            }
+            return null;
+          };
+          const asUrl = (value) => {
+            if (value && typeof value === 'object') value = value.url || value.href || value.uri || value.fileUrl || value.path || null;
+            if (typeof value !== 'string' || !value.trim()) return null;
+            const candidate = value.trim().replace(/&amp;/g, '&');
+            if (!/^(https?:\/\/|\/)/i.test(candidate)) return null;
             try {
-              const resolved = new URL(rawUrl, 'https://www.nseindia.com');
-              if (['www.nseindia.com', 'nseindia.com', 'nsearchives.nseindia.com'].includes(resolved.hostname)) xbrlUrl = resolved.toString();
-            } catch { xbrlUrl = null; }
-          }
+              const resolved = new URL(candidate, 'https://www.nseindia.com');
+              if (!['www.nseindia.com', 'nseindia.com', 'nsearchives.nseindia.com'].includes(resolved.hostname)) return null;
+              return resolved.toString();
+            } catch { return null; }
+          };
+          const xbrlValue = pick('xbrl', 'ixbrl', 'xbrl_url', 'ixbrl_url', 'xbrlFile', 'ixbrlFile');
+          const pdfValue = pick('pdf_attach', 'pdfAttach', 'pdf_url');
+          const xbrlUrl = asUrl(xbrlValue);
+          const pdfUrl = asUrl(pdfValue);
           return {
-            symbol: row?.symbol || null,
-            companyName: row?.cmName || row?.smName || null,
-            periodEnd: row?.qe_Date || null,
-            filingType: row?.type || row?.type_Sub || null,
-            audited: row?.audited ?? null,
-            consolidated: row?.consolidated ?? null,
-            filedAt: row?.broadcast_Date || row?.creation_Date || null,
-            revisedAt: row?.revised_Date || null,
-            revisionRemark: row?.revision_Remark || null,
+            symbol: pick('symbol'),
+            companyName: pick('cmName', 'smName'),
+            periodEnd: pick('qe_Date'),
+            filingType: pick('type', 'type_Sub'),
+            audited: pick('audited'),
+            consolidated: pick('consolidated'),
+            filedAt: pick('broadcast_Date', 'creation_Date'),
+            revisedAt: pick('revised_Date'),
+            revisionRemark: pick('revision_Remark'),
             xbrlUrl,
-            hasXbrl: Boolean(xbrlUrl)
+            hasXbrl: Boolean(xbrlUrl),
+            pdfUrl,
+            urlFieldDiagnostics: {
+              xbrl: { type: typeof xbrlValue, value: typeof xbrlValue === 'string' ? xbrlValue.slice(0, 280) : xbrlValue ? '[object]' : null },
+              ixbrl: { type: typeof pick('ixbrl'), value: typeof pick('ixbrl') === 'string' ? pick('ixbrl').slice(0, 280) : pick('ixbrl') ? '[object]' : null },
+              pdf_attach: { type: typeof pdfValue, value: typeof pdfValue === 'string' ? pdfValue.slice(0, 280) : pdfValue ? '[object]' : null }
+            }
           };
         });
         return response({ ok: true, readOnly: true, totalCount: Number(parsed.totalCount || 0), sampleCount: filings.length, filings, checkedAt: new Date().toISOString(), note: 'Preview only. No filing documents or metrics were saved.' }, 200, origin);
