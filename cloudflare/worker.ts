@@ -513,7 +513,7 @@ export default {
           sampleHasXbrlUrl: Boolean(xbrlUrl),
           checkedAt: new Date().toISOString(),
           note: isValidFeed ? 'Metadata feed returned valid JSON. No filings or metrics were saved.' : 'NSE did not return the expected JSON feed. This can indicate bot protection, a changed endpoint, or an upstream error; no data was saved.',
-          responsePreview: isValidFeed ? undefined : body.slice(0, 240).replace(/<[^>]*>/g, ' ').replace(/\\s+/g, ' ')
+          responsePreview: isValidFeed ? undefined : body.slice(0, 240).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ')
         }, isValidFeed ? 200 : 502, origin);
       } catch (error) {
         return response({
