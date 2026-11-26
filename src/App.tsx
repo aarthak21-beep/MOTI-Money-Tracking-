@@ -7,6 +7,7 @@ import { QuickAddModal } from './components/QuickAddModal';
 import { DashboardView } from './views/DashboardView';
 import { StockTradingView } from './views/StockTradingView';
 import { NiftyOptionsScannerView } from './views/NiftyOptionsScannerView';
+import { MotiTradexView } from './views/MotiTradexView';
 import { WeeklyIncomeView } from './views/WeeklyIncomeView';
 import { DailyEarningsView } from './views/DailyEarningsView';
 import { BusinessInvoicesView } from './views/BusinessInvoicesView';
@@ -397,6 +398,7 @@ function AuthenticatedApp() {
 
           {currentTab === 'swingScanner' && <SwingScannerView />}
           {currentTab === 'niftyOptions' && <NiftyOptionsScannerView />}
+          {currentTab === 'motiTradex' && <MotiTradexView />}
           {currentTab === 'bankNiftyOptions' && <NiftyOptionsScannerView />}
           {currentTab === 'smartMoney' && <SmartMoneyScreenerView />}
           {currentTab === 'tipsInvest' && <TipsToInvestView />}
