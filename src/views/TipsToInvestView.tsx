@@ -345,7 +345,7 @@ export const TipsToInvestView: React.FC = () => {
   };
   const ranked = useMemo(() => rows.map(r => {
     const technical = technicalView(r.symbol);
-    const lowVolume = r.volume < 100000 || (r.turnover != null && r.turnover < 10);
+    const lowVolume = technical.volumeRatio != null && technical.volumeRatio < 0.3;
     const combinedScore = technical.score == null ? 0 : Math.max(0, Math.round(technical.score - (lowVolume ? 10 : 0)));
     const rating = technical.score == null ? 'INSUFFICIENT HISTORY'
       : combinedScore >= 75 && !lowVolume ? 'STRONG TECHNICAL'
