@@ -410,7 +410,7 @@ export default {
       try {
         if (controller.cron === '0 3 * * *') await runMonthlyPennyBackfill(env);
         else await runWeeklyNseImport(env);
-      catch (error) {
+      } catch (error) {
         try {
           await env.MOTI_DB.prepare('CREATE TABLE IF NOT EXISTS moti_nse_weekly_import_log (id INTEGER PRIMARY KEY AUTOINCREMENT, ran_at TEXT NOT NULL, summary_json TEXT NOT NULL)').run();
           await env.MOTI_DB.prepare('INSERT INTO moti_nse_weekly_import_log (ran_at, summary_json) VALUES (?1, ?2)').bind(new Date().toISOString(), JSON.stringify({ errors: [String(error?.message || error)], datesImported: [], rowsImported: 0 })).run();
