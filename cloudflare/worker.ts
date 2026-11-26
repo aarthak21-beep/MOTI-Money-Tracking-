@@ -286,7 +286,16 @@ async function runWeeklyNseImport(env) {
 
 export default {
   async scheduled(controller, env, ctx) {
-    ctx.waitUntil(runWeeklyNseImport(env));
+    ctx.waitUntil((async () => {
+      try { await runWeeklyNseImport(env); }
+      catch (error) {
+        try {
+          await env.MOTI_DB.prepare('CREATE TABLE IF NOT EXISTS moti_nse_weekly_import_log (id INTEGER PRIMARY KEY AUTOINCREMENT, ran_at TEXT NOT NULL, summary_json TEXT NOT NULL)').run();
+          await env.MOTI_DB.prepare('INSERT INTO moti_nse_weekly_import_log (ran_at, summary_json) VALUES (?1, ?2)').bind(new Date().toISOString(), JSON.stringify({ errors: [String(error?.message || error)], datesImported: [], rowsImported: 0 })).run();
+        } catch (logError) { console.error('NSE weekly import status logging failed:', logError); }
+        console.error('NSE weekly import failed:', error);
+      }
+    })());
   },
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -314,6 +323,20 @@ export default {
 
     if (url.pathname === '/api/health' && request.method === 'GET') {
       return response({ status: 'ok', service: 'MOTI Cloud Storage' }, 200, origin);
+    }
+
+    if (url.pathname === '/api/nse-weekly-status' && request.method === 'GET') {
+      try {
+        await env.MOTI_DB.prepare('CREATE TABLE IF NOT EXISTS moti_nse_weekly_import_log (id INTEGER PRIMARY KEY AUTOINCREMENT, ran_at TEXT NOT NULL, summary_json TEXT NOT NULL)').run();
+        const latest = await env.MOTI_DB.prepare('SELECT ran_at, summary_json FROM moti_nse_weekly_import_log ORDER BY id DESC LIMIT 1').first();
+        let summary = null;
+        if (latest?.summary_json) { try { summary = JSON.parse(latest.summary_json); } catch { summary = { errors: ['Saved import summary is invalid JSON'] }; } }
+        const now = new Date();
+        const daysUntilSaturday = (6 - now.getUTCDay() + 7) % 7 || 7;
+        const nextSaturday = new Date(now.getTime() + daysUntilSaturday * 86400000);
+        nextSaturday.setUTCHours(2, 0, 0, 0);
+        return response({ status: summary?.errors?.length ? 'warning' : latest ? 'success' : 'pending', lastRunAt: latest?.ran_at || null, nextRunAt: nextSaturday.toISOString(), summary }, 200, origin);
+      } catch (error) { return response({ status: 'error', error: String(error?.message || error) }, 500, origin); }
     }
 
 
