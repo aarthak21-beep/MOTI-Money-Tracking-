@@ -172,7 +172,7 @@ async function runWeeklyNseImport(env, options = {}) {
   const mondayOffset = (todayUtc.getUTCDay() + 6) % 7;
   const thisMonday = new Date(todayUtc.getTime() - mondayOffset * 86400000);
   const dates = options.period === 'current-week'
-    ? Array.from({ length: Math.max(0, Math.min(5, Math.floor((todayUtc.getTime() - thisMonday.getTime()) / 86400000))) }, (_, i) => new Date(thisMonday.getTime() + i * 86400000).toISOString().slice(0, 10))
+    ? Array.from({ length: Math.max(0, Math.min(5, Math.floor((todayUtc.getTime() - thisMonday.getTime()) / 86400000) + 1)) }, (_, i) => new Date(thisMonday.getTime() + i * 86400000).toISOString().slice(0, 10))
     : Array.from({ length: 5 }, (_, i) => new Date(thisMonday.getTime() - (7 - i) * 86400000).toISOString().slice(0, 10));
   const updatedAt = new Date().toISOString();
   const summary = { datesChecked: dates, datesImported: [], rowsImported: 0, skipped: [], errors: [] };
