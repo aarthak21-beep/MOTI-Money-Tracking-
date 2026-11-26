@@ -128,7 +128,166 @@ async function decryptFyersToken(ivText, ciphertextText, keyText) {
   return new TextDecoder().decode(plaintext);
 }
 
+
+function nseCsvCells(line) {
+  const cells = [];
+  let value = '', quoted = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (ch === '"') {
+      if (quoted && line[i + 1] === '"') { value += '"'; i++; }
+      else quoted = !quoted;
+    } else if (ch === ',' && !quoted) { cells.push(value.trim()); value = ''; }
+    else value += ch;
+  }
+  cells.push(value.trim());
+  return cells;
+}
+function nseNumber(value) {
+  if (value == null || !String(value).trim() || ['-', 'na', 'n/a'].includes(String(value).trim().toLowerCase())) return undefined;
+  const number = Number(String(value).replace(/[,₹%\\s]/g, ''));
+  return Number.isFinite(number) ? number : undefined;
+}
+function nseDateParts(date) {
+  const [year, month, day] = date.split('-');
+  return { ddmmyyyy: day + month + year, ddmmyy: day + month + year.slice(2), year, month };
+}
+async function runWeeklyNseImport(env) {
+  if (!env.MOTI_DB) throw new Error('MOTI_DB binding is missing.');
+  await env.MOTI_DB.prepare(`CREATE TABLE IF NOT EXISTS moti_scanner_data_chunks (
+    scanner TEXT NOT NULL, chunk_key TEXT NOT NULL, data_json TEXT NOT NULL,
+    updated_at TEXT NOT NULL, PRIMARY KEY (scanner, chunk_key)
+  )`).run();
+  await env.MOTI_DB.prepare(`CREATE TABLE IF NOT EXISTS moti_penny_stock_history (
+    trading_date TEXT NOT NULL, symbol TEXT NOT NULL, row_json TEXT NOT NULL,
+    updated_at TEXT NOT NULL, PRIMARY KEY (trading_date, symbol)
+  )`).run();
+
+  // Cron runs Saturday 07:30 IST. Import the immediately preceding Monday-Friday.
+  const indiaToday = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit'
+  }).format(new Date());
+  const [yy, mm, dd] = indiaToday.split('-').map(Number);
+  const todayUtc = new Date(Date.UTC(yy, mm - 1, dd));
+  const mondayOffset = (todayUtc.getUTCDay() + 6) % 7;
+  const thisMonday = new Date(todayUtc.getTime() - mondayOffset * 86400000);
+  const dates = Array.from({ length: 5 }, (_, i) => {
+    const d = new Date(thisMonday.getTime() - (7 - i) * 86400000);
+    return d.toISOString().slice(0, 10);
+  });
+  const updatedAt = new Date().toISOString();
+  const summary = { datesChecked: dates, datesImported: [], rowsImported: 0, skipped: [], errors: [] };
+
+  for (const date of dates) {
+    const parts = nseDateParts(date);
+    const url = 'https://nsearchives.nseindia.com/products/content/sec_bhavdata_full_' + parts.ddmmyyyy + '.csv';
+    let response;
+    try {
+      response = await fetch(url, {
+        headers: {
+          'user-agent': 'Mozilla/5.0 (compatible; MOTI-Finova/1.0)',
+          'accept': 'text/csv,*/*',
+          'referer': 'https://www.nseindia.com/all-reports'
+        },
+        cf: { cacheTtl: 0 }
+      });
+    } catch (error) {
+      summary.errors.push(date + ': ' + String(error?.message || error));
+      continue;
+    }
+    if (response.status === 404 || response.status === 400) { summary.skipped.push(date + ': no NSE report (holiday/non-trading day)'); continue; }
+    if (!response.ok) { summary.errors.push(date + ': NSE HTTP ' + response.status); continue; }
+    const csv = await response.text();
+    const lines = csv.replace(/^\\uFEFF/, '').split(/\\r?\\n/).filter(line => line.trim());
+    if (lines.length < 100) { summary.errors.push(date + ': NSE CSV too short; rejected'); continue; }
+    const headers = nseCsvCells(lines[0]).map(value => value.toLowerCase().replace(/[^a-z0-9]/g, ''));
+    const ix = (...names) => headers.findIndex(name => names.includes(name));
+    const col = {
+      symbol: ix('symbol', 'tckrsymb'), series: ix('series', 'sctysrs'),
+      open: ix('openprice', 'open'), high: ix('highprice', 'high'),
+      low: ix('lowprice', 'low'), close: ix('closeprice', 'close', 'clspric'),
+      prev: ix('prevclose', 'previousclose', 'prvsclsgpric'),
+      volume: ix('ttltrdqty', 'totaltradedquantity', 'ttltradgvol', 'volume'),
+      deliveryQty: ix('delivqty', 'deliveryquantity', 'deliveredquantity'),
+      deliveryPct: ix('delivper', 'deliverypercentage', 'deliverypct'),
+    };
+    if ([col.symbol, col.series, col.close, col.volume].some(index => index < 0)) {
+      summary.errors.push(date + ': NSE CSV header mismatch; rejected');
+      continue;
+    }
+    const swingRows = [], smartRows = [], pennyRows = [];
+    for (const line of lines.slice(1)) {
+      const cells = nseCsvCells(line);
+      const symbol = String(cells[col.symbol] || '').trim().toUpperCase();
+      const series = String(cells[col.series] || '').trim().toUpperCase();
+      const close = nseNumber(cells[col.close]);
+      const volume = nseNumber(cells[col.volume]);
+      if (!/^[A-Z0-9&.-]{1,30}$/.test(symbol) || !['EQ', 'BE'].includes(series) || !(close > 0) || !(volume >= 0)) continue;
+      const prevClose = col.prev >= 0 ? nseNumber(cells[col.prev]) : undefined;
+      const high = col.high >= 0 ? nseNumber(cells[col.high]) : undefined;
+      const low = col.low >= 0 ? nseNumber(cells[col.low]) : undefined;
+      const open = col.open >= 0 ? nseNumber(cells[col.open]) : undefined;
+      const deliveryQty = col.deliveryQty >= 0 ? nseNumber(cells[col.deliveryQty]) : undefined;
+      const deliveryPct = col.deliveryPct >= 0 ? nseNumber(cells[col.deliveryPct]) : undefined;
+      const base = { date, symbol, series, open, high, low, close, prevClose, volume,
+        turnover: close * volume / 100000, deliveryQty, deliveryPct };
+      swingRows.push({ ...base, pctChange: prevClose ? (close / prevClose - 1) * 100 : undefined, sources: ['bhavcopy'] });
+      if (series === 'EQ') {
+        smartRows.push(base);
+        if (close >= 5 && close <= 30 && !/(IETF|BEES|ETF|CASE)$/.test(symbol)) {
+          pennyRows.push({ symbol, series, date, close, volume, deliveryPct,
+            turnover: close * volume / 100000 });
+        }
+      }
+    }
+    if (swingRows.length < 100 || smartRows.length < 100) {
+      summary.errors.push(date + ': parsed rows below safety threshold; rejected');
+      continue;
+    }
+
+    for (const [scanner, incoming] of [['swing', swingRows], ['smart-money', smartRows]]) {
+      const existing = await env.MOTI_DB.prepare(
+        'SELECT data_json FROM moti_scanner_data_chunks WHERE scanner = ?1 AND chunk_key = ?2'
+      ).bind(scanner, date).first();
+      let oldRows = [];
+      if (existing?.data_json) {
+        try { oldRows = JSON.parse(existing.data_json); }
+        catch { throw new Error(scanner + ' existing history for ' + date + ' is invalid; refusing overwrite.'); }
+      }
+      const bySymbol = new Map();
+      for (const row of [...(Array.isArray(oldRows) ? oldRows : []), ...incoming]) {
+        const previous = bySymbol.get(row.symbol);
+        bySymbol.set(row.symbol, previous ? {
+          ...previous, ...Object.fromEntries(Object.entries(row).filter(([key, value]) => value !== undefined && key !== 'sources')),
+          sources: Array.from(new Set([...(previous.sources || []), ...(row.sources || [])]))
+        } : row);
+      }
+      const json = JSON.stringify(Array.from(bySymbol.values()).sort((a, b) => a.symbol.localeCompare(b.symbol)));
+      if (new TextEncoder().encode(json).byteLength > 5 * 1024 * 1024) throw new Error(scanner + ' ' + date + ' chunk exceeds 5 MB.');
+      await env.MOTI_DB.prepare(
+        'INSERT INTO moti_scanner_data_chunks (scanner, chunk_key, data_json, updated_at) VALUES (?1, ?2, ?3, ?4) ON CONFLICT(scanner, chunk_key) DO UPDATE SET data_json = excluded.data_json, updated_at = excluded.updated_at'
+      ).bind(scanner, date, json, updatedAt).run();
+    }
+    const pennyStatements = pennyRows.map(row => env.MOTI_DB.prepare(
+      'INSERT INTO moti_penny_stock_history (trading_date, symbol, row_json, updated_at) VALUES (?1, ?2, ?3, ?4) ON CONFLICT(trading_date, symbol) DO UPDATE SET row_json = excluded.row_json, updated_at = excluded.updated_at'
+    ).bind(date, row.symbol, JSON.stringify(row), updatedAt));
+    for (let i = 0; i < pennyStatements.length; i += 80) await env.MOTI_DB.batch(pennyStatements.slice(i, i + 80));
+    summary.datesImported.push(date);
+    summary.rowsImported += swingRows.length;
+  }
+  if (!summary.datesImported.length) throw new Error('Weekly NSE import saved no dates. ' + JSON.stringify(summary));
+  await env.MOTI_DB.prepare(`CREATE TABLE IF NOT EXISTS moti_nse_weekly_import_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, ran_at TEXT NOT NULL, summary_json TEXT NOT NULL
+  )`).run();
+  await env.MOTI_DB.prepare('INSERT INTO moti_nse_weekly_import_log (ran_at, summary_json) VALUES (?1, ?2)')
+    .bind(updatedAt, JSON.stringify(summary)).run();
+  return summary;
+}
+
 export default {
+  async scheduled(controller, env, ctx) {
+    ctx.waitUntil(runWeeklyNseImport(env));
+  },
   async fetch(request, env) {
     const url = new URL(request.url);
     const requestOrigin = request.headers.get('Origin') || '';
