@@ -764,6 +764,25 @@ export default {
             break;
           }
         }
+        const plainDocumentText = decodeText(html).replace(/\\s+/g, ' ').trim();
+        const unitEvidenceCandidates = [];
+        const unitEvidenceRe = /(?:amounts?\\s+in|rupees?\\s+in|\\b(?:inr|rs\\.?|₹)\\s*(?:in\\s*)?|\\b(?:lakhs?|millions?|crores?)\\b|\\b(?:rupees|indian rupees)\\b)/gi;
+        let unitEvidenceMatch;
+        while ((unitEvidenceMatch = unitEvidenceRe.exec(plainDocumentText)) && unitEvidenceCandidates.length < 20) {
+          const start = Math.max(0, unitEvidenceMatch.index - 100);
+          const end = Math.min(plainDocumentText.length, unitEvidenceMatch.index + unitEvidenceMatch[0].length + 140);
+          const excerpt = plainDocumentText.slice(start, end).trim();
+          if (!unitEvidenceCandidates.includes(excerpt)) unitEvidenceCandidates.push(excerpt);
+        }
+        const periodEvidenceCandidates = [];
+        const periodEvidenceRe = /(?:quarter ended|three months ended|six months ended|nine months ended|year ended|half year ended|year to date|corresponding period|previous year|current year|30[- ]sep(?:tember)?[- ]2026|30[- ]sep(?:tember)?[- ]2025)/gi;
+        let periodEvidenceMatch;
+        while ((periodEvidenceMatch = periodEvidenceRe.exec(plainDocumentText)) && periodEvidenceCandidates.length < 20) {
+          const start = Math.max(0, periodEvidenceMatch.index - 100);
+          const end = Math.min(plainDocumentText.length, periodEvidenceMatch.index + periodEvidenceMatch[0].length + 140);
+          const excerpt = plainDocumentText.slice(start, end).trim();
+          if (!periodEvidenceCandidates.includes(excerpt)) periodEvidenceCandidates.push(excerpt);
+        }
         return response({
           ok: true,
           readOnly: true,
@@ -792,6 +811,8 @@ export default {
           financialRows: financialRows.slice(0, 120),
           amountUnitHint,
           amountUnitEvidence,
+          unitEvidenceCandidates,
+          periodEvidenceCandidates,
           htmlStart: html.slice(0, 1800).replace(/\s+/g, ' '),
           inspectedAt: new Date().toISOString(),
           note: 'Read-only XBRL inspection. No filing metadata, facts, or metrics were saved.'
