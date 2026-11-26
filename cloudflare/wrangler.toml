@@ -19,4 +19,6 @@ new_sqlite_classes = ["FyersCoordinator"]
 
 [triggers]
 # Saturday 07:30 IST: ingest the previous Monday-Friday NSE full bhavcopy + delivery files.
-crons = ["0 2 * * 6", "0 * * * *", "0 3 1 * *"]
+# Monthly 08:30 IST on day 1: import the previous month.
+# Historical monthly backfill is intentionally paused to protect D1 write quotas.
+crons = ["0 2 * * 6", "0 3 1 * *"]
