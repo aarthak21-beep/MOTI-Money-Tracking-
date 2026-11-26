@@ -10,6 +10,14 @@ const STARTING_CAPITAL = 100000;
 // NSE index-option market lots currently applicable (NIFTY/BANKNIFTY).
 const INDEX_LOT_SIZES: Record<'NIFTY' | 'BANKNIFTY', number> = { NIFTY: 65, BANKNIFTY: 30 };
 const money = (n: number) => new Intl.NumberFormat('en-IN', { maximumFractionDigits: 2 }).format(n);
+const expiryDateISO = (value: string) => {
+  const normalized = String(value || '').trim().replace(/\\//g, '-');
+  const parts = normalized.split('-');
+  if (parts.length !== 3) return '';
+  if (parts[0].length === 4) return parts[0] + '-' + parts[1].padStart(2, '0') + '-' + parts[2].padStart(2, '0');
+  if (parts[2].length === 4) return parts[2] + '-' + parts[1].padStart(2, '0') + '-' + parts[0].padStart(2, '0');
+  return '';
+};
 
 const NSE_HOLIDAYS_2026 = new Set(['2026-01-15', '2026-01-26', '2026-03-03', '2026-03-26', '2026-03-31', '2026-04-03', '2026-04-14', '2026-05-01', '2026-05-28', '2026-06-26', '2026-09-14', '2026-10-02', '2026-10-20', '2026-11-10', '2026-11-24', '2026-12-25']);
 const isIndianMarketOpenNow = () => {
@@ -194,11 +202,7 @@ export const MotiTradexView: React.FC = () => {
           .filter(trade => trade.status !== 'CLOSED' && trade.index === 'NIFTY')
           .map(trade => trade.expiry);
         const positionExpiryKeys = openPositionExpiries
-          .map(iso => expiries.find((item: { date: string; expiry: string }) => {
-            const parts = String(item.date || '').split('-');
-            const itemISO = parts.length === 3 ? `${parts[2]}-${parts[1]}-${parts[0]}` : '';
-            return itemISO === iso;
-          })?.expiry)
+          .map(iso => expiries.find((item: { date: string; expiry: string }) => expiryDateISO(item.date) === iso)?.expiry)
           .filter((value): value is string => Boolean(value));
         const rotationKeys = expiries.slice(0, 5).map((item: { expiry: string }) => String(item.expiry));
         niftyExpiryRotation.current = [...new Set([...rotationKeys, ...positionExpiryKeys.map(String)])];
@@ -212,8 +216,7 @@ export const MotiTradexView: React.FC = () => {
       if (!requestExpiry && expiries.length) setOptionExpiry(String(expiries[0].expiry));
       // Never apply a fallback expiry's prices to positions from a different selected expiry.
       if (activeExpiry?.date) {
-        const parts = activeExpiry.date.split('-');
-        const expiryISO = parts.length === 3 ? `${parts[2]}-${parts[1]}-${parts[0]}` : '';
+        const expiryISO = expiryDateISO(activeExpiry.date);
         const rows = body.data?.optionsChain || [];
         if (expiryISO && rows.length) setOptions(old => old.map(trade => {
           if (trade.status === 'CLOSED' || trade.index !== 'NIFTY' || trade.expiry !== expiryISO) return trade;
@@ -241,8 +244,7 @@ export const MotiTradexView: React.FC = () => {
 
   const prefillPaperTrade = (contractSide: 'CE' | 'PE', strikePrice: number, ltp: number) => {
     const selectedExpiry = optionChain?.expiryData?.find(item => item.expiry === optionExpiry);
-    const dateParts = selectedExpiry?.date?.split('-') || [];
-    const isoExpiry = dateParts.length === 3 ? `${dateParts[2]}-${dateParts[1]}-${dateParts[0]}` : '';
+    const isoExpiry = selectedExpiry?.date ? expiryDateISO(selectedExpiry.date) : '';
     setIndex('NIFTY');
     setSide(contractSide);
     setStrike(String(strikePrice));
@@ -286,13 +288,8 @@ export const MotiTradexView: React.FC = () => {
     const refreshMs = 60 * 1000;
     const timer = window.setInterval(() => {
       if (!fyersConnected || !portfolioCloudReady) return;
-      // Keep every OPEN NIFTY paper position priced: fetch its exact expiry on
-      // every cycle instead of waiting for it to come around in the five-expiry rotation.
-      const openTradeExpiry = niftyOpenPositionExpiry.current;
-      if (openTradeExpiry) {
-        void fetchOptionChain(openTradeExpiry);
-        return;
-      }
+      // Rotate through nearest expiries plus every distinct OPEN-position expiry.
+      // This lets different open trades (e.g. Dec 1 and Dec 8) receive their own quotes.
       if (optionIndex === 'NIFTY') {
         const expiries = niftyExpiryRotation.current;
         if (expiries.length > 1) {
