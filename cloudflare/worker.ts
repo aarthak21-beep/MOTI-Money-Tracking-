@@ -600,6 +600,119 @@ export default {
       }
     }
 
+    if (url.pathname === '/api/fundamentals/filing-inspect' && request.method === 'GET') {
+      const requestedSymbol = String(url.searchParams.get('symbol') || '').trim().toUpperCase();
+      if (!/^[A-Z0-9&.-]{1,30}$/.test(requestedSymbol)) {
+        return response({ ok: false, error: 'Pass a valid NSE symbol, e.g. KSOILS.' }, 400, origin);
+      }
+      try {
+        const feedUrl = new URL('https://www.nseindia.com/api/integrated-filing-results');
+        feedUrl.searchParams.set('index', 'equities');
+        feedUrl.searchParams.set('type', 'Integrated Filing- Financials');
+        feedUrl.searchParams.set('page', '1');
+        feedUrl.searchParams.set('size', '100');
+        feedUrl.searchParams.set('period_ended', 'all');
+        const headers = {
+          'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+          'accept': 'application/json, text/plain, */*',
+          'referer': 'https://www.nseindia.com/companies-listing/corporate-integrated-filing',
+          'accept-language': 'en-IN,en;q=0.9'
+        };
+        const feedResponse = await fetch(feedUrl.toString(), { headers, cf: { cacheTtl: 0 } });
+        const feed = await feedResponse.json().catch(() => null);
+        if (!feedResponse.ok || !Array.isArray(feed?.data)) {
+          return response({ ok: false, error: 'NSE filing feed unavailable.', httpStatus: feedResponse.status }, 502, origin);
+        }
+        const filing = feed.data.find(row => String(row.symbol || '').trim().toUpperCase() === requestedSymbol);
+        if (!filing) return response({ ok: false, error: 'Symbol not found in the latest 100 NSE filings.', symbol: requestedSymbol }, 404, origin);
+        const rawUrl = filing.ixbrl || filing.xbrl || filing.ixbrlFile || filing.xbrlFile;
+        if (typeof rawUrl !== 'string' || !rawUrl.trim()) {
+          return response({ ok: false, error: 'NSE filing has no iXBRL/XBRL document URL.', symbol: requestedSymbol }, 404, origin);
+        }
+        const documentUrl = new URL(rawUrl.trim(), 'https://www.nseindia.com');
+        const host = documentUrl.hostname.toLowerCase();
+        if (!(host === 'nseindia.com' || host.endsWith('.nseindia.com') || host === 'nseindia.in' || host.endsWith('.nseindia.in')) ||
+            !documentUrl.pathname.startsWith('/corporate/ixbrl/')) {
+          return response({ ok: false, error: 'NSE document URL failed the archive-host/path safety check.' }, 400, origin);
+        }
+        const documentResponse = await fetch(documentUrl.toString(), { headers, cf: { cacheTtl: 0 } });
+        if (!documentResponse.ok) {
+          return response({ ok: false, error: 'NSE XBRL document fetch failed.', httpStatus: documentResponse.status, symbol: requestedSymbol }, 502, origin);
+        }
+        const html = await documentResponse.text();
+        const byteLength = new TextEncoder().encode(html).byteLength;
+        if (byteLength > 8 * 1024 * 1024) return response({ ok: false, error: 'NSE XBRL document exceeds the 8 MB inspection limit.', byteLength }, 413, origin);
+        const decodeText = value => String(value || '').replace(/<[^>]*>/g, ' ').replace(/&nbsp;/gi, ' ').replace(/&amp;/gi, '&').replace(/&lt;/gi, '<').replace(/&gt;/gi, '>').replace(/&quot;/gi, '"').replace(/&#39;/g, "'").replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n))).replace(/\s+/g, ' ').trim();
+        const attrs = raw => {
+          const out = {};
+          const re = /([\w:.-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
+          let match;
+          while ((match = re.exec(raw))) out[match[1].toLowerCase()] = match[2] ?? match[3] ?? '';
+          return out;
+        };
+        const contexts = [];
+        const contextRe = /<(?:[\w.-]+:)?context\b([^>]*)>([\s\S]*?)<\/(?:[\w.-]+:)?context\s*>/gi;
+        let contextMatch;
+        while ((contextMatch = contextRe.exec(html)) && contexts.length < 250) {
+          const a = attrs(contextMatch[1]), body = contextMatch[2];
+          const period = body.match(/<(?:[\w.-]+:)?(instant|startdate|enddate)\b[^>]*>([\s\S]*?)<\/(?:[\w.-]+:)?\1\s*>/i);
+          const identifier = body.match(/<(?:[\w.-]+:)?identifier\b[^>]*>([\s\S]*?)<\/(?:[\w.-]+:)?identifier\s*>/i);
+          contexts.push({ id: a.id || null, periodType: period?.[1]?.toLowerCase() || null, periodDate: period ? decodeText(period[2]) : null, entity: identifier ? decodeText(identifier[1]) : null });
+        }
+        const facts = [];
+        const factRe = /<ix:(nonfraction|nonnumeric|fraction)\b([^>]*)>([\s\S]*?)<\/ix:\1\s*>/gi;
+        let factMatch;
+        while ((factMatch = factRe.exec(html)) && facts.length < 12000) {
+          const a = attrs(factMatch[2]);
+          const tag = a.name || null;
+          if (!tag) continue;
+          let value = decodeText(factMatch[3]);
+          if (factMatch[1].toLowerCase() === 'nonfraction') {
+            const numericText = value.replace(/,/g, '').replace(/[₹$€£%\s]/g, '');
+            let numeric = Number(numericText);
+            if (!Number.isFinite(numeric)) {
+              const paren = numericText.match(/^\((.*)\)$/);
+              if (paren) numeric = -Number(paren[1]);
+            }
+            if (Number.isFinite(numeric)) {
+              numeric *= Math.pow(10, Number(a.scale || 0));
+              if (a.sign === '-') numeric *= -1;
+              value = Number.isFinite(numeric) ? numeric : value;
+            }
+          }
+          facts.push({ tag, contextRef: a.contextref || null, unitRef: a.unitref || null, scale: a.scale || null, decimals: a.decimals || null, value });
+        }
+        const relevant = facts.filter(f => /revenue|income|expense|profit|loss|eps|earningpershare|asset|borrow|debt|cashflow|equity|operatingmargin|currentratio|interestcoverage/i.test(f.tag));
+        const uniqueTags = Array.from(new Set(facts.map(f => f.tag)));
+        const taxonomyMatch = html.match(/(?:schemaRef|href)\s*=\s*["']([^"']+\.xsd(?:\?[^"']*)?)["']/i);
+        return response({
+          ok: true,
+          readOnly: true,
+          symbol: requestedSymbol,
+          companyName: filing.cmName || filing.smName || null,
+          periodEnd: filing.qe_Date || null,
+          filingBasis: filing.consolidated || null,
+          audited: filing.audited || null,
+          filingUrl: documentUrl.toString(),
+          documentHttpStatus: documentResponse.status,
+          contentType: documentResponse.headers.get('content-type') || null,
+          documentBytes: byteLength,
+          taxonomyHint: taxonomyMatch?.[1] || (documentUrl.pathname.match(/INTEGRATED_FILING_([A-Z0-9]+)_/i)?.[1] || null),
+          contextCount: contexts.length,
+          contexts: contexts.slice(0, 30),
+          inlineFactCount: facts.length,
+          uniqueTagCount: uniqueTags.length,
+          relevantFactCount: relevant.length,
+          relevantFacts: relevant.slice(0, 100),
+          sampleTags: uniqueTags.slice(0, 100),
+          inspectedAt: new Date().toISOString(),
+          note: 'Read-only XBRL inspection. No filing metadata, facts, or metrics were saved.'
+        }, 200, origin);
+      } catch (error) {
+        return response({ ok: false, error: 'Unable to inspect NSE XBRL filing.', details: String(error?.message || error), symbol: requestedSymbol }, 502, origin);
+      }
+    }
+
     if (url.pathname === '/api/fundamentals/status' && request.method === 'GET') {
       try {
         await ensureFundamentalStorage(env);
