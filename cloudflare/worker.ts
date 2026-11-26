@@ -198,7 +198,7 @@ async function runWeeklyNseImport(env) {
     if (response.status === 404 || response.status === 400) { summary.skipped.push(date + ': no NSE report (holiday/non-trading day)'); continue; }
     if (!response.ok) { summary.errors.push(date + ': NSE HTTP ' + response.status); continue; }
     const csv = await response.text();
-    const lines = csv.replace(/^\\uFEFF/, '').split(/\\r?\\n/).filter(line => line.trim());
+    const lines = csv.replace(/^\uFEFF/, '').split(/\r?\n/).filter(line => line.trim());
     if (lines.length < 100) { summary.errors.push(date + ': NSE CSV too short; rejected'); continue; }
     const headers = nseCsvCells(lines[0]).map(value => value.toLowerCase().replace(/[^a-z0-9]/g, ''));
     const ix = (...names) => headers.findIndex(name => names.includes(name));
@@ -207,7 +207,7 @@ async function runWeeklyNseImport(env) {
       open: ix('openprice', 'open'), high: ix('highprice', 'high'),
       low: ix('lowprice', 'low'), close: ix('closeprice', 'close', 'clspric'),
       prev: ix('prevclose', 'previousclose', 'prvsclsgpric'),
-      volume: ix('ttltrdqty', 'totaltradedquantity', 'ttltradgvol', 'volume'),
+      volume: ix('ttltrdqnty', 'ttltrdqty', 'totaltradedquantity', 'ttltradgvol', 'volume'),
       deliveryQty: ix('delivqty', 'deliveryquantity', 'deliveredquantity'),
       deliveryPct: ix('delivper', 'deliverypercentage', 'deliverypct'),
     };
