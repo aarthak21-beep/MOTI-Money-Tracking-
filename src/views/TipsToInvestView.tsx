@@ -398,11 +398,23 @@ export const TipsToInvestView: React.FC = () => {
           if (saved && typeof saved === 'object' && !Array.isArray(saved)) legacy = saved;
         } catch { /* Ignore malformed browser-only legacy data; cloud data remains authoritative. */ }
 
-        const legacyRows = Object.entries(legacy).map(([symbol, value]) => ({
-          symbol: symbol.toUpperCase(),
-          promoterHolding: value?.promoterHolding ?? null,
-          roce: value?.roce ?? null
-        })).filter(item => item.promoterHolding != null || item.roce != null);
+        const legacyRows = Object.entries(legacy).map(([symbol, value]) => {
+          const existing = cloud[symbol.toUpperCase()];
+          return {
+            symbol: symbol.toUpperCase(),
+            // Cloud values win; legacy browser data only fills missing fields.
+            promoterHolding: existing?.promoterHolding ?? value?.promoterHolding ?? null,
+            roce: existing?.roce ?? value?.roce ?? null
+          };
+        }).filter(item => {
+          const existing = cloud[item.symbol];
+          return (existing?.promoterHolding == null && item.promoterHolding != null) ||
+            (existing?.roce == null && item.roce != null);
+        }).map(item => ({
+          ...item,
+          promoterHolding: cloud[item.symbol]?.promoterHolding != null ? null : item.promoterHolding,
+          roce: cloud[item.symbol]?.roce != null ? null : item.roce
+        }));
 
         if (legacyRows.length) {
           await savePennyStockMetrics(legacyRows);
