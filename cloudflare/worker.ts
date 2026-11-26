@@ -1714,6 +1714,16 @@ export default {
     if (request.method === 'GET') {
       const scanner = url.searchParams.get('scanner') || '';
       if (!SCANNERS.has(scanner)) return response({ error: 'Unknown scanner' }, 400, origin);
+      // Ensure the legacy snapshot table exists before reading it. Older deployments
+      // created it through the write path; a fresh D1 database otherwise throws a
+      // SQL "no such table" error here, which the browser surfaces as Failed to fetch.
+      await env.MOTI_DB.prepare(`
+        CREATE TABLE IF NOT EXISTS moti_scanner_data (
+          scanner TEXT PRIMARY KEY NOT NULL,
+          data_json TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        )
+      `).run();
       await env.MOTI_DB.prepare(`
         CREATE TABLE IF NOT EXISTS moti_scanner_data_chunks (
           scanner TEXT NOT NULL,
