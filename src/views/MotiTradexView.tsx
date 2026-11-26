@@ -185,7 +185,10 @@ export const MotiTradexView: React.FC = () => {
       setOptionChainUpdatedAt(receivedAt);
       const expiries = body.data?.expiryData || [];
       {
-        // Prioritize expiries that have OPEN paper positions, then rotate through the nearest five.
+        // Rotate through the nearest five expiries in chronological order, then
+        // append any OPEN paper-position expiry that falls outside those five.
+        // Keeping the nearest expiries first prevents the first rotation tick
+        // from skipping the next expiry when an OPEN position is prioritized.
         const openPositionExpiries = optionsRef.current
           .filter(trade => trade.status !== 'CLOSED' && trade.index === 'NIFTY')
           .map(trade => trade.expiry);
@@ -197,7 +200,7 @@ export const MotiTradexView: React.FC = () => {
           })?.expiry)
           .filter((value): value is string => Boolean(value));
         const rotationKeys = expiries.slice(0, 5).map((item: { expiry: string }) => String(item.expiry));
-        niftyExpiryRotation.current = [...new Set([...positionExpiryKeys.map(String), ...rotationKeys])];
+        niftyExpiryRotation.current = [...new Set([...rotationKeys, ...positionExpiryKeys.map(String)])];
         const activePosition = niftyExpiryRotation.current.indexOf(String(requestExpiry));
         if (activePosition >= 0) niftyExpiryCursor.current = activePosition;
         else if (!requestExpiry && positionExpiryKeys.length) niftyExpiryCursor.current = niftyExpiryRotation.current.length - 1;
@@ -274,10 +277,10 @@ export const MotiTradexView: React.FC = () => {
     // Always hydrate the shared D1 snapshot first, even before FYERS status resolves
     // or when FYERS is disconnected. This keeps the last saved chain visible.
     void fetchCachedOptionChain();
-    // Try once immediately, then retry every 60 minutes even after market hours.
+    // Try once immediately, then rotate the option-chain expiry every 60 seconds.
     // Successful responses are saved by the Worker to D1; failures leave the D1 snapshot intact.
     if (fyersConnected) void fetchOptionChain(optionExpiry, true);
-    const refreshMs = 60 * 60 * 1000;
+    const refreshMs = 60 * 1000;
     const timer = window.setInterval(() => {
       if (!fyersConnected) return;
       if (optionIndex === 'NIFTY') {
