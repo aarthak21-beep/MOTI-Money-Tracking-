@@ -22,6 +22,7 @@ import { SwingScannerView } from './views/SwingScannerView';
 import { SmartMoneyScreenerView } from './views/SmartMoneyScreenerView';
 import { TipsToInvestView } from './views/TipsToInvestView';
 import { ApiUsageMonitorView } from './views/ApiUsageMonitorView';
+import { NseDataStatusView } from './views/NseDataStatusView';
 
 
 import { StorageService } from './services/storageService';
@@ -403,6 +404,7 @@ function AuthenticatedApp() {
           {currentTab === 'smartMoney' && <SmartMoneyScreenerView />}
           {currentTab === 'tipsInvest' && <TipsToInvestView />}
           {currentTab === 'apiUsage' && <ApiUsageMonitorView />}
+          {currentTab === 'nseDataStatus' && <NseDataStatusView />}
 
 
           {currentTab === 'stockTrading' && (
