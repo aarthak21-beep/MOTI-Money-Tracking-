@@ -342,7 +342,7 @@ async function runWeeklyNseImport(env, options = {}) {
     ).bind(date, row.symbol, JSON.stringify(row), updatedAt));
     for (let i = 0; i < pennyStatements.length; i += 80) await env.MOTI_DB.batch(pennyStatements.slice(i, i + 80));
     summary.datesImported.push(date);
-    summary.rowsImported += swingRows.length;
+    summary.rowsImported += pennyRows.length;
   }
   if (!summary.datesImported.length) throw new Error('Weekly NSE import saved no dates. ' + JSON.stringify(summary));
   await env.MOTI_DB.prepare(`CREATE TABLE IF NOT EXISTS moti_nse_weekly_import_log (
