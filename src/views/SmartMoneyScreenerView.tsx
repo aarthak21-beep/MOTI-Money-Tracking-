@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { loadScannerData, saveScannerData, deleteScannerData } from '../services/cloudScannerStorage';
+import { loadScannerData, saveScannerData, deleteScannerData, savePennyStockHistory } from '../services/cloudScannerStorage';
 import { Activity, Upload, Download, Trash2, Search, ShieldAlert, FileSpreadsheet, Info } from 'lucide-react';
 
 type StockRow = {
@@ -122,6 +122,43 @@ const parseCsv = (raw: string): StockRow[] => {
   }
   if (!rows.length) throw new Error('या Bhavcopy मधून EQ stock rows मिळाल्या नाहीत. Header किंवा Series तपासा.');
   return rows;
+};
+const extractWeeklyCsvFiles = async (file: File): Promise<{ name: string; text: string }[]> => {
+  const buffer = await file.arrayBuffer();
+  const bytes = new Uint8Array(buffer);
+  const view = new DataView(buffer);
+  let end = -1;
+  for (let i = Math.max(0, bytes.length - 65557); i <= bytes.length - 22; i++) {
+    if (view.getUint32(i, true) === 0x06054b50) end = i;
+  }
+  if (end < 0) throw new Error('ZIP फाइल योग्य नाही किंवा corrupt आहे.');
+  const count = view.getUint16(end + 10, true);
+  let cursor = view.getUint32(end + 16, true);
+  const files: { name: string; text: string }[] = [];
+  for (let i = 0; i < count; i++) {
+    if (view.getUint32(cursor, true) !== 0x02014b50) break;
+    const method = view.getUint16(cursor + 10, true);
+    const compressedSize = view.getUint32(cursor + 20, true);
+    const nameLength = view.getUint16(cursor + 28, true);
+    const extraLength = view.getUint16(cursor + 30, true);
+    const commentLength = view.getUint16(cursor + 32, true);
+    const localOffset = view.getUint32(cursor + 42, true);
+    const name = new TextDecoder().decode(bytes.slice(cursor + 46, cursor + 46 + nameLength));
+    cursor += 46 + nameLength + extraLength + commentLength;
+    if (!name.toLowerCase().endsWith('.csv') || name.endsWith('/')) continue;
+    if (view.getUint32(localOffset, true) !== 0x04034b50) continue;
+    const dataStart = localOffset + 30 + view.getUint16(localOffset + 26, true) + view.getUint16(localOffset + 28, true);
+    const compressed = bytes.slice(dataStart, dataStart + compressedSize);
+    let content: Uint8Array;
+    if (method === 0) content = compressed;
+    else if (method === 8 && typeof DecompressionStream !== 'undefined') {
+      const stream = new Blob([compressed]).stream().pipeThrough(new DecompressionStream('deflate-raw' as CompressionFormat));
+      content = new Uint8Array(await new Response(stream).arrayBuffer());
+    } else throw new Error('ZIP compression format समर्थित नाही किंवा browser मध्ये ZIP extract support नाही.');
+    files.push({ name, text: new TextDecoder().decode(content) });
+  }
+  if (!files.length) throw new Error('ZIP मध्ये CSV फाइल्स सापडल्या नाहीत. ZIP मध्ये NSE Full Bhavcopy CSV फाइल्स ठेवा.');
+  return files;
 };
 const dateTime = (v: string) => { const n = Date.parse(v); return Number.isFinite(n) ? n : undefined; };
 const dateKey = (r: StockRow) => r.date || '';
@@ -304,17 +341,46 @@ export const SmartMoneyScreenerView: React.FC = () => {
     if (!file) return;
     setError(''); setMessage('');
     try {
-      const parsed = parseCsv(await file.text());
+      const files = file.name.toLowerCase().endsWith('.zip')
+        ? await extractWeeklyCsvFiles(file)
+        : [{ name: file.name, text: await file.text() }];
+      const parsed: StockRow[] = [];
+      const failed: string[] = [];
+      for (const item of files) {
+        try { parsed.push(...parseCsv(item.text)); }
+        catch (e) { failed.push(item.name + ': ' + (e instanceof Error ? e.message : 'CSV वाचता आली नाही')); }
+      }
+      if (!parsed.length) throw new Error(failed.join(' | ') || 'ZIP मधून NSE Bhavcopy rows मिळाल्या नाहीत.');
       const merged = mergeHistory(rows, parsed);
+      const swingIncoming = parsed.filter(r => r.date && r.high !== undefined && r.low !== undefined);
+      const oldSwing = await loadScannerData<any[]>('swing') || [];
+      const swingMap = new Map<string, any>();
+      [...oldSwing, ...swingIncoming.map(r => ({
+        date: r.date, symbol: r.symbol, series: r.series, close: r.close, prevClose: r.prevClose,
+        high: r.high, low: r.low, volume: r.volume,
+        pctChange: r.prevClose && r.prevClose > 0 ? (r.close / r.prevClose - 1) * 100 : undefined,
+        sources: ['bhavcopy']
+      }))].forEach(r => {
+        if (!r.date || !r.symbol) return;
+        const key = r.date + '|' + r.symbol;
+        const previous = swingMap.get(key);
+        swingMap.set(key, previous ? { ...previous, ...r, sources: Array.from(new Set([...(previous.sources || []), ...(r.sources || [])])) } : r);
+      });
+      const swingMerged = Array.from(swingMap.values()).sort((a, b) => a.date.localeCompare(b.date) || a.symbol.localeCompare(b.symbol)).slice(-30000);
+      const pennyIncoming = parsed.filter(r => r.close >= 5 && r.close <= 30 && !/(IETF|BEES|ETF|CASE)$/.test(r.symbol)).map(r => ({
+        symbol: r.symbol, series: r.series, date: r.date, close: r.close, volume: r.volume,
+        deliveryPct: r.deliveryPct ?? (r.deliveryQty !== undefined && r.volume > 0 ? r.deliveryQty / r.volume * 100 : undefined),
+        turnover: r.close * r.volume / 100000
+      }));
       await saveScannerData('smart-money', merged);
+      await saveScannerData('swing', swingMerged);
+      if (pennyIncoming.length) await savePennyStockHistory(pennyIncoming);
       setRows(merged);
       const csvDates = [...new Set(parsed.map(r => r.date).filter(Boolean))].sort();
-      const savedDates = [...new Set(merged.map(r => r.date).filter(Boolean))].sort();
       const csvDateSummary = csvDates.length === 0 ? 'तारीख उपलब्ध नाही' : csvDates.length === 1
         ? csvDates[0] : csvDates[0] + ' ते ' + csvDates[csvDates.length - 1];
-      const latestSavedDate = savedDates.length ? savedDates[savedDates.length - 1] : 'उपलब्ध नाही';
-      setMessage(parsed.length + ' EQ नोंदी वाचल्या. एकूण ' + merged.length + ' दिवसनिहाय नोंदी सेव्ह झाल्या. CSV तारीख: ' + csvDateSummary + '. सेव्हमधील नवीनतम तारीख: ' + latestSavedDate + '.');
-    } catch (e) { setError(e instanceof Error ? e.message : 'CSV import/save करता आला नाही.'); }
+      setMessage(parsed.length + ' EQ नोंदी import. Smart Money, Swing Scanner आणि Tips-to-Invest साठी data सेव्ह झाला. तारीख: ' + csvDateSummary + '. Tips साठी ₹5–₹30 मधील ' + pennyIncoming.length + ' rows. ' + (failed.length ? 'काही फाइल्स वगळल्या: ' + failed.join(' | ') : ''));
+    } catch (e) { setError(e instanceof Error ? e.message : 'Weekly ZIP import/save करता आला नाही.'); }
   };
   const exportFyersCsv = () => {
     if (!visible.length) return;
@@ -350,7 +416,7 @@ export const SmartMoneyScreenerView: React.FC = () => {
   return <div className="space-y-5">
     <section className="rounded-2xl border border-emerald-300/20 bg-gradient-to-br from-[#10251f] via-[#0b1724] to-[#101827] p-5 sm:p-6">
       <div className="flex flex-wrap items-start justify-between gap-3"><div><div className="flex items-center gap-2 text-emerald-300"><Activity className="h-5 w-5"/><span className="text-xs font-bold uppercase tracking-[.18em]">MOTI · Swing / Positional</span></div><h1 className="mt-2 text-2xl font-black text-white sm:text-3xl">Smart Money Screener</h1><p className="mt-2 max-w-2xl text-sm text-slate-300">NSE Bhavcopy मधील EQ शेअर्सचे भाव, Volume आणि Turnover वापरून संभाव्य संचय व breakout संकेत. ₹१,०००–₹२,९०० भावपट्टा आणि किमान ₹१ कोटी दैनिक टर्नओव्हर.</p></div><span className="rounded-lg border border-emerald-300/20 bg-emerald-300/10 px-3 py-1.5 text-xs font-semibold text-emerald-200">NSE Bhavcopy · Beta</span></div>
-      <div className="mt-5 flex flex-wrap gap-2"><label className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-emerald-300 px-4 py-2.5 text-sm font-bold text-slate-950 hover:bg-emerald-200"><Upload className="h-4 w-4"/>Import NSE Bhavcopy CSV<input type="file" accept=".csv,text/csv" className="hidden" onChange={e => { void upload(e.target.files?.[0]); e.currentTarget.value = ''; }}/></label><button onClick={exportFyersCsv} disabled={!visible.length} className="inline-flex items-center gap-2 rounded-xl border border-white/15 bg-white/5 px-4 py-2.5 text-sm font-semibold text-slate-200 hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-40"><Download className="h-4 w-4"/>Export FYERS CSV</button>{rows.length > 0 && <button onClick={() => void clear()} className="inline-flex items-center gap-2 rounded-xl border border-rose-300/20 px-3 py-2.5 text-sm text-rose-200 hover:bg-rose-300/10"><Trash2 className="h-4 w-4"/>Clear</button>}</div>
+      <div className="mt-5 flex flex-wrap gap-2"><label className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-emerald-300 px-4 py-2.5 text-sm font-bold text-slate-950 hover:bg-emerald-200"><Upload className="h-4 w-4"/>Import Weekly ZIP / Bhavcopy CSV<input type="file" accept=".csv,.zip,text/csv,application/zip" className="hidden" onChange={e => { void upload(e.target.files?.[0]); e.currentTarget.value = ''; }}/></label><button onClick={exportFyersCsv} disabled={!visible.length} className="inline-flex items-center gap-2 rounded-xl border border-white/15 bg-white/5 px-4 py-2.5 text-sm font-semibold text-slate-200 hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-40"><Download className="h-4 w-4"/>Export FYERS CSV</button>{rows.length > 0 && <button onClick={() => void clear()} className="inline-flex items-center gap-2 rounded-xl border border-rose-300/20 px-3 py-2.5 text-sm text-rose-200 hover:bg-rose-300/10"><Trash2 className="h-4 w-4"/>Clear</button>}</div>
       {message && <p className="mt-3 text-xs text-emerald-300">{message}</p>}{error && <p className="mt-3 text-xs text-rose-300">{error}</p>}
     </section>
     <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">{cards.map(c => <button key={c.key} onClick={() => { setFilter(c.key); setQuery(''); }} className={`rounded-xl border p-4 text-left transition ${filter === c.key ? 'border-emerald-300/60 bg-emerald-300/10' : 'border-white/10 bg-[#0b1421]'}`}><p className="text-xs text-slate-400">{c.label}</p><p className="mt-1 text-2xl font-bold text-white">{c.value}</p><p className="mt-1 text-[10px] text-emerald-300/80">यादी पाहण्यासाठी क्लिक करा</p></button>)}</div>
