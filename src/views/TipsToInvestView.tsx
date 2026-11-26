@@ -299,51 +299,49 @@ export const TipsToInvestView: React.FC = () => {
   const totalTips = tips.reduce((s, x) => s + x.amount, 0);
   const totalBuys = buys.reduce((s, x) => s + x.total, 0);
   const availableBalance = totalTips - totalBuys;
-  const marketView = (symbol: string) => {
-    const series = history.filter(r => r.symbol === symbol).sort((a, b) => normalizeDateKey(a.date).localeCompare(normalizeDateKey(b.date)));
-    if (series.length < 3) return 'HISTORY NEEDED';
-    const recent = series.slice(-3);
-    if (recent.some(r => r.deliveryPct == null)) return 'HISTORY NEEDED';
-    const avgDelivery = recent.reduce((s, r) => s + (r.deliveryPct as number), 0) / recent.length;
-    const rising = recent[2].close > recent[0].close;
-    if (avgDelivery >= 50 && rising) return 'POSITIVE TREND';
-    if (avgDelivery < 25 && !rising) return 'WEAK TREND';
-    return 'MIXED TREND';
+  const technicalView = (symbol: string) => {
+    const series = history
+      .filter(r => r.symbol === symbol && Number.isFinite(r.close) && r.close > 0)
+      .sort((a, b) => normalizeDateKey(a.date).localeCompare(normalizeDateKey(b.date)));
+    const unique = Array.from(new Map(series.map(row => [normalizeDateKey(row.date), row])).values());
+    if (unique.length < 20) return { score: null as number | null, trend: 'HISTORY NEEDED', rsi: null as number | null, sma20: null as number | null, sma50: null as number | null, volumeRatio: null as number | null, breakout: 'N/A', observations: unique.length };
+    const closes = unique.map(row => row.close);
+    const latest = unique[unique.length - 1];
+    const average = (values: number[]) => values.reduce((sum, value) => sum + value, 0) / values.length;
+    const sma20 = average(closes.slice(-20));
+    const sma50 = closes.length >= 50 ? average(closes.slice(-50)) : null;
+    const changes = closes.slice(-15).slice(1).map((value, index) => value - closes.slice(-15)[index]);
+    const gains = changes.map(value => Math.max(0, value));
+    const losses = changes.map(value => Math.max(0, -value));
+    const avgGain = average(gains);
+    const avgLoss = average(losses);
+    const rsi = avgLoss === 0 ? (avgGain === 0 ? 50 : 100) : 100 - (100 / (1 + avgGain / avgLoss));
+    const prior20 = unique.slice(-21, -1);
+    const priorHigh = Math.max(...prior20.map(row => row.close));
+    const priorLow = Math.min(...prior20.map(row => row.close));
+    const avgVolume = average(unique.slice(-21, -1).map(row => row.volume).filter(value => value > 0));
+    const volumeRatio = avgVolume > 0 ? latest.volume / avgVolume : null;
+    const trendUp = latest.close > sma20 && (sma50 == null || sma20 > sma50);
+    const trend = trendUp ? 'UPTREND' : latest.close < sma20 && (sma50 == null || sma20 < sma50) ? 'DOWNTREND' : 'SIDEWAYS';
+    const trendScore = latest.close > sma20 ? (sma50 == null ? 65 : sma20 > sma50 ? 100 : 55) : latest.close < sma20 ? 10 : 40;
+    const rsiScore = rsi >= 50 && rsi <= 65 ? 100 : rsi >= 45 && rsi < 50 ? 75 : rsi > 65 && rsi <= 72 ? 70 : rsi > 72 ? 25 : rsi >= 35 ? 45 : 10;
+    const volumeScore = volumeRatio == null ? 40 : volumeRatio >= 1.5 ? 100 : volumeRatio >= 1 ? 75 : volumeRatio >= 0.7 ? 50 : 20;
+    const breakout = latest.close > priorHigh ? '20D BREAKOUT' : latest.close < priorLow ? '20D BREAKDOWN' : 'IN RANGE';
+    const breakoutScore = breakout === '20D BREAKOUT' ? 100 : breakout === '20D BREAKDOWN' ? 0 : latest.close >= priorHigh * 0.97 ? 75 : 45;
+    const score = Math.round(trendScore * 0.4 + rsiScore * 0.25 + volumeScore * 0.2 + breakoutScore * 0.15);
+    return { score, trend, rsi, sma20, sma50, volumeRatio, breakout, observations: unique.length };
   };
   const ranked = useMemo(() => rows.map(r => {
-    const activityScore = Math.round(Math.min(80,
-      (r.deliveryPct == null ? 0 : Math.min(25, r.deliveryPct / 4)) +
-      Math.min(35, Math.log10(Math.max(1, r.volume)) * 7) +
-      Math.min(20, Math.log10(Math.max(1, (r.turnover || 0) * 100000)) * 3)
-    ));
-    const baseFundamental = qualityFor(r.symbol);
-    const sourceFundamental = fundamentalsBySymbol.get(r.symbol.toUpperCase());
-    const importedMetrics = metricOverrides[r.symbol.toUpperCase()];
-    const fundamental = {
-      ...baseFundamental,
-      promoterHolding: importedMetrics?.promoterHolding ?? sourceFundamental?.promoterHolding ?? null,
-      roce: importedMetrics?.roce ?? sourceFundamental?.roce ?? null
-    };
-    const trend = marketView(r.symbol);
-    const trendScore = trend === 'POSITIVE TREND' ? 100 : trend === 'MIXED TREND' ? 55 : trend === 'WEAK TREND' ? 15 : null;
-    const components = [
-      ...(fundamental.score == null ? [] : [{ value: fundamental.score, weight: 0.5 }]),
-      ...(trendScore == null ? [] : [{ value: trendScore, weight: 0.3 }]),
-      { value: Math.round(activityScore / 80 * 100), weight: 0.2 }
-    ];
-    const weight = components.reduce((sum, item) => sum + item.weight, 0);
+    const technical = technicalView(r.symbol);
     const lowVolume = r.volume < 100000 || (r.turnover != null && r.turnover < 10);
-    const rawCombinedScore = components.reduce((sum, item) => sum + item.value * item.weight, 0) / weight;
-    // Thinly traded shares receive a liquidity penalty so activity spikes cannot dominate the ranking.
-    const combinedScore = Math.max(0, Math.round(rawCombinedScore - (lowVolume ? 10 : 0)));
-    const rating = fundamental.score == null || trendScore == null ? 'INSUFFICIENT DATA'
-      : combinedScore >= 75 && !lowVolume ? 'STRONG'
-      : combinedScore >= 55 ? (lowVolume ? 'MEDIUM · LOW LIQUIDITY' : 'MEDIUM')
-      : 'WEAK';
-    const hasCompleteData = fundamental.score != null && trendScore != null;
-    return { ...r, activityScore, fundamental, trend, combinedScore, rating, lowVolume, hasCompleteData };
+    const combinedScore = technical.score == null ? 0 : Math.max(0, Math.round(technical.score - (lowVolume ? 10 : 0)));
+    const rating = technical.score == null ? 'INSUFFICIENT HISTORY'
+      : combinedScore >= 75 && !lowVolume ? 'STRONG TECHNICAL'
+      : combinedScore >= 55 ? (lowVolume ? 'WATCH · LOW LIQUIDITY' : 'WATCH')
+      : 'WEAK TECHNICAL';
+    return { ...r, technical, activityScore: technical.volumeRatio == null ? 0 : Math.round(Math.min(100, technical.volumeRatio * 50)), combinedScore, rating, lowVolume, hasCompleteData: technical.score != null };
   }).filter(r => !query || r.symbol.includes(query.toUpperCase()))
-    .sort((a,b) => Number(b.hasCompleteData)-Number(a.hasCompleteData) || b.combinedScore-a.combinedScore || b.activityScore-a.activityScore), [rows, query, history, metricOverrides]);
+    .sort((a,b) => Number(b.hasCompleteData)-Number(a.hasCompleteData) || b.combinedScore-a.combinedScore), [rows, query, history]);
   useEffect(() => {
     let active = true;
     const loadHistory = async () => {
