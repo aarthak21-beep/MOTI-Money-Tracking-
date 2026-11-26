@@ -262,7 +262,6 @@ export const NiftyOptionsScannerView: React.FC = () => {
   const [strategyType, setStrategyType] = useState<'BULL_CALL_SPREAD' | 'BEAR_PUT_SPREAD' | 'IRON_CONDOR'>('BULL_CALL_SPREAD');
   const [strategyWidth, setStrategyWidth] = useState(100);
   const [paperTrades, setPaperTrades] = useState<Array<{id:string;date:string;expiry:string;strike:number;type:'CE'|'PE';entry:number;qty:number;status:'OPEN'|'CLOSED';exit?:number;closedAt?:string}>>(() => { try { return JSON.parse(localStorage.getItem('moti_nifty_paper_trades_v1') || '[]'); } catch { return []; } });
-  const [paperExit, setPaperExit] = useState<Record<string,string>>({});
 
   const [connectionStatus, setConnectionStatus] = useState('FYERS connection status तपासत आहे…');
   const [liveStatus, setLiveStatus] = useState('LIVE REFRESH अजून झालेला नाही · FYERS refresh ची वाट पाहत आहे…');
@@ -810,12 +809,11 @@ export const NiftyOptionsScannerView: React.FC = () => {
     setPaperTrades(next); localStorage.setItem('moti_nifty_paper_trades_v1', JSON.stringify(next));
     setMessage(`Paper trade saved: ${contract.strike} ${contract.type} @ ₹${fmt(contract.ltp)}`);
   };
-  const closePaperTrade = (id: string) => {
-    const exit = Number((paperExit[id] || '').replace(/[,₹\\s]/g, ''));
-    if (!(exit > 0)) { setError('Paper trade बंद करण्यासाठी वैध exit premium भरा.'); return; }
-    const next = paperTrades.map(t => t.id === id ? { ...t, status: 'CLOSED' as const, exit, closedAt: localDateKey() } : t);
+  const closePaperTrade = (id: string, liveExit: number) => {
+    if (!(liveExit > 0) || !Number.isFinite(liveExit)) { setError('या contract चा fresh FYERS LTP उपलब्ध नाही; trade बंद केलेला नाही.'); return; }
+    const next = paperTrades.map(t => t.id === id ? { ...t, status: 'CLOSED' as const, exit: liveExit, closedAt: localDateKey() } : t);
     setPaperTrades(next); localStorage.setItem('moti_nifty_paper_trades_v1', JSON.stringify(next));
-    setPaperExit(old => ({ ...old, [id]: '' })); setMessage('Paper trade closed आणि journal save झाला.');
+    setMessage(`Paper trade FYERS LTP ₹${fmt(liveExit)} वर close केला.`);
   };
   const downloadCsv = (filename: string, content: string) => {
     const url = URL.createObjectURL(new Blob([content], { type: 'text/csv;charset=utf-8' }));
@@ -917,11 +915,25 @@ export const NiftyOptionsScannerView: React.FC = () => {
       vixText: vixFresh && indiaVix ? indiaVix.value.toFixed(2) + ' · volatility only' : 'Unavailable / stale'
     };
   }, [chain, selectedExpirySource, summary, maxPainAnalytics, indiaVix, futuresBuildup, vwapFresh, vwapSpotFresh, futuresVwap]);
+  const paperTradeLiveQuotes = useMemo(() => {
+    const quotes = new Map<string, OptionRow>();
+    for (const trade of paperTrades) {
+      if (trade.status !== 'OPEN') continue;
+      const quote = freshLiveRows.find(row => row.expiry === trade.expiry && row.strike === trade.strike && row.type === trade.type && row.ltp > 0);
+      if (quote) quotes.set(trade.id, quote);
+    }
+    return quotes;
+  }, [paperTrades, freshLiveRows]);
   const paperStats = useMemo(() => {
-    const closed=paperTrades.filter(t=>t.status==='CLOSED'&&t.exit!==undefined);
-    const pnl=closed.reduce((v,t)=>v+((t.exit||0)-t.entry)*t.qty,0);
-    return {open:paperTrades.filter(t=>t.status==='OPEN').length,closed:closed.length,pnl,wins:closed.filter(t=>((t.exit||0)-t.entry)>0).length};
-  },[paperTrades]);
+    const closed = paperTrades.filter(t => t.status === 'CLOSED' && t.exit !== undefined);
+    const open = paperTrades.filter(t => t.status === 'OPEN');
+    const realisedPnl = closed.reduce((v,t) => v + ((t.exit || 0) - t.entry) * t.qty, 0);
+    const unrealisedPnl = open.reduce((v,t) => {
+      const quote = paperTradeLiveQuotes.get(t.id);
+      return v + (quote ? (quote.ltp - t.entry) * t.qty : 0);
+    }, 0);
+    return { open: open.length, closed: closed.length, pnl: realisedPnl, unrealisedPnl, wins: closed.filter(t => ((t.exit || 0) - t.entry) > 0).length };
+  }, [paperTrades, paperTradeLiveQuotes]);
 
   const clearData = () => {
     if (window.confirm('Saved NIFTY option-chain data delete करायचा?')) {
@@ -1151,10 +1163,10 @@ export const NiftyOptionsScannerView: React.FC = () => {
     </div>
 
     <div className="rounded-2xl border border-emerald-300/20 bg-[#0d1527] p-4 sm:p-5">
-      <div className="flex flex-wrap items-center justify-between gap-2"><div><h2 className="text-sm font-bold text-white">Paper Trade Journal</h2><p className="mt-1 text-[11px] text-slate-400">उपलब्ध chain premium वापरून paper trades track करा. हा local browser journal आहे; cloud sync नाही.</p></div><button onClick={exportPaperJournal} disabled={!paperTrades.length} className="rounded-lg border border-slate-600 px-3 py-2 text-[11px] text-white disabled:opacity-40">Export Journal CSV</button></div>
-      <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">{[['Open trades',String(paperStats.open)],['Closed trades',String(paperStats.closed)],['Realised paper P&L',`₹${fmt(paperStats.pnl)}`],['Win rate',paperStats.closed?`${(paperStats.wins/paperStats.closed*100).toFixed(1)}%`:'—']].map(([k,v])=><div key={k} className="rounded-lg bg-[#080f1b] p-3"><p className="text-[10px] text-slate-400">{k}</p><p className="mt-1 text-sm font-bold text-white">{v}</p></div>)}</div>
+      <div className="flex flex-wrap items-center justify-between gap-2"><div><h2 className="text-sm font-bold text-white">Paper Trade Journal</h2><p className="mt-1 text-[11px] text-slate-400">Entry premium नोंदवला जातो; OPEN trades चे LTP आणि unrealised P&L प्रत्येक FYERS chain refresh वेळी आपोआप update होतात. Close केल्यावर त्या क्षणाचा FYERS LTP जतन होतो.</p></div><button onClick={exportPaperJournal} disabled={!paperTrades.length} className="rounded-lg border border-slate-600 px-3 py-2 text-[11px] text-white disabled:opacity-40">Export Journal CSV</button></div>
+      <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-5">{[['Open trades',String(paperStats.open)],['Closed trades',String(paperStats.closed)],['Realised paper P&L',`₹${fmt(paperStats.pnl)}`],['Live open P&L',`₹${fmt(paperStats.unrealisedPnl)}`],['Win rate',paperStats.closed?`${(paperStats.wins/paperStats.closed*100).toFixed(1)}%`:'—']].map(([k,v])=><div key={k} className="rounded-lg bg-[#080f1b] p-3"><p className="text-[10px] text-slate-400">{k}</p><p className="mt-1 text-sm font-bold text-white">{v}</p></div>)}</div>
       {selectedTradeContract && <button onClick={()=>savePaperTrade(selectedTradeContract)} className="mt-3 rounded-lg bg-emerald-300 px-3 py-2 text-xs font-bold text-slate-950">Add selected {selectedTradeContract.strike} {selectedTradeContract.type} to Paper Journal</button>}
-      {paperTrades.length ? <div className="mt-3 overflow-x-auto"><table className="w-full min-w-[700px] text-left text-xs"><thead className="text-slate-400"><tr>{['Date','Contract','Entry','Qty','Status / P&L','Action'].map(x=><th key={x} className="p-2">{x}</th>)}</tr></thead><tbody>{paperTrades.slice(0,30).map(t=><tr key={t.id} className="border-t border-slate-700"><td className="p-2">{t.date}</td><td className="p-2">{t.expiry} · {fmt(t.strike)} {t.type}</td><td className="p-2">₹{fmt(t.entry)}</td><td className="p-2">{t.qty}</td><td className="p-2">{t.status==='CLOSED'?<span className={(t.exit||0)>=t.entry?'text-emerald-300':'text-rose-300'}>₹{fmt(((t.exit||0)-t.entry)*t.qty)}</span>:'OPEN'}</td><td className="p-2">{t.status==='OPEN'?<span className="inline-flex gap-1"><input aria-label="Exit premium" value={paperExit[t.id]||''} onChange={e=>setPaperExit(old=>({...old,[t.id]:e.target.value}))} placeholder="Exit LTP" className="w-20 rounded bg-[#080f1b] px-2 py-1 text-white"/><button onClick={()=>closePaperTrade(t.id)} className="rounded bg-emerald-300 px-2 py-1 font-bold text-slate-950">Close</button></span>:'Closed'}</td></tr>)}</tbody></table></div> : <p className="mt-3 text-xs text-slate-400">Selected trade contract निवडून paper journal मध्ये add करा.</p>}
+      {paperTrades.length ? <div className="mt-3 overflow-x-auto"><table className="w-full min-w-[900px] text-left text-xs"><thead className="text-slate-400"><tr>{['Date','Contract','Entry','Live LTP','Qty','Status / P&L','Action'].map(x=><th key={x} className="p-2">{x}</th>)}</tr></thead><tbody>{paperTrades.slice(0,30).map(t=>{const liveQuote=paperTradeLiveQuotes.get(t.id);const livePnl=liveQuote?(liveQuote.ltp-t.entry)*t.qty:null;return <tr key={t.id} className="border-t border-slate-700"><td className="p-2">{t.date}</td><td className="p-2">{t.expiry} · {fmt(t.strike)} {t.type}</td><td className="p-2">₹{fmt(t.entry)}</td><td className="p-2">{t.status==='OPEN'?(liveQuote?<span className="text-emerald-300">₹{fmt(liveQuote.ltp)}<span className="block text-[9px] text-slate-500">FYERS · {new Date(liveQuote.sourceUpdatedAt||'').toLocaleTimeString('en-IN',{timeZone:'Asia/Kolkata'})}</span></span>:<span className="text-amber-200">Waiting for fresh FYERS quote</span>):'—'}</td><td className="p-2">{t.qty}</td><td className="p-2">{t.status==='CLOSED'?<span className={(t.exit||0)>=t.entry?'text-emerald-300':'text-rose-300'}>₹{fmt(((t.exit||0)-t.entry)*t.qty)}<span className="block text-[9px] text-slate-500">Realised</span></span>:livePnl!==null?<span className={livePnl>=0?'text-emerald-300':'text-rose-300'}>₹{fmt(livePnl)}<span className="block text-[9px] text-slate-500">Live / unrealised</span></span>:'—'}</td><td className="p-2">{t.status==='OPEN'?<button disabled={!liveQuote} onClick={()=>liveQuote&&closePaperTrade(t.id,liveQuote.ltp)} className="rounded bg-emerald-300 px-2 py-1 font-bold text-slate-950 disabled:cursor-not-allowed disabled:opacity-40">Close at live LTP</button>:'Closed'}</td></tr>})}</tbody></table></div> : <p className="mt-3 text-xs text-slate-400">Selected trade contract निवडून paper journal मध्ये add करा.</p>}
     </div>
 
     <section className="rounded-2xl border border-cyan-300/20 bg-[#0d1527] p-4 sm:p-5">
