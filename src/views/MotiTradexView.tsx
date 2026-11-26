@@ -66,6 +66,7 @@ export const MotiTradexView: React.FC = () => {
   const optionChainRequestId = useRef(0);
   const niftyExpiryRotation = useRef<string[]>([]);
   const niftyExpiryCursor = useRef(0);
+  const niftyOpenPositionExpiry = useRef<string | null>(null);
   const optionChainAbort = useRef<AbortController | null>(null);
   const [paperPrefillNote, setPaperPrefillNote] = useState('');
   const [tradeFilter, setTradeFilter] = useState<'ALL' | 'OPEN' | 'CLOSED'>('ALL');
@@ -201,6 +202,7 @@ export const MotiTradexView: React.FC = () => {
           .filter((value): value is string => Boolean(value));
         const rotationKeys = expiries.slice(0, 5).map((item: { expiry: string }) => String(item.expiry));
         niftyExpiryRotation.current = [...new Set([...rotationKeys, ...positionExpiryKeys.map(String)])];
+        niftyOpenPositionExpiry.current = positionExpiryKeys.length ? String(positionExpiryKeys[0]) : null;
         const activePosition = niftyExpiryRotation.current.indexOf(String(requestExpiry));
         if (activePosition >= 0) niftyExpiryCursor.current = activePosition;
         else if (!requestExpiry && positionExpiryKeys.length) niftyExpiryCursor.current = niftyExpiryRotation.current.length - 1;
@@ -286,18 +288,10 @@ export const MotiTradexView: React.FC = () => {
       if (!fyersConnected || !portfolioCloudReady) return;
       // Keep every OPEN NIFTY paper position priced: fetch its exact expiry on
       // every cycle instead of waiting for it to come around in the five-expiry rotation.
-      const openTradeExpiry = optionsRef.current.find(
-        trade => trade.status !== 'CLOSED' && trade.index === 'NIFTY'
-      )?.expiry;
+      const openTradeExpiry = niftyOpenPositionExpiry.current;
       if (openTradeExpiry) {
-        const matchingExpiry = (optionChain?.expiryData || []).find(item => {
-          const parts = String(item.date || '').split('-');
-          return parts.length === 3 && `${parts[2]}-${parts[1]}-${parts[0]}` === openTradeExpiry;
-        })?.expiry;
-        if (matchingExpiry) {
-          void fetchOptionChain(String(matchingExpiry));
-          return;
-        }
+        void fetchOptionChain(openTradeExpiry);
+        return;
       }
       if (optionIndex === 'NIFTY') {
         const expiries = niftyExpiryRotation.current;
