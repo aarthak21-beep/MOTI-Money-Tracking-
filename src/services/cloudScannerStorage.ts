@@ -2,12 +2,26 @@ const API_URL = 'https://moti-cloud-storage.motidiagnostics.workers.dev';
 import { getAppwriteJwt } from './appwriteAuth';
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const jwt = await getAppwriteJwt();
-  const response = await fetch(`${API_URL}${path}`, {
-    ...init,
-    headers: { 'content-type': 'application/json', authorization: `Bearer ${jwt}`, ...(init.headers || {}) },
-    cache: 'no-store',
-  });
+  let jwt: string;
+  try {
+    jwt = await getAppwriteJwt();
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    throw new Error(`Appwrite JWT failed: ${detail}`);
+  }
+
+  let response: Response;
+  try {
+    response = await fetch(`${API_URL}${path}`, {
+      ...init,
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${jwt}`, ...(init.headers || {}) },
+      cache: 'no-store',
+    });
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    throw new Error(`Cloudflare request failed: ${detail}`);
+  }
+
   const body = await response.json().catch(() => ({})) as T & { error?: string };
   if (!response.ok) throw new Error(body.error || `Cloud storage request failed (${response.status}).`);
   return body;
