@@ -3,7 +3,6 @@ import {
   Bell,
   Lock,
   Plus,
-  TrendingUp,
   CandlestickChart,
   Activity,
   Download,
