@@ -152,7 +152,7 @@ function nseDateParts(date) {
   const [year, month, day] = date.split('-');
   return { ddmmyyyy: day + month + year, ddmmyy: day + month + year.slice(2), year, month };
 }
-async function runWeeklyNseImport(env) {
+async function runWeeklyNseImport(env, options = {}) {
   if (!env.MOTI_DB) throw new Error('MOTI_DB binding is missing.');
   await env.MOTI_DB.prepare(`CREATE TABLE IF NOT EXISTS moti_scanner_data_chunks (
     scanner TEXT NOT NULL, chunk_key TEXT NOT NULL, data_json TEXT NOT NULL,
@@ -171,10 +171,9 @@ async function runWeeklyNseImport(env) {
   const todayUtc = new Date(Date.UTC(yy, mm - 1, dd));
   const mondayOffset = (todayUtc.getUTCDay() + 6) % 7;
   const thisMonday = new Date(todayUtc.getTime() - mondayOffset * 86400000);
-  const dates = Array.from({ length: 5 }, (_, i) => {
-    const d = new Date(thisMonday.getTime() - (7 - i) * 86400000);
-    return d.toISOString().slice(0, 10);
-  });
+  const dates = options.period === 'current-week'
+    ? Array.from({ length: Math.max(0, Math.min(5, Math.floor((todayUtc.getTime() - thisMonday.getTime()) / 86400000))) }, (_, i) => new Date(thisMonday.getTime() + i * 86400000).toISOString().slice(0, 10))
+    : Array.from({ length: 5 }, (_, i) => new Date(thisMonday.getTime() - (7 - i) * 86400000).toISOString().slice(0, 10));
   const updatedAt = new Date().toISOString();
   const summary = { datesChecked: dates, datesImported: [], rowsImported: 0, skipped: [], errors: [] };
 
@@ -323,6 +322,20 @@ export default {
 
     if (url.pathname === '/api/health' && request.method === 'GET') {
       return response({ status: 'ok', service: 'MOTI Cloud Storage' }, 200, origin);
+    }
+
+    if (url.pathname === '/api/nse-weekly-import' && request.method === 'POST') {
+      try {
+        const summary = await runWeeklyNseImport(env, { period: 'current-week' });
+        return response({ status: summary.errors.length ? 'warning' : 'success', lastRunAt: new Date().toISOString(), summary }, 200, origin);
+      } catch (error) {
+        const message = String(error?.message || error);
+        try {
+          await env.MOTI_DB.prepare('CREATE TABLE IF NOT EXISTS moti_nse_weekly_import_log (id INTEGER PRIMARY KEY AUTOINCREMENT, ran_at TEXT NOT NULL, summary_json TEXT NOT NULL)').run();
+          await env.MOTI_DB.prepare('INSERT INTO moti_nse_weekly_import_log (ran_at, summary_json) VALUES (?1, ?2)').bind(new Date().toISOString(), JSON.stringify({ errors: [message], datesImported: [], rowsImported: 0 })).run();
+        } catch (logError) { console.error('NSE manual import status logging failed:', logError); }
+        return response({ status: 'error', error: message }, 502, origin);
+      }
     }
 
     if (url.pathname === '/api/nse-weekly-status' && request.method === 'GET') {
