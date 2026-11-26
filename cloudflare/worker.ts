@@ -749,13 +749,12 @@ export default {
           }
           tableIndex++;
         }
-        const plainDocumentText = decodeText(html).replace(/\\s+/g, ' ').trim();
-        // NSE legacy XHTML often states the unit as "Amount in (Lakhs)".
-        // Search decoded document text, not markup, so tags/attributes cannot split the phrase.
+        const plainDocumentText = decodeText(html).replace(/\s+/g, ' ').trim();
+        // NSE legacy XHTML states the unit as "Amount in (Lakhs)" in decoded table text.
         const unitPatterns = [
-          /amounts?\\s+in\\s*\\(?\\s*(lakhs?|millions?|crores?)\\s*\\)?/i,
-          /(?:₹|rs\\.?|inr)\\s*(?:in\\s*)?\\(?\\s*(lakhs?|millions?|crores?)\\b/i,
-          /\\b(lakhs?|millions?|crores?)\\s*(?:of\\s+)?(?:rupees|inr)\\b/i
+          /amounts?\s+in\s*\(?\s*(lakhs?|millions?|crores?)\s*\)?/i,
+          /(?:₹|rs\.?|inr)\s*(?:in\s*)?\(?\s*(lakhs?|millions?|crores?)\b/i,
+          /\b(lakhs?|millions?|crores?)\s*(?:of\s+)?(?:rupees|inr)\b/i
         ];
         let amountUnitHint = null;
         let amountUnitEvidence = null;
@@ -768,21 +767,17 @@ export default {
           }
         }
         const unitEvidenceCandidates = [];
-        const unitEvidenceRe = /(?:amounts?\\s+in|rupees?\\s+in|\\b(?:inr|rs\\.?|₹)\\s*(?:in\\s*)?|\\b(?:lakhs?|millions?|crores?)\\b|\\b(?:rupees|indian rupees)\\b)/gi;
+        const unitEvidenceRe = /(?:amounts?\s+in|rupees?\s+in|\b(?:inr|rs\.?|₹)\s*(?:in\s*)?|\b(?:lakhs?|millions?|crores?)\b|\b(?:rupees|indian rupees)\b)/gi;
         let unitEvidenceMatch;
         while ((unitEvidenceMatch = unitEvidenceRe.exec(plainDocumentText)) && unitEvidenceCandidates.length < 20) {
-          const start = Math.max(0, unitEvidenceMatch.index - 100);
-          const end = Math.min(plainDocumentText.length, unitEvidenceMatch.index + unitEvidenceMatch[0].length + 140);
-          const excerpt = plainDocumentText.slice(start, end).trim();
+          const excerpt = plainDocumentText.slice(Math.max(0, unitEvidenceMatch.index - 100), Math.min(plainDocumentText.length, unitEvidenceMatch.index + unitEvidenceMatch[0].length + 140)).trim();
           if (!unitEvidenceCandidates.includes(excerpt)) unitEvidenceCandidates.push(excerpt);
         }
         const periodEvidenceCandidates = [];
         const periodEvidenceRe = /(?:quarter ended|three months ended|six months ended|nine months ended|year ended|half year ended|year to date|corresponding period|previous year|current year|30[- ]sep(?:tember)?[- ]2026|30[- ]sep(?:tember)?[- ]2025)/gi;
         let periodEvidenceMatch;
         while ((periodEvidenceMatch = periodEvidenceRe.exec(plainDocumentText)) && periodEvidenceCandidates.length < 20) {
-          const start = Math.max(0, periodEvidenceMatch.index - 100);
-          const end = Math.min(plainDocumentText.length, periodEvidenceMatch.index + periodEvidenceMatch[0].length + 140);
-          const excerpt = plainDocumentText.slice(start, end).trim();
+          const excerpt = plainDocumentText.slice(Math.max(0, periodEvidenceMatch.index - 100), Math.min(plainDocumentText.length, periodEvidenceMatch.index + periodEvidenceMatch[0].length + 140)).trim();
           if (!periodEvidenceCandidates.includes(excerpt)) periodEvidenceCandidates.push(excerpt);
         }
         return response({
