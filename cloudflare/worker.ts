@@ -408,7 +408,7 @@ export default {
   async scheduled(controller, env, ctx) {
     ctx.waitUntil((async () => {
       try {
-        if (controller.cron === '0 3 * * *') {
+        if (controller.cron === '0 * * * *') {
           await runMonthlyPennyBackfill(env);
         } else if (controller.cron === '0 3 1 * *') {
           const indiaMonth = new Intl.DateTimeFormat('en-CA', {
