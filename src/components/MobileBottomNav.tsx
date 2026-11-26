@@ -11,7 +11,6 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({ currentTab, on
     { id: 'dashboard', label: 'Home', icon: LayoutDashboard },
     { id: 'swingScanner', label: 'Scanner', icon: Activity },
     { id: 'niftyOptions', label: 'NIFTY', icon: CandlestickChart },
-    { id: 'motiTradex', label: 'MOTI TRADEX', icon: TrendingUp },
     { id: 'smartMoney', label: 'Smart Money', icon: Search },
     { id: 'tipsInvest', label: 'Tips Invest', icon: Wallet },
     { id: 'weeklyIncome', label: 'Weekly', icon: CalendarDays },
