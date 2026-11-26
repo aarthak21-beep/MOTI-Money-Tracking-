@@ -716,29 +716,51 @@ export default {
         const allTableRe = /<table\b([^>]*)>([\s\S]*?)<\/table\s*>/gi;
         let allTableMatch, tableIndex = 0;
         const parseFinancialNumber = raw => {
-          const value = decodeText(raw).replace(/[₹$€£]/g, '').replace(/,/g, '').trim();
+          const value = decodeText(raw).replace(/[₹$€£]/g, '').replace(/,/g, '').replace(/%/g, '').trim();
           if (!value || /^(?:-|—|NA|N\/?A)$/i.test(value)) return null;
           const paren = value.match(/^\((.*)\)$/);
           const number = Number(paren ? paren[1] : value);
           return Number.isFinite(number) ? (paren ? -number : number) : null;
         };
         while ((allTableMatch = allTableRe.exec(html)) && tableIndex < 100) {
+          const tableAttrs = attrs(allTableMatch[1]);
+          const tableClass = String(tableAttrs.class || '').toLowerCase();
           const rowReAll = /<tr\b[^>]*>([\s\S]*?)<\/tr\s*>/gi;
           let rowMatchAll;
-          while ((rowMatchAll = rowReAll.exec(allTableMatch[2])) && financialRows.length < 250) {
+          while ((rowMatchAll = rowReAll.exec(allTableMatch[2])) && financialRows.length < 300) {
             const cells = [];
             const cellReAll = /<(?:td|th)\b[^>]*>([\s\S]*?)<\/(?:td|th)\s*>/gi;
             let cellMatchAll;
             while ((cellMatchAll = cellReAll.exec(rowMatchAll[1])) && cells.length < 20) cells.push(decodeText(cellMatchAll[1]));
-            const numbers = cells.map(parseFinancialNumber).filter(value => value !== null);
-            const label = cells.filter(value => value && parseFinancialNumber(value) === null && !/^\(?[a-z]\)?$/i.test(value)).join(' ').trim();
-            if (label && numbers.length && /revenue|income|expense|material|purchase|profit|loss|earning|eps|asset|liabilit|borrow|debt|equity|cash|receivable|inventory|depreciation|finance cost|tax|dividend|capital|reserve|margin|ratio|turnover|sales/i.test(label)) {
-              financialRows.push({ tableIndex, label: label.slice(0, 220), cells: cells.slice(0, 12), numericValues: numbers.slice(0, 8) });
+            if (!cells.length) continue;
+            // NSE XHTML often puts a serial number in the first cell. Ignore it:
+            // the first descriptive cell is the label; numeric values follow it.
+            const labelIndex = cells.findIndex(value => value && parseFinancialNumber(value) === null && !/^\(?[a-z]\)?$/i.test(value));
+            if (labelIndex < 0) continue;
+            const label = cells[labelIndex].replace(/\s+/g, ' ').trim();
+            const valueCells = cells.slice(labelIndex + 1);
+            const numbers = valueCells.map(parseFinancialNumber).filter(value => value !== null);
+            if (numbers.length && /revenue|income|expense|material|purchase|profit|loss|earning|eps|asset|liabilit|borrow|debt|equity|cash|receivable|inventory|depreciation|finance cost|tax|dividend|capital|reserve|margin|ratio|turnover|sales/i.test(label)) {
+              financialRows.push({ tableIndex, tableClass, label: label.slice(0, 220), cells: cells.slice(0, 12), numericValues: numbers.slice(0, 8) });
             }
           }
           tableIndex++;
         }
-        const amountUnitHint = (html.match(/(?:amounts?\s+in|\(\s*₹?\s*in)\s*(lakhs?|millions?|crores?)/i) || [])[1] || null;
+        const unitPatterns = [
+          /(?:amounts?\s+in|\(\s*(?:₹|rs\.?|inr)?\s*in)\s*(lakhs?|millions?|crores?)/i,
+          /(?:₹|rs\.?|inr)\s*(?:in\s*)?(lakhs?|millions?|crores?)\b/i,
+          /\b(lakhs?|millions?|crores?)\s*(?:of\s+)?(?:rupees|inr)\b/i
+        ];
+        let amountUnitHint = null;
+        let amountUnitEvidence = null;
+        for (const pattern of unitPatterns) {
+          const match = html.match(pattern);
+          if (match) {
+            amountUnitHint = match[1].toLowerCase();
+            amountUnitEvidence = decodeText(html.slice(Math.max(0, match.index - 100), Math.min(html.length, match.index + match[0].length + 100)));
+            break;
+          }
+        }
         return response({
           ok: true,
           readOnly: true,
@@ -766,6 +788,7 @@ export default {
           financialRowCount: financialRows.length,
           financialRows: financialRows.slice(0, 120),
           amountUnitHint,
+          amountUnitEvidence,
           htmlStart: html.slice(0, 1800).replace(/\s+/g, ' '),
           inspectedAt: new Date().toISOString(),
           note: 'Read-only XBRL inspection. No filing metadata, facts, or metrics were saved.'
