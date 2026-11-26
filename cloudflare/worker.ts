@@ -145,7 +145,7 @@ function nseCsvCells(line) {
 }
 function nseNumber(value) {
   if (value == null || !String(value).trim() || ['-', 'na', 'n/a'].includes(String(value).trim().toLowerCase())) return undefined;
-  const number = Number(String(value).replace(/[,₹%\\s]/g, ''));
+  const number = Number(String(value).replace(/[,₹%\s]/g, ''));
   return Number.isFinite(number) ? number : undefined;
 }
 function nseDateParts(date) {
