@@ -99,3 +99,19 @@ export const savePennyStockHistory = async <T,>(rows: T[]): Promise<void> => {
     body: JSON.stringify({ rows }),
   });
 };
+
+
+export type PennyStockMetric = { symbol: string; promoterHolding: number | null; roce: number | null; updatedAt?: string };
+
+export const loadPennyStockMetrics = async (): Promise<PennyStockMetric[]> => {
+  const result = await request<{ metrics: PennyStockMetric[] }>('/api/penny-metrics');
+  return result.metrics || [];
+};
+
+export const savePennyStockMetrics = async (metrics: PennyStockMetric[]): Promise<void> => {
+  if (!metrics.length) return;
+  await request('/api/penny-metrics', {
+    method: 'PUT',
+    body: JSON.stringify({ metrics }),
+  });
+};
