@@ -685,6 +685,12 @@ export default {
         const relevant = facts.filter(f => /revenue|income|expense|profit|loss|eps|earningpershare|asset|borrow|debt|cashflow|equity|operatingmargin|currentratio|interestcoverage/i.test(f.tag));
         const uniqueTags = Array.from(new Set(facts.map(f => f.tag)));
         const taxonomyMatch = html.match(/(?:schemaRef|href)\s*=\s*["']([^"']+\.xsd(?:\?[^"']*)?)["']/i);
+        const markerCounts = Object.fromEntries(['nonfraction','nonnumeric','fraction','context','ix:','nonFraction','ixbrl','xbrl','schemaRef'].map(marker => [marker, (html.match(new RegExp(marker, 'gi')) || []).length]));
+        const snippets = {};
+        for (const marker of ['nonfraction','nonnumeric','context','ix:','ixbrl','xbrl']) {
+          const at = html.toLowerCase().indexOf(marker.toLowerCase());
+          if (at >= 0) snippets[marker] = html.slice(Math.max(0, at - 220), Math.min(html.length, at + 650)).replace(/\s+/g, ' ').slice(0, 900);
+        }
         return response({
           ok: true,
           readOnly: true,
@@ -705,6 +711,9 @@ export default {
           relevantFactCount: relevant.length,
           relevantFacts: relevant.slice(0, 100),
           sampleTags: uniqueTags.slice(0, 100),
+          markerCounts,
+          snippets,
+          htmlStart: html.slice(0, 1800).replace(/\s+/g, ' '),
           inspectedAt: new Date().toISOString(),
           note: 'Read-only XBRL inspection. No filing metadata, facts, or metrics were saved.'
         }, 200, origin);
