@@ -473,6 +473,60 @@ export default {
       return response({ error: 'Sign in with an approved MOTI Finova account to continue.' }, 401, origin);
     }
 
+    if (url.pathname === '/api/fundamentals/source-check' && request.method === 'GET') {
+      const sourceUrl = new URL('https://www.nseindia.com/api/integrated-filing-results');
+      sourceUrl.searchParams.set('index', 'equities');
+      sourceUrl.searchParams.set('type', 'Integrated Filing- Financials');
+      sourceUrl.searchParams.set('page', '1');
+      sourceUrl.searchParams.set('size', '2');
+      sourceUrl.searchParams.set('period_ended', 'all');
+      try {
+        const upstream = await fetch(sourceUrl.toString(), {
+          headers: {
+            'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+            'accept': 'application/json, text/plain, */*',
+            'referer': 'https://www.nseindia.com/companies-listing/corporate-integrated-filing',
+            'accept-language': 'en-IN,en;q=0.9'
+          },
+          cf: { cacheTtl: 0 }
+        });
+        const contentType = upstream.headers.get('content-type') || '';
+        const body = await upstream.text();
+        let parsed = null;
+        if (contentType.includes('json') || body.trim().startsWith('{')) {
+          try { parsed = JSON.parse(body); } catch { parsed = null; }
+        }
+        const records = Array.isArray(parsed?.data) ? parsed.data : [];
+        const sample = records[0] || null;
+        const xbrlUrl = sample?.xbrl || sample?.xbrlFile || sample?.attachmentFile || null;
+        const isValidFeed = upstream.ok && parsed && Array.isArray(parsed.data) && Number.isFinite(Number(parsed.totalCount));
+        return response({
+          ok: Boolean(isValidFeed),
+          source: 'NSE Integrated Filing - Financials',
+          endpoint: sourceUrl.origin + sourceUrl.pathname,
+          httpStatus: upstream.status,
+          contentType,
+          feedReachable: Boolean(isValidFeed),
+          totalCount: isValidFeed ? Number(parsed.totalCount) : null,
+          sampleCount: records.length,
+          sampleFields: sample && typeof sample === 'object' ? Object.keys(sample).slice(0, 30) : [],
+          sampleHasXbrlUrl: Boolean(xbrlUrl),
+          checkedAt: new Date().toISOString(),
+          note: isValidFeed ? 'Metadata feed returned valid JSON. No filings or metrics were saved.' : 'NSE did not return the expected JSON feed. This can indicate bot protection, a changed endpoint, or an upstream error; no data was saved.',
+          responsePreview: isValidFeed ? undefined : body.slice(0, 240).replace(/<[^>]*>/g, ' ').replace(/\\s+/g, ' ')
+        }, isValidFeed ? 200 : 502, origin);
+      } catch (error) {
+        return response({
+          ok: false,
+          source: 'NSE Integrated Filing - Financials',
+          feedReachable: false,
+          checkedAt: new Date().toISOString(),
+          error: String(error?.message || error),
+          note: 'Connectivity check failed. No data was saved.'
+        }, 502, origin);
+      }
+    }
+
     if (url.pathname === '/api/fundamentals/status' && request.method === 'GET') {
       try {
         await ensureFundamentalStorage(env);
