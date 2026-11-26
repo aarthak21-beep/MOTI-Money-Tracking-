@@ -527,6 +527,56 @@ export default {
       }
     }
 
+    if (url.pathname === '/api/fundamentals/filing-preview' && request.method === 'GET') {
+      const sourceUrl = new URL('https://www.nseindia.com/api/integrated-filing-results');
+      sourceUrl.searchParams.set('index', 'equities');
+      sourceUrl.searchParams.set('type', 'Integrated Filing- Financials');
+      sourceUrl.searchParams.set('page', '1');
+      sourceUrl.searchParams.set('size', '10');
+      sourceUrl.searchParams.set('period_ended', 'all');
+      try {
+        const upstream = await fetch(sourceUrl.toString(), {
+          headers: {
+            'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+            'accept': 'application/json, text/plain, */*',
+            'referer': 'https://www.nseindia.com/companies-listing/corporate-integrated-filing',
+            'accept-language': 'en-IN,en;q=0.9'
+          },
+          cf: { cacheTtl: 0 }
+        });
+        const parsed = await upstream.json().catch(() => null);
+        if (!upstream.ok || !Array.isArray(parsed?.data)) {
+          return response({ ok: false, error: 'NSE filing metadata unavailable.', httpStatus: upstream.status, checkedAt: new Date().toISOString() }, 502, origin);
+        }
+        const filings = parsed.data.slice(0, 10).map((row) => {
+          const rawUrl = row?.xbrl || row?.ixbrl || row?.pdf_attach || null;
+          let xbrlUrl = null;
+          if (typeof rawUrl === 'string' && rawUrl.trim()) {
+            try {
+              const resolved = new URL(rawUrl, 'https://www.nseindia.com');
+              if (['www.nseindia.com', 'nseindia.com', 'nsearchives.nseindia.com'].includes(resolved.hostname)) xbrlUrl = resolved.toString();
+            } catch { xbrlUrl = null; }
+          }
+          return {
+            symbol: row?.symbol || null,
+            companyName: row?.cmName || row?.smName || null,
+            periodEnd: row?.qe_Date || null,
+            filingType: row?.type || row?.type_Sub || null,
+            audited: row?.audited ?? null,
+            consolidated: row?.consolidated ?? null,
+            filedAt: row?.broadcast_Date || row?.creation_Date || null,
+            revisedAt: row?.revised_Date || null,
+            revisionRemark: row?.revision_Remark || null,
+            xbrlUrl,
+            hasXbrl: Boolean(xbrlUrl)
+          };
+        });
+        return response({ ok: true, readOnly: true, totalCount: Number(parsed.totalCount || 0), sampleCount: filings.length, filings, checkedAt: new Date().toISOString(), note: 'Preview only. No filing documents or metrics were saved.' }, 200, origin);
+      } catch (error) {
+        return response({ ok: false, error: 'Unable to preview NSE filings.', details: String(error?.message || error), checkedAt: new Date().toISOString() }, 502, origin);
+      }
+    }
+
     if (url.pathname === '/api/fundamentals/status' && request.method === 'GET') {
       try {
         await ensureFundamentalStorage(env);
