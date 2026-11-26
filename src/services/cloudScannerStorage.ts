@@ -31,12 +31,37 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 }
 
 export const loadScannerData = async <T,>(scanner: string): Promise<T | null> => {
-  const result = await request<{ data: T | null; legacyMigrationBlocked?: boolean }>(`/api/data?scanner=${encodeURIComponent(scanner)}`);
-  if (scanner === 'swing' && result.legacyMigrationBlocked) {
-    // A clear is global: remove stale browser-only copies on every device
-    // before the screen can attempt the one-time legacy migration.
-    try { localStorage.removeItem('moti_nse_daily_reports_v1'); } catch { /* storage may be unavailable */ }
+  if (scanner === 'swing' || scanner === 'smart-money') {
+    const rows: unknown[] = [];
+    let offset = 0;
+    let legacyMigrationBlocked = false;
+    do {
+      const result = await request<{ data: unknown[] | null; nextOffset?: number | null; legacyMigrationBlocked?: boolean }>(
+        `/api/data?scanner=${encodeURIComponent(scanner)}&offset=${offset}`
+      );
+      if (offset === 0) legacyMigrationBlocked = Boolean(result.legacyMigrationBlocked);
+      if (Array.isArray(result.data)) rows.push(...result.data);
+      offset = result.nextOffset ?? -1;
+    } while (offset >= 0);
+
+    if (scanner === 'swing' && legacyMigrationBlocked) {
+      // A clear is global: remove stale browser-only copies on every device
+      // before the screen can attempt the one-time legacy migration.
+      try { localStorage.removeItem('moti_nse_daily_reports_v1'); } catch { /* storage may be unavailable */ }
+    }
+    const merged = new Map<string, unknown>();
+    for (const item of rows as Array<{ date?: string; symbol?: string }>) {
+      if (!item?.symbol) continue;
+      const key = String(item.date || (scanner === 'smart-money' ? 'undated' : '')) + '|' + String(item.symbol);
+      merged.set(key, { ...merged.get(key), ...item });
+    }
+    return Array.from(merged.values()).sort((a, b) =>
+      String((a as { date?: string }).date || '').localeCompare(String((b as { date?: string }).date || '')) ||
+      String((a as { symbol?: string }).symbol || '').localeCompare(String((b as { symbol?: string }).symbol || ''))
+    ) as T;
   }
+
+  const result = await request<{ data: T | null }>(`/api/data?scanner=${encodeURIComponent(scanner)}`);
   return result.data;
 };
 
