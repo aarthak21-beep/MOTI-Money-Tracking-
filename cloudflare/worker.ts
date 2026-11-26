@@ -749,22 +749,24 @@ export default {
           }
           tableIndex++;
         }
+        const plainDocumentText = decodeText(html).replace(/\\s+/g, ' ').trim();
+        // NSE legacy XHTML often states the unit as "Amount in (Lakhs)".
+        // Search decoded document text, not markup, so tags/attributes cannot split the phrase.
         const unitPatterns = [
-          /(?:amounts?\s+in|\(\s*(?:₹|rs\.?|inr)?\s*in)\s*(lakhs?|millions?|crores?)/i,
-          /(?:₹|rs\.?|inr)\s*(?:in\s*)?(lakhs?|millions?|crores?)\b/i,
-          /\b(lakhs?|millions?|crores?)\s*(?:of\s+)?(?:rupees|inr)\b/i
+          /amounts?\\s+in\\s*\\(?\\s*(lakhs?|millions?|crores?)\\s*\\)?/i,
+          /(?:₹|rs\\.?|inr)\\s*(?:in\\s*)?\\(?\\s*(lakhs?|millions?|crores?)\\b/i,
+          /\\b(lakhs?|millions?|crores?)\\s*(?:of\\s+)?(?:rupees|inr)\\b/i
         ];
         let amountUnitHint = null;
         let amountUnitEvidence = null;
         for (const pattern of unitPatterns) {
-          const match = html.match(pattern);
+          const match = plainDocumentText.match(pattern);
           if (match) {
-            amountUnitHint = match[1].toLowerCase();
-            amountUnitEvidence = decodeText(html.slice(Math.max(0, match.index - 100), Math.min(html.length, match.index + match[0].length + 100)));
+            amountUnitHint = match[1].toLowerCase().replace(/s$/, '');
+            amountUnitEvidence = plainDocumentText.slice(Math.max(0, match.index - 100), Math.min(plainDocumentText.length, match.index + match[0].length + 100));
             break;
           }
         }
-        const plainDocumentText = decodeText(html).replace(/\\s+/g, ' ').trim();
         const unitEvidenceCandidates = [];
         const unitEvidenceRe = /(?:amounts?\\s+in|rupees?\\s+in|\\b(?:inr|rs\\.?|₹)\\s*(?:in\\s*)?|\\b(?:lakhs?|millions?|crores?)\\b|\\b(?:rupees|indian rupees)\\b)/gi;
         let unitEvidenceMatch;
