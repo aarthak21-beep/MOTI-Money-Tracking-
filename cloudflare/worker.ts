@@ -408,8 +408,18 @@ export default {
   async scheduled(controller, env, ctx) {
     ctx.waitUntil((async () => {
       try {
-        if (controller.cron === '0 3 * * *') await runMonthlyPennyBackfill(env);
-        else await runWeeklyNseImport(env);
+        if (controller.cron === '0 3 * * *') {
+          await runMonthlyPennyBackfill(env);
+        } else if (controller.cron === '0 3 1 * *') {
+          const indiaMonth = new Intl.DateTimeFormat('en-CA', {
+            timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit'
+          }).format(new Date());
+          const [year, month] = indiaMonth.split('-').map(Number);
+          const previousMonth = new Date(Date.UTC(year, month - 2, 1)).toISOString().slice(0, 7);
+          await runWeeklyNseImport(env, { month: previousMonth });
+        } else {
+          await runWeeklyNseImport(env);
+        }
       } catch (error) {
         try {
           await env.MOTI_DB.prepare('CREATE TABLE IF NOT EXISTS moti_nse_weekly_import_log (id INTEGER PRIMARY KEY AUTOINCREMENT, ran_at TEXT NOT NULL, summary_json TEXT NOT NULL)').run();
