@@ -1072,6 +1072,60 @@ export default {
       return response({ error: 'Method not allowed' }, 405, origin);
     }
 
+    if (url.pathname === '/api/nse-data-audit') {
+      if (request.method !== 'GET') return response({ error: 'Method not allowed' }, 405, origin);
+      if (!env.MOTI_DB) return response({ error: 'MOTI_DB binding is missing' }, 500, origin);
+      // Read-only audit: never inserts, updates, or deletes stored scanner rows.
+      const output = {};
+      for (const scanner of ['swing', 'smart-money']) {
+        const chunks = await env.MOTI_DB.prepare(
+          'SELECT chunk_key, data_json, updated_at FROM moti_scanner_data_chunks WHERE scanner = ?1 ORDER BY chunk_key'
+        ).bind(scanner).all();
+        let chunkRows = 0;
+        const dates = [];
+        let latestChunkUpdate = null;
+        const invalidChunks = [];
+        for (const chunk of (chunks.results || [])) {
+          try {
+            const rows = JSON.parse(chunk.data_json);
+            if (!Array.isArray(rows)) throw new Error('not an array');
+            chunkRows += rows.length;
+            dates.push(chunk.chunk_key);
+            if (!latestChunkUpdate || String(chunk.updated_at) > latestChunkUpdate) latestChunkUpdate = chunk.updated_at;
+          } catch {
+            invalidChunks.push(chunk.chunk_key);
+          }
+        }
+        let legacyRows = 0;
+        let legacyUpdatedAt = null;
+        let legacyAvailable = true;
+        try {
+          const legacy = await env.MOTI_DB.prepare(
+            'SELECT data_json, updated_at FROM moti_scanner_data WHERE scanner = ?1'
+          ).bind(scanner).first();
+          if (legacy?.data_json) {
+            const parsed = JSON.parse(legacy.data_json);
+            legacyRows = Array.isArray(parsed) ? parsed.length : 0;
+            legacyUpdatedAt = legacy.updated_at || null;
+          }
+        } catch (error) {
+          legacyAvailable = false;
+        }
+        output[scanner] = {
+          chunkCount: (chunks.results || []).length,
+          chunkRows,
+          legacyRows,
+          totalRowsBeforeDeduplication: chunkRows + legacyRows,
+          firstDate: dates[0] || null,
+          lastDate: dates[dates.length - 1] || null,
+          latestUpdatedAt: [latestChunkUpdate, legacyUpdatedAt].filter(Boolean).sort().pop() || null,
+          invalidChunks,
+          legacyAvailable
+        };
+      }
+      return response({ ok: true, readOnly: true, auditedAt: new Date().toISOString(), scanners: output }, 200, origin);
+    }
+
     if (url.pathname !== '/api/data') {
       return response({ error: 'Not found' }, 404, origin);
     }
