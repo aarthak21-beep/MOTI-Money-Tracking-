@@ -383,7 +383,7 @@ export const TipsToInvestView: React.FC = () => {
           const date = normalizeDateKey(row.date);
           return date > latest ? date : latest;
         }, '');
-        if (latestDate) setRows(allRows.filter(row => normalizeDateKey(row.date) === latestDate));
+        if (latestDate) setRows(allRows.filter(row => normalizeDateKey(row.date) === latestDate && Number.isFinite(Number(row.close)) && Number(row.close) >= 5 && Number(row.close) <= 30 && !isEtfSymbol(row.symbol)));
         if (legacyRows.length) {
           localStorage.removeItem('moti_penny_bhavcopy_v1');
           localStorage.removeItem('moti_penny_bhavcopy_history_v1');
