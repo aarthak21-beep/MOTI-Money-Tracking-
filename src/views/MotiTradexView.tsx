@@ -277,12 +277,28 @@ export const MotiTradexView: React.FC = () => {
     // Always hydrate the shared D1 snapshot first, even before FYERS status resolves
     // or when FYERS is disconnected. This keeps the last saved chain visible.
     void fetchCachedOptionChain();
-    // Try once immediately, then rotate the option-chain expiry every 60 seconds.
-    // Successful responses are saved by the Worker to D1; failures leave the D1 snapshot intact.
-    if (fyersConnected) void fetchOptionChain(optionExpiry, true);
+    // Wait for the cloud portfolio to finish hydrating before applying live quotes.
+    // Otherwise an early quote can be overwritten by the later cloud setOptions().
+    if (!fyersConnected || !portfolioCloudReady) return;
+    void fetchOptionChain(optionExpiry, true);
     const refreshMs = 60 * 1000;
     const timer = window.setInterval(() => {
-      if (!fyersConnected) return;
+      if (!fyersConnected || !portfolioCloudReady) return;
+      // Keep every OPEN NIFTY paper position priced: fetch its exact expiry on
+      // every cycle instead of waiting for it to come around in the five-expiry rotation.
+      const openTradeExpiry = optionsRef.current.find(
+        trade => trade.status !== 'CLOSED' && trade.index === 'NIFTY'
+      )?.expiry;
+      if (openTradeExpiry) {
+        const matchingExpiry = (optionChain?.expiryData || []).find(item => {
+          const parts = String(item.date || '').split('-');
+          return parts.length === 3 && `${parts[2]}-${parts[1]}-${parts[0]}` === openTradeExpiry;
+        })?.expiry;
+        if (matchingExpiry) {
+          void fetchOptionChain(String(matchingExpiry));
+          return;
+        }
+      }
       if (optionIndex === 'NIFTY') {
         const expiries = niftyExpiryRotation.current;
         if (expiries.length > 1) {
@@ -300,7 +316,7 @@ export const MotiTradexView: React.FC = () => {
       optionChainAbort.current = null;
       setOptionChainBusy(false);
     };
-  }, [fyersConnected, optionIndex, optionExpiry]);
+  }, [fyersConnected, portfolioCloudReady, optionIndex, optionExpiry]);
 
   useEffect(() => { localStorage.setItem(STORAGE_KEY, JSON.stringify(holdings)); }, [holdings]);
   useEffect(() => { localStorage.setItem(OPTIONS_KEY, JSON.stringify(options)); }, [options]);
