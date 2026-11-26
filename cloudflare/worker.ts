@@ -691,6 +691,27 @@ export default {
           const at = html.toLowerCase().indexOf(marker.toLowerCase());
           if (at >= 0) snippets[marker] = html.slice(Math.max(0, at - 220), Math.min(html.length, at + 650)).replace(/\s+/g, ' ').slice(0, 900);
         }
+        const tableSamples = [];
+        const tableRe = /<table\\b([^>]*)>([\\s\\S]*?)<\\/table\\s*>/gi;
+        let tableMatch;
+        while ((tableMatch = tableRe.exec(html)) && tableSamples.length < 12) {
+          const tableAttrs = attrs(tableMatch[1]);
+          const rows = [];
+          const rowRe = /<tr\\b[^>]*>([\\s\\S]*?)<\\/tr\\s*>/gi;
+          let rowMatch;
+          while ((rowMatch = rowRe.exec(tableMatch[2])) && rows.length < 12) {
+            const cells = [];
+            const cellRe = /<(?:td|th)\\b([^>]*)>([\\s\\S]*?)<\\/(?:td|th)\\s*>/gi;
+            let cellMatch;
+            while ((cellMatch = cellRe.exec(rowMatch[1])) && cells.length < 16) {
+              const cellAttrs = attrs(cellMatch[1]);
+              const textValue = decodeText(cellMatch[2]);
+              if (textValue) cells.push({ text: textValue.slice(0, 240), colspan: cellAttrs.colspan || null, rowspan: cellAttrs.rowspan || null });
+            }
+            if (cells.length) rows.push(cells);
+          }
+          tableSamples.push({ id: tableAttrs.id || null, className: tableAttrs.class || null, rows });
+        }
         return response({
           ok: true,
           readOnly: true,
@@ -713,6 +734,8 @@ export default {
           sampleTags: uniqueTags.slice(0, 100),
           markerCounts,
           snippets,
+          tableCount: (html.match(/<table\\b/gi) || []).length,
+          tableSamples,
           htmlStart: html.slice(0, 1800).replace(/\s+/g, ' '),
           inspectedAt: new Date().toISOString(),
           note: 'Read-only XBRL inspection. No filing metadata, facts, or metrics were saved.'
