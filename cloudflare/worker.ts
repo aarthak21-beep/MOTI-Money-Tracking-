@@ -565,7 +565,7 @@ export default {
             try {
               const resolved = new URL(candidate, 'https://www.nseindia.com');
               const host = resolved.hostname.toLowerCase();
-              if (!(host === 'nseindia.com' || host.endsWith('.nseindia.com'))) return null;
+              if (!(host === 'nseindia.com' || host.endsWith('.nseindia.com') || host === 'nseindia.in' || host.endsWith('.nseindia.in'))) return null;
               return resolved.toString();
             } catch { return null; }
           };
