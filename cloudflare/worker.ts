@@ -152,6 +152,66 @@ function nseDateParts(date) {
   const [year, month, day] = date.split('-');
   return { ddmmyyyy: day + month + year, ddmmyy: day + month + year.slice(2), year, month };
 }
+async function ensureFundamentalStorage(env) {
+  if (!env.MOTI_DB) throw new Error('MOTI_DB binding is missing.');
+  await env.MOTI_DB.prepare(`CREATE TABLE IF NOT EXISTS moti_fundamental_filings (
+    filing_id TEXT PRIMARY KEY NOT NULL,
+    symbol TEXT NOT NULL,
+    isin TEXT,
+    company_name TEXT,
+    period_end TEXT NOT NULL,
+    financial_year TEXT,
+    quarter TEXT,
+    taxonomy TEXT NOT NULL,
+    filing_type TEXT NOT NULL,
+    basis TEXT NOT NULL,
+    filed_at TEXT,
+    source_url TEXT NOT NULL,
+    source_hash TEXT,
+    revision_of TEXT,
+    imported_at TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'DISCOVERED'
+  )`).run();
+  await env.MOTI_DB.prepare(`CREATE INDEX IF NOT EXISTS idx_moti_fundamental_filings_symbol_period
+    ON moti_fundamental_filings (symbol, period_end DESC)`).run();
+  await env.MOTI_DB.prepare(`CREATE TABLE IF NOT EXISTS moti_fundamental_metrics (
+    filing_id TEXT NOT NULL,
+    metric_key TEXT NOT NULL,
+    metric_value REAL,
+    unit TEXT,
+    context TEXT,
+    source_tag TEXT,
+    PRIMARY KEY (filing_id, metric_key),
+    FOREIGN KEY (filing_id) REFERENCES moti_fundamental_filings(filing_id)
+  )`).run();
+  await env.MOTI_DB.prepare(`CREATE TABLE IF NOT EXISTS moti_shareholding_history (
+    filing_id TEXT PRIMARY KEY NOT NULL,
+    symbol TEXT NOT NULL,
+    period_end TEXT NOT NULL,
+    filed_at TEXT,
+    promoter_holding REAL,
+    promoter_pledged REAL,
+    public_holding REAL,
+    source_url TEXT NOT NULL,
+    source_hash TEXT,
+    imported_at TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'DISCOVERED'
+  )`).run();
+  await env.MOTI_DB.prepare(`CREATE INDEX IF NOT EXISTS idx_moti_shareholding_symbol_period
+    ON moti_shareholding_history (symbol, period_end DESC)`).run();
+  await env.MOTI_DB.prepare(`CREATE TABLE IF NOT EXISTS moti_fundamental_import_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    run_at TEXT NOT NULL,
+    run_type TEXT NOT NULL,
+    status TEXT NOT NULL,
+    discovered INTEGER NOT NULL DEFAULT 0,
+    imported INTEGER NOT NULL DEFAULT 0,
+    skipped INTEGER NOT NULL DEFAULT 0,
+    error TEXT,
+    details_json TEXT
+  )`).run();
+}
+
 async function runWeeklyNseImport(env, options = {}) {
   if (!env.MOTI_DB) throw new Error('MOTI_DB binding is missing.');
   await env.MOTI_DB.prepare(`CREATE TABLE IF NOT EXISTS moti_scanner_data_chunks (
@@ -405,6 +465,36 @@ export default {
         return response({ ok: true, message: 'FYERS connected. You can return to MOTI.' }, 200, origin);
       } catch (error) {
         return response({ error: 'Unable to complete FYERS connection.', details: String(error?.message || error) }, 500, origin);
+      }
+    }
+
+    if (url.pathname === '/api/fundamentals/status' && request.method === 'GET') {
+      try {
+        await ensureFundamentalStorage(env);
+        const [filings, metrics, shareholdings, latestRun] = await Promise.all([
+          env.MOTI_DB.prepare('SELECT COUNT(*) AS count FROM moti_fundamental_filings').first(),
+          env.MOTI_DB.prepare('SELECT COUNT(*) AS count FROM moti_fundamental_metrics').first(),
+          env.MOTI_DB.prepare('SELECT COUNT(*) AS count FROM moti_shareholding_history').first(),
+          env.MOTI_DB.prepare('SELECT run_at, run_type, status, discovered, imported, skipped, error FROM moti_fundamental_import_log ORDER BY id DESC LIMIT 1').first()
+        ]);
+        const latestFiling = await env.MOTI_DB.prepare(
+          'SELECT symbol, period_end, taxonomy, basis, filed_at, imported_at, status FROM moti_fundamental_filings ORDER BY period_end DESC, filed_at DESC LIMIT 1'
+        ).first();
+        return response({
+          ok: true,
+          readOnly: true,
+          storageReady: true,
+          counts: {
+            filings: Number(filings?.count || 0),
+            metrics: Number(metrics?.count || 0),
+            shareholdingRecords: Number(shareholdings?.count || 0)
+          },
+          latestFiling: latestFiling || null,
+          latestRun: latestRun || null,
+          checkedAt: new Date().toISOString()
+        }, 200, origin);
+      } catch (error) {
+        return response({ error: 'Unable to read fundamental storage status.', details: String(error?.message || error) }, 500, origin);
       }
     }
 
