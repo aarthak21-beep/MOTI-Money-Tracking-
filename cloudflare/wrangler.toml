@@ -16,3 +16,7 @@ class_name = "FyersCoordinator"
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["FyersCoordinator"]
+
+[triggers]
+# Saturday 07:30 IST: ingest the previous Monday-Friday NSE full bhavcopy + delivery files.
+crons = ["0 2 * * 6"]
