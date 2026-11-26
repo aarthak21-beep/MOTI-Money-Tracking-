@@ -1072,6 +1072,54 @@ export default {
       return response({ error: 'Method not allowed' }, 405, origin);
     }
 
+    if (url.pathname === '/api/penny-metrics') {
+      await env.MOTI_DB.prepare(`
+        CREATE TABLE IF NOT EXISTS moti_penny_stock_metrics (
+          symbol TEXT PRIMARY KEY,
+          promoter_holding REAL,
+          roce REAL,
+          updated_at TEXT NOT NULL
+        )
+      `).run();
+
+      if (request.method === 'GET') {
+        const result = await env.MOTI_DB.prepare(
+          'SELECT symbol, promoter_holding AS promoterHolding, roce, updated_at AS updatedAt FROM moti_penny_stock_metrics ORDER BY symbol'
+        ).all();
+        return response({ metrics: result.results || [] }, 200, origin);
+      }
+
+      if (request.method === 'PUT') {
+        const contentLength = Number(request.headers.get('content-length') || 0);
+        if (contentLength > 1024 * 1024) return response({ error: 'Penny metrics upload exceeds 1 MB' }, 413, origin);
+        let payload;
+        try { payload = await request.json(); }
+        catch { return response({ error: 'Invalid JSON body' }, 400, origin); }
+        if (!Array.isArray(payload.metrics) || payload.metrics.length === 0) {
+          return response({ error: 'Penny metrics are required' }, 400, origin);
+        }
+        const updatedAt = new Date().toISOString();
+        const statements = [];
+        for (const item of payload.metrics) {
+          const symbol = String(item?.symbol || '').trim().toUpperCase();
+          const promoter = item?.promoterHolding == null ? null : Number(item.promoterHolding);
+          const roce = item?.roce == null ? null : Number(item.roce);
+          if (!/^[A-Z0-9&.-]{1,30}$/.test(symbol) ||
+              (promoter !== null && (!Number.isFinite(promoter) || promoter < 0 || promoter > 100)) ||
+              (roce !== null && (!Number.isFinite(roce) || Math.abs(roce) > 10000)) ||
+              (promoter === null && roce === null)) {
+            return response({ error: 'Each metric needs a valid NSE symbol and at least one valid Promoter Holding (0–100%) or ROCE value.' }, 400, origin);
+          }
+          statements.push(env.MOTI_DB.prepare(
+            'INSERT INTO moti_penny_stock_metrics (symbol, promoter_holding, roce, updated_at) VALUES (?1, ?2, ?3, ?4) ON CONFLICT(symbol) DO UPDATE SET promoter_holding = COALESCE(excluded.promoter_holding, moti_penny_stock_metrics.promoter_holding), roce = COALESCE(excluded.roce, moti_penny_stock_metrics.roce), updated_at = excluded.updated_at'
+          ).bind(symbol, promoter, roce, updatedAt));
+        }
+        for (let i = 0; i < statements.length; i += 80) await env.MOTI_DB.batch(statements.slice(i, i + 80));
+        return response({ ok: true, saved: statements.length, updatedAt }, 200, origin);
+      }
+      return response({ error: 'Method not allowed' }, 405, origin);
+    }
+
     if (url.pathname === '/api/nse-data-audit') {
       if (request.method !== 'GET') return response({ error: 'Method not allowed' }, 405, origin);
       if (!env.MOTI_DB) return response({ error: 'MOTI_DB binding is missing' }, 500, origin);
