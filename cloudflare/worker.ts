@@ -692,16 +692,16 @@ export default {
           if (at >= 0) snippets[marker] = html.slice(Math.max(0, at - 220), Math.min(html.length, at + 650)).replace(/\s+/g, ' ').slice(0, 900);
         }
         const tableSamples = [];
-        const tableRe = /<table\\b([^>]*)>([\\s\\S]*?)<\\/table\\s*>/gi;
+        const tableRe = /<table\b([^>]*)>([\s\S]*?)<\/table\s*>/gi;
         let tableMatch;
         while ((tableMatch = tableRe.exec(html)) && tableSamples.length < 12) {
           const tableAttrs = attrs(tableMatch[1]);
           const rows = [];
-          const rowRe = /<tr\\b[^>]*>([\\s\\S]*?)<\\/tr\\s*>/gi;
+          const rowRe = /<tr\b[^>]*>([\s\S]*?)<\/tr\s*>/gi;
           let rowMatch;
           while ((rowMatch = rowRe.exec(tableMatch[2])) && rows.length < 12) {
             const cells = [];
-            const cellRe = /<(?:td|th)\\b([^>]*)>([\\s\\S]*?)<\\/(?:td|th)\\s*>/gi;
+            const cellRe = /<(?:td|th)\b([^>]*)>([\s\S]*?)<\/(?:td|th)\s*>/gi;
             let cellMatch;
             while ((cellMatch = cellRe.exec(rowMatch[1])) && cells.length < 16) {
               const cellAttrs = attrs(cellMatch[1]);
