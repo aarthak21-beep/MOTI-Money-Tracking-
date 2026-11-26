@@ -40,6 +40,9 @@ const saveRowsToDb = async (rows: StockRow[]): Promise<void> => {
   });
 };
 const normalize = (v: string) => v.toLowerCase().replace(/[^a-z0-9]/g, '');
+// NSE ETFs also trade in EQ series. Exclude common ETF naming patterns from equity-only signals,
+// while keeping the original Bhavcopy rows untouched in shared history.
+const isLikelyEtf = (symbol: string) => /(?:ETF|BEES|LIQUID|GILT|GOLD|SILVER)/i.test(symbol) || ['EBBETF0431','EBBETF0433','ABSLLIQUID','ELIQUID','LIQGRWBEES','SBILIQETF','LIQUIDBETF','LIQUIDADD','CASHIETF'].includes(symbol.toUpperCase());
 const number = (v?: string) => {
   if (!v?.trim() || ['-', 'na', 'n/a', 'null'].includes(v.trim().toLowerCase())) return undefined;
   const n = Number(v.replace(/[,₹%\s]/g, ''));
@@ -264,7 +267,7 @@ export const SmartMoneyScreenerView: React.FC = () => {
       const stabilityComponent = footprintChange3d === undefined ? 0 : Math.max(0, 10 - Math.max(0, Math.abs(footprintChange3d) - 2) * 3.33);
       const footprintScore = Math.round(Math.min(100, volumeComponent + repeatComponent + absorptionComponent + stabilityComponent));
       return { ...r, turnoverValue, avgVolume, volumeRatio, change, trend5d, delivery, accumulation, distribution, breakout, signal, score: Math.round(score), availableScore, highVolumeDays, tightHighVolumeDays, footprintSampleDays, footprintChange3d, footprintScore };
-    }).filter(r => r.close >= 1000 && r.close <= 2900 && r.turnoverValue >= 10000000)
+    }).filter(r => !isLikelyEtf(r.symbol) && r.close >= 1000 && r.close <= 2900 && r.turnoverValue >= 10000000)
       .sort((a, b) => b.score - a.score);
   }, [rows]);
   const deliveryMap = useMemo(() => {
@@ -297,9 +300,10 @@ export const SmartMoneyScreenerView: React.FC = () => {
     const groups = groupBySymbol(rows);
     return analytics.map(stock => {
       const history = groups.get(stock.symbol) || [];
-      const prior = history.slice(-6, -1);
-      const resistance = prior.length ? Math.max(...prior.map(day => day.high ?? day.close)) : undefined;
-      const support = prior.length ? Math.min(...prior.map(day => day.low ?? day.close)) : undefined;
+      // Use only the five dated sessions strictly before the latest row; never include today's high.
+      const prior = history.filter(day => day.date && stock.date && day.date < stock.date).slice(-5);
+      const resistance = prior.length === 5 ? Math.max(...prior.map(day => day.high ?? day.close)) : undefined;
+      const support = prior.length === 5 ? Math.min(...prior.map(day => day.low ?? day.close)) : undefined;
       const rangePct = resistance !== undefined && support !== undefined && support > 0
         ? (resistance - support) / support * 100 : undefined;
       const distanceToResistance = resistance !== undefined && resistance > 0
@@ -316,7 +320,8 @@ export const SmartMoneyScreenerView: React.FC = () => {
         (positiveTrend ? Math.min(20, Math.max(0, stock.trend5d! * 4)) : 0)
       );
       const confirmed = resistance !== undefined && stock.close > resistance && volumeRatio !== undefined && volumeRatio >= 1.5;
-      const stage = confirmed ? 'Breakout Confirmed' : score >= 65 ? 'Near Breakout' : score >= 40 ? 'Early Watch' : 'Low setup';
+      const extended = confirmed && distanceToResistance !== undefined && distanceToResistance < -3;
+      const stage = confirmed ? (extended ? 'Breakout Confirmed · Extended' : 'Breakout Confirmed') : score >= 65 ? 'Near Breakout' : score >= 40 ? 'Early Watch' : 'Low setup';
       return { ...stock, resistance, rangePct, distanceToResistance, preBreakoutScore: Math.min(100, score), preBreakoutStage: stage, preBreakoutEligible: score >= 30 || confirmed };
     }).filter(stock => stock.preBreakoutEligible).sort((a, b) => b.preBreakoutScore - a.preBreakoutScore);
   }, [rows, analytics]);
@@ -435,7 +440,7 @@ export const SmartMoneyScreenerView: React.FC = () => {
         <span className="rounded-lg bg-violet-300/10 px-3 py-1.5 text-xs font-bold text-violet-200">Early Signal</span>
       </div>
       {preBreakoutRadar.length === 0 ? <p className="py-6 text-center text-xs text-slate-500">Pre-Breakout setup शोधण्यासाठी किमान ६ दिवसांचा Bhavcopy इतिहास उपयोगी ठरतो. अजून पात्र setup आढळले नाहीत.</p> : <div className="mt-3 overflow-x-auto"><table className="w-full min-w-[900px] text-left text-xs"><thead className="border-b border-white/10 text-slate-400"><tr>{['Rank','Symbol','Radar Score','Stage','Close','Resistance','Resistance पासून अंतर','5D Range','Volume Ratio','5D Change'].map(h => <th key={h} className="px-3 py-2 font-semibold">{h}</th>)}</tr></thead><tbody>{preBreakoutRadar.slice(0, 15).map((r,i) => <tr key={r.symbol} className="border-b border-white/[0.06] last:border-0"><td className="px-3 py-3 font-bold text-violet-200">#{i+1}</td><td className="px-3 py-3 font-bold text-white"><div>{r.symbol}</div><button type="button" onClick={() => void removeStock(r.symbol)} className="mt-1 inline-flex items-center gap-1 rounded-md border border-rose-300/20 px-2 py-1 text-[10px] font-semibold text-rose-300 hover:bg-rose-300/10"><Trash2 className="h-3 w-3"/>Delete</button></td><td className="px-3 py-3 font-bold text-violet-200">{r.preBreakoutScore}/100</td><td className="px-3 py-3 text-slate-300">{r.preBreakoutStage}</td><td className="px-3 py-3 text-slate-300">₹{fmt(r.close)}</td><td className="px-3 py-3 text-slate-300">{r.resistance === undefined ? '—' : '₹' + fmt(r.resistance)}</td><td className="px-3 py-3 text-slate-300">{r.distanceToResistance === undefined ? '—' : r.distanceToResistance.toFixed(1) + '%'}</td><td className="px-3 py-3 text-slate-300">{pct(r.rangePct)}</td><td className="px-3 py-3 text-slate-300">{r.volumeRatio === undefined ? '—' : r.volumeRatio.toFixed(2) + 'x'}</td><td className="px-3 py-3 text-slate-300">{pct(r.trend5d)}</td></tr>)}</tbody></table></div>}
-      <p className="mt-3 text-[11px] leading-relaxed text-slate-500">Breakout Confirmed म्हणजे मागील ५ दिवसांच्या high पेक्षा close वर आणि volume किमान १.५ पट; हे केवळ Bhavcopy-आधारित तांत्रिक confirmation आहे. Gap-up किंवा intraday breakout तपासलेला नाही. Score हा संभाव्यता क्रमवारीचा heuristic आहे, हमी किंवा buy/sell call नाही.</p>
+      <p className="mt-3 text-[11px] leading-relaxed text-slate-500">Breakout Confirmed म्हणजे मागील ५ पूर्ण उपलब्ध Bhavcopy sessions च्या high पेक्षा close वर आणि volume किमान १.५ पट. Resistance पासून close ३% पेक्षा जास्त वर असल्यास Breakout Confirmed · Extended दाखवतो; हा उशिराचा/वाढलेला breakout असू शकतो. Gap-up किंवा intraday breakout तपासलेला नाही. Score हा heuristic आहे, हमी किंवा buy/sell call नाही. ETF-सदृश symbols equity signal lists मधून वगळले आहेत; मूळ Bhavcopy history सुरक्षित आहे.</p>
     </section>
     <section className="rounded-2xl border border-emerald-300/20 bg-[#0b1421] p-4 sm:p-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
