@@ -219,7 +219,12 @@ export const SmartMoneyScreenerView: React.FC = () => {
       const change = r.prevClose && r.prevClose > 0 ? (r.close - r.prevClose) / r.prevClose * 100 : undefined;
       const trendBase = history.length >= 5 ? history[history.length - 5].close : undefined;
       const trend5d = trendBase && trendBase > 0 ? (r.close - trendBase) / trendBase * 100 : undefined;
-      const turnoverValue = r.turnover ?? r.close * r.volume;
+      // Older automatic NSE imports stored turnover in lakh-rupee units (close * volume / 100000).
+      // Convert those legacy values to rupees at read time; newly imported rows use rupees directly.
+      const rawTurnover = r.turnover;
+      const turnoverValue = rawTurnover === undefined ? r.close * r.volume
+        : rawTurnover > 0 && rawTurnover < (r.close * r.volume) / 1000
+          ? rawTurnover * 100000 : rawTurnover;
       const delivery = r.deliveryPct ?? (r.deliveryQty !== undefined && r.volume > 0 ? r.deliveryQty / r.volume * 100 : undefined);
       const accumulation = (volumeRatio !== undefined && volumeRatio >= 1.5 ? 2 : 0) + (change !== undefined && change >= -1 && change <= 2 ? 1 : 0) + (delivery !== undefined && delivery >= 50 ? 2 : 0);
       const distribution = (volumeRatio !== undefined && volumeRatio >= 1.5 ? 2 : 0) + (change !== undefined && change <= -2 ? 2 : 0) + (delivery !== undefined && delivery < 35 ? 1 : 0);
