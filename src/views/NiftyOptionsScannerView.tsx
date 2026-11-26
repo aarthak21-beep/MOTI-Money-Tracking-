@@ -481,7 +481,9 @@ export const NiftyOptionsScannerView: React.FC = () => {
     const age = liveFreshnessNow - new Date(r.sourceUpdatedAt).getTime();
     return Number.isFinite(age) && age >= 0 && age <= 20 * 60 * 1000;
   }), [rows, liveFreshnessNow]);
-  const expiries = useMemo(() => Array.from(new Set(freshLiveRows.map(r => r.expiry))).sort(), [freshLiveRows]);
+  // Keep eligible expiry choices visible from saved chain rows even when the live feed is stale.
+  // The actual analytics chain below still uses freshLiveRows only, so stale rows never drive signals.
+  const expiries = useMemo(() => Array.from(new Set(rows.filter(r => isEligiblePositionalExpiry(r.expiry)).map(r => r.expiry))).sort(), [rows, todayKey]);
   const groupExpiries = useMemo(() => {
     // Classify every expiry by its actual calendar distance, not by its position in the uploaded file.
     return expiries.filter(expiry => getExpiryBucket(expiry) === expiryGroup);
