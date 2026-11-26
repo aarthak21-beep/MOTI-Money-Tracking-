@@ -267,6 +267,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
   const [connectionStatus, setConnectionStatus] = useState('FYERS connection status तपासत आहे…');
   const [liveStatus, setLiveStatus] = useState('LIVE REFRESH अजून झालेला नाही · FYERS refresh ची वाट पाहत आहे…');
   const [liveUpdatedAt, setLiveUpdatedAt] = useState<string | null>(null);
+  const [fyersExpiryDates, setFyersExpiryDates] = useState<string[]>([]);
   const [liveDiagnostics, setLiveDiagnostics] = useState<Record<string, string>>({ chain: 'Waiting for refresh', quote: 'Waiting for refresh', vwap: 'Waiting for refresh', buildup: 'Waiting for refresh' });
   const [indiaVix, setIndiaVix] = useState<{ value: number; updatedAt: string } | null>(null);
   const [futuresVwap, setFuturesVwap] = useState<{ value: number; symbol: string; updatedAt: string; lastCandleAt: number } | null>(null);
@@ -288,7 +289,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
         weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
       }).formatToParts(new Date());
       const value = (key: string) => parts.find(p => p.type === key)?.value || '';
-      return { date: value('year') + '-' + value('month') + '-' + value('day'), weekday: value('weekday'), hour: Number(value('hour')) };
+      return { date: value('year') + '-' + value('month') + '-' + value('day'), weekday: value('weekday'), hour: Number(value('hour')), minute: Number(value('minute')) };
     };
     const refreshLiveChain = async (hourKey: string) => {
       if (!active || !connected || liveRequestBusy.current) return;
@@ -328,6 +329,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
           .map((item: { date?: string; expiry?: string }) => ({ date: parseDate(String(item.date || '')), timestamp: String(item.expiry || '') }))
           .filter((item: { date: string; timestamp: string }) => item.date && item.timestamp && isEligiblePositionalExpiry(item.date))
           .sort((a: { date: string }, b: { date: string }) => a.date.localeCompare(b.date));
+        if (active) setFyersExpiryDates(eligibleExpiries.map((item: { date: string }) => item.date));
         const requestedExpiry = selectedExpiryForLiveRef.current;
         const eligibleExpiry = eligibleExpiries.find((item: { date: string }) => item.date === requestedExpiry) || eligibleExpiries[0];
         if (!eligibleExpiry) throw new Error('FYERS कडून eligible NIFTY expiry मिळाली नाही.');
@@ -483,7 +485,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
   }), [rows, liveFreshnessNow]);
   // Keep eligible expiry choices visible from saved chain rows even when the live feed is stale.
   // The actual analytics chain below still uses freshLiveRows only, so stale rows never drive signals.
-  const expiries = useMemo(() => Array.from(new Set(rows.filter(r => isEligiblePositionalExpiry(r.expiry)).map(r => r.expiry))).sort(), [rows, todayKey]);
+  const expiries = useMemo(() => Array.from(new Set([...fyersExpiryDates, ...rows.filter(r => isEligiblePositionalExpiry(r.expiry)).map(r => r.expiry)].filter(isEligiblePositionalExpiry))).sort(), [fyersExpiryDates, rows, todayKey]);
   const groupExpiries = useMemo(() => {
     // Classify every expiry by its actual calendar distance, not by its position in the uploaded file.
     return expiries.filter(expiry => getExpiryBucket(expiry) === expiryGroup);
