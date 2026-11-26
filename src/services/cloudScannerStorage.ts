@@ -22,8 +22,11 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     throw new Error(`Cloudflare request failed: ${detail}`);
   }
 
-  const body = await response.json().catch(() => ({})) as T & { error?: string };
-  if (!response.ok) throw new Error(body.error || `Cloud storage request failed (${response.status}).`);
+  const body = await response.json().catch(() => ({})) as T & { error?: string; details?: string };
+  if (!response.ok) {
+    const message = body.details ? `${body.error || 'Cloud storage request failed'}: ${body.details}` : body.error || `Cloud storage request failed (${response.status}).`;
+    throw new Error(message);
+  }
   return body;
 }
 
