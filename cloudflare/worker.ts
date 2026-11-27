@@ -218,11 +218,6 @@ async function runWeeklyNseImport(env, options = {}) {
     scanner TEXT NOT NULL, chunk_key TEXT NOT NULL, data_json TEXT NOT NULL,
     updated_at TEXT NOT NULL, PRIMARY KEY (scanner, chunk_key)
   )`).run();
-  await env.MOTI_DB.prepare(`CREATE TABLE IF NOT EXISTS moti_penny_stock_history (
-    trading_date TEXT NOT NULL, symbol TEXT NOT NULL, row_json TEXT NOT NULL,
-    updated_at TEXT NOT NULL, PRIMARY KEY (trading_date, symbol)
-  )`).run();
-
   // Cron runs Saturday 07:30 IST. Import the immediately preceding Monday-Friday.
   const indiaToday = new Intl.DateTimeFormat('en-CA', {
     timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit'
@@ -281,7 +276,7 @@ async function runWeeklyNseImport(env, options = {}) {
       summary.errors.push(date + ': NSE CSV header mismatch; rejected');
       continue;
     }
-    const swingRows = [], smartRows = [], pennyRows = [];
+    const swingRows = [], smartRows = [];
     for (const line of lines.slice(1)) {
       const cells = nseCsvCells(line);
       const symbol = String(cells[col.symbol] || '').trim().toUpperCase();
@@ -300,13 +295,6 @@ async function runWeeklyNseImport(env, options = {}) {
       swingRows.push({ ...base, pctChange: prevClose ? (close / prevClose - 1) * 100 : undefined, sources: ['bhavcopy'] });
       if (series === 'EQ') {
         smartRows.push(base);
-        // Keep the full EQ price history. The current ₹5–₹30 universe is
-        // filtered in Tips-to-Invest; historical prices may have been outside
-        // that band and are still needed for monthly indicators.
-        if (!/(IETF|BEES|ETF|CASE)$/.test(symbol)) {
-          pennyRows.push({ symbol, series, date, close, volume, deliveryPct,
-            turnover: close * volume / 100000 });
-        }
       }
     }
     if (swingRows.length < 100 || smartRows.length < 100) {
@@ -337,12 +325,8 @@ async function runWeeklyNseImport(env, options = {}) {
         'INSERT INTO moti_scanner_data_chunks (scanner, chunk_key, data_json, updated_at) VALUES (?1, ?2, ?3, ?4) ON CONFLICT(scanner, chunk_key) DO UPDATE SET data_json = excluded.data_json, updated_at = excluded.updated_at'
       ).bind(scanner, date, json, updatedAt).run();
     }
-    const pennyStatements = pennyRows.map(row => env.MOTI_DB.prepare(
-      'INSERT INTO moti_penny_stock_history (trading_date, symbol, row_json, updated_at) VALUES (?1, ?2, ?3, ?4) ON CONFLICT(trading_date, symbol) DO UPDATE SET row_json = excluded.row_json, updated_at = excluded.updated_at'
-    ).bind(date, row.symbol, JSON.stringify(row), updatedAt));
-    for (let i = 0; i < pennyStatements.length; i += 80) await env.MOTI_DB.batch(pennyStatements.slice(i, i + 80));
     summary.datesImported.push(date);
-    summary.rowsImported += pennyRows.length;
+    summary.rowsImported += swingRows.length + smartRows.length;
   }
   if (!summary.datesImported.length) throw new Error('Weekly NSE import saved no dates. ' + JSON.stringify(summary));
   await env.MOTI_DB.prepare(`CREATE TABLE IF NOT EXISTS moti_nse_weekly_import_log (
@@ -353,84 +337,12 @@ async function runWeeklyNseImport(env, options = {}) {
   return summary;
 }
 
-async function runMonthlyPennyBackfill(env) {
-  await env.MOTI_DB.prepare(`CREATE TABLE IF NOT EXISTS moti_penny_monthly_backfill (
-    month_key TEXT PRIMARY KEY NOT NULL,
-    status TEXT NOT NULL DEFAULT 'PENDING',
-    attempts INTEGER NOT NULL DEFAULT 0,
-    rows_imported INTEGER NOT NULL DEFAULT 0,
-    last_error TEXT,
-    updated_at TEXT NOT NULL
-  )`).run();
-
-  const now = new Date();
-  const indiaMonth = new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit'
-  }).format(now);
-  const [year, month] = indiaMonth.split('-').map(Number);
-  const currentMonth = new Date(Date.UTC(year, month - 1, 1));
-  // Seed the 24-month queue only once. The 10-minute scheduler must not
-  // issue 24 redundant INSERT OR IGNORE writes on every tick.
-  const queueState = await env.MOTI_DB.prepare(
-    'SELECT COUNT(*) AS total FROM moti_penny_monthly_backfill'
-  ).first();
-  if (Number(queueState?.total || 0) === 0) {
-    const seededAt = new Date().toISOString();
-    const seed = [];
-    for (let offset = 24; offset >= 1; offset--) {
-      const date = new Date(Date.UTC(currentMonth.getUTCFullYear(), currentMonth.getUTCMonth() - offset, 1));
-      const key = date.toISOString().slice(0, 7);
-      seed.push(env.MOTI_DB.prepare(
-        "INSERT OR IGNORE INTO moti_penny_monthly_backfill (month_key, status, updated_at) VALUES (?1, 'PENDING', ?2)"
-      ).bind(key, seededAt));
-    }
-    await env.MOTI_DB.batch(seed);
-  }
-
-  const next = await env.MOTI_DB.prepare(
-    "SELECT month_key, attempts FROM moti_penny_monthly_backfill WHERE status = 'PENDING' ORDER BY month_key ASC LIMIT 1"
-  ).first();
-  if (!next) {
-    const counts = await env.MOTI_DB.prepare(
-      "SELECT status, COUNT(*) AS count FROM moti_penny_monthly_backfill GROUP BY status"
-    ).all();
-    return { status: 'complete', month: null, counts: counts.results || [] };
-  }
-
-  try {
-    const summary = await runWeeklyNseImport(env, { month: next.month_key });
-    await env.MOTI_DB.prepare(
-      "UPDATE moti_penny_monthly_backfill SET status = 'DONE', attempts = attempts + 1, rows_imported = ?2, last_error = NULL, updated_at = ?3 WHERE month_key = ?1"
-    ).bind(next.month_key, summary.rowsImported, new Date().toISOString()).run();
-    return { status: 'imported', month: next.month_key, rowsImported: summary.rowsImported, datesImported: summary.datesImported.length, errors: summary.errors };
-  } catch (error) {
-    await env.MOTI_DB.prepare(
-      "UPDATE moti_penny_monthly_backfill SET attempts = attempts + 1, last_error = ?2, updated_at = ?3 WHERE month_key = ?1"
-    ).bind(next.month_key, String(error?.message || error).slice(0, 1000), new Date().toISOString()).run();
-    throw error;
-  }
-}
-
 export default {
   async scheduled(controller, env, ctx) {
     ctx.waitUntil((async () => {
       try {
-        if (controller.cron === '*/10 * * * *') {
-          // Run one queued month every 10 minutes, and stop after November 2026.
-          const indiaToday = new Intl.DateTimeFormat('en-CA', {
-            timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit'
-          }).format(new Date());
-          if (indiaToday <= '2026-11-30') await runMonthlyPennyBackfill(env);
-        } else if (controller.cron === '0 3 1 * *') {
-          const indiaMonth = new Intl.DateTimeFormat('en-CA', {
-            timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit'
-          }).format(new Date());
-          const [year, month] = indiaMonth.split('-').map(Number);
-          const previousMonth = new Date(Date.UTC(year, month - 2, 1)).toISOString().slice(0, 7);
-          await runWeeklyNseImport(env, { month: previousMonth });
-        } else {
-          await runWeeklyNseImport(env);
-        }
+        // Saturday 07:30 IST cron imports the previous completed Monday-Friday.
+        await runWeeklyNseImport(env);
       } catch (error) {
         try {
           await env.MOTI_DB.prepare('CREATE TABLE IF NOT EXISTS moti_nse_weekly_import_log (id INTEGER PRIMARY KEY AUTOINCREMENT, ran_at TEXT NOT NULL, summary_json TEXT NOT NULL)').run();
