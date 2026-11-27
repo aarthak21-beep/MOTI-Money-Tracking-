@@ -1555,18 +1555,19 @@ export default {
         )
       `).run();
 
-      // Purge non-EQ series and known NSE ETF/index-fund symbols from Penny Scanner history.
-      // ETF units can be in EQ series, so series alone is not a sufficient ETF test.
-      await env.MOTI_DB.prepare(
-        "DELETE FROM moti_penny_stock_history WHERE upper(coalesce(json_extract(row_json, '$.series'), 'EQ')) <> 'EQ' OR upper(symbol) IN ('MOBANK10', 'ABSLPSE', 'INTERNET', 'NV20', 'BFSI', 'INSUREIETF', 'LTGILTBEES', 'MID150', 'NIF100IETF', 'NIFTYQLITY', 'AONENIFTY', 'LOWVOL1', 'LOWVOLIETF', 'TOP15IETF', 'MOMMIDCAP', 'TOP20', 'GOLDCASE', 'ALPL30IETF', 'BANK10BETF', 'GOLDADD', 'MAHKTECH', 'MOMETAL', 'MONIFTY100', 'PHARMABEES', 'SILVERADD', 'TOP100CASE', 'AONEGOLD', 'AONETOTAL', 'BSLNIFTY', 'HDFCNIF100', 'MID150CASE', 'QUAL30IETF', 'GROWWMETAL', 'GROWWNET', 'GROWWRAIL', 'GROWWRLTY', 'NIFTYBEES', 'BANKBEES', 'ITBEES', 'JUNIORBEES', 'PSUBNKBEES', 'SETFNIF50', 'MID150BEES', 'NIFTYIETF', 'CPSEETF', 'NIFTYETF', 'AUTOBEES', 'NEXT50IETF', 'MIDCAPETF', 'SETFNIFBK', 'NIFTY1', 'HDFCNIFTY', 'SETFNN50', 'NEXT50', 'NIFTYBETA', 'HDFCNIFBAN', 'HDFCMID150', 'ABSLBANETF', 'BANKETF', 'NIFTYADD', 'PSUBANKADD', 'NIFTYAXIS', 'INFRABEES', 'NIFTYBETF', 'BANKADD', 'HDFCNIFIT', 'SBIETFIT', 'MOM50', 'DIVOPPBEES', 'TECH', 'BANKBETF', 'QNIFTY', 'BNKETFAXIS', 'ABSLNN50ET', 'NETF', 'IDFNIFTYET', 'NIF100BEES', 'HDFCPSUBK', 'ITETF', 'NEXT50BETA', 'NV20BEES') OR upper(symbol) LIKE '%IETF' OR upper(symbol) LIKE '%BEES' OR upper(symbol) LIKE '%ETF' OR upper(symbol) LIKE '%CASE'"
-      ).run();
+
 
       if (request.method === 'GET') {
+        const offset = Math.max(0, Number.parseInt(url.searchParams.get('offset') || '0', 10) || 0);
+        const pageSize = 400;
         const result = await env.MOTI_DB.prepare(
-          "SELECT row_json FROM moti_penny_stock_history WHERE upper(coalesce(json_extract(row_json, '$.series'), 'EQ')) = 'EQ' ORDER BY trading_date ASC, symbol ASC"
-        ).all();
+          "SELECT row_json FROM moti_penny_stock_history WHERE upper(coalesce(json_extract(row_json, '$.series'), 'EQ')) = 'EQ' ORDER BY trading_date ASC, symbol ASC LIMIT ?1 OFFSET ?2"
+        ).bind(pageSize, offset).all();
+        const count = await env.MOTI_DB.prepare("SELECT COUNT(*) AS total FROM moti_penny_stock_history WHERE upper(coalesce(json_extract(row_json, '$.series'), 'EQ')) = 'EQ'").first();
         try {
-          return response({ rows: (result.results || []).map(item => JSON.parse(item.row_json)) }, 200, origin);
+          const rows = (result.results || []).map(item => JSON.parse(item.row_json));
+          const nextOffset = rows.length === pageSize && offset + rows.length < Number(count?.total || 0) ? offset + rows.length : null;
+          return response({ rows, nextOffset, total: Number(count?.total || 0) }, 200, origin);
         } catch {
           return response({ error: 'Stored Penny Scanner history is invalid JSON' }, 500, origin);
         }
@@ -1581,6 +1582,12 @@ export default {
         if (!Array.isArray(payload.rows) || payload.rows.length === 0) {
           return response({ error: 'Penny history rows are required' }, 400, origin);
         }
+        // Purge non-EQ series and known NSE ETF/index-fund symbols from Penny Scanner history.
+              // ETF units can be in EQ series, so series alone is not a sufficient ETF test.
+              await env.MOTI_DB.prepare(
+                "DELETE FROM moti_penny_stock_history WHERE upper(coalesce(json_extract(row_json, '$.series'), 'EQ')) <> 'EQ' OR upper(symbol) IN ('MOBANK10', 'ABSLPSE', 'INTERNET', 'NV20', 'BFSI', 'INSUREIETF', 'LTGILTBEES', 'MID150', 'NIF100IETF', 'NIFTYQLITY', 'AONENIFTY', 'LOWVOL1', 'LOWVOLIETF', 'TOP15IETF', 'MOMMIDCAP', 'TOP20', 'GOLDCASE', 'ALPL30IETF', 'BANK10BETF', 'GOLDADD', 'MAHKTECH', 'MOMETAL', 'MONIFTY100', 'PHARMABEES', 'SILVERADD', 'TOP100CASE', 'AONEGOLD', 'AONETOTAL', 'BSLNIFTY', 'HDFCNIF100', 'MID150CASE', 'QUAL30IETF', 'GROWWMETAL', 'GROWWNET', 'GROWWRAIL', 'GROWWRLTY', 'NIFTYBEES', 'BANKBEES', 'ITBEES', 'JUNIORBEES', 'PSUBNKBEES', 'SETFNIF50', 'MID150BEES', 'NIFTYIETF', 'CPSEETF', 'NIFTYETF', 'AUTOBEES', 'NEXT50IETF', 'MIDCAPETF', 'SETFNIFBK', 'NIFTY1', 'HDFCNIFTY', 'SETFNN50', 'NEXT50', 'NIFTYBETA', 'HDFCNIFBAN', 'HDFCMID150', 'ABSLBANETF', 'BANKETF', 'NIFTYADD', 'PSUBANKADD', 'NIFTYAXIS', 'INFRABEES', 'NIFTYBETF', 'BANKADD', 'HDFCNIFIT', 'SBIETFIT', 'MOM50', 'DIVOPPBEES', 'TECH', 'BANKBETF', 'QNIFTY', 'BNKETFAXIS', 'ABSLNN50ET', 'NETF', 'IDFNIFTYET', 'NIF100BEES', 'HDFCPSUBK', 'ITETF', 'NEXT50BETA', 'NV20BEES') OR upper(symbol) LIKE '%IETF' OR upper(symbol) LIKE '%BEES' OR upper(symbol) LIKE '%ETF' OR upper(symbol) LIKE '%CASE'"
+              ).run();
+
         const updatedAt = new Date().toISOString();
         const statements = [];
         for (const row of payload.rows) {
