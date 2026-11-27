@@ -360,7 +360,7 @@ export const TipsToInvestView: React.FC = () => {
     return results;
   }, [history]);
   const ranked = useMemo(() => rows.map(r => {
-    const technical = technicalView(r.symbol);
+    const technical = technicalBySymbol.get(r.symbol) || { score: null, trend: 'MONTHLY HISTORY NEEDED', rsi: null, sma20: null, sma50: null, volumeRatio: null, breakout: 'N/A', observations: 0 };
     const lowVolume = technical.volumeRatio != null && technical.volumeRatio < 0.3;
     const combinedScore = technical.score == null ? 0 : Math.max(0, Math.round(technical.score - (lowVolume ? 10 : 0)));
     const rating = technical.score == null ? 'INSUFFICIENT HISTORY'
