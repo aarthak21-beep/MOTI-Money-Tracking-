@@ -17,8 +17,6 @@ class_name = "FyersCoordinator"
 tag = "v1"
 new_sqlite_classes = ["FyersCoordinator"]
 
+# Penny scanner / NSE history scheduled imports disabled.
 [triggers]
-# Saturday 07:30 IST: ingest the previous Monday-Friday NSE full bhavcopy + delivery files.
-# Monthly 08:30 IST on day 1: import the previous month.
-# Historical monthly backfill runs one queued month every 10 minutes through 2026-11-30 (IST).
-crons = ["*/10 * * * *", "0 2 * * 6", "0 3 1 * *"]
+crons = []
