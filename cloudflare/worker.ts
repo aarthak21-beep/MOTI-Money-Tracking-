@@ -369,16 +369,23 @@ async function runMonthlyPennyBackfill(env) {
   }).format(now);
   const [year, month] = indiaMonth.split('-').map(Number);
   const currentMonth = new Date(Date.UTC(year, month - 1, 1));
-  const seededAt = new Date().toISOString();
-  const seed = [];
-  for (let offset = 24; offset >= 1; offset--) {
-    const date = new Date(Date.UTC(currentMonth.getUTCFullYear(), currentMonth.getUTCMonth() - offset, 1));
-    const key = date.toISOString().slice(0, 7);
-    seed.push(env.MOTI_DB.prepare(
-      "INSERT OR IGNORE INTO moti_penny_monthly_backfill (month_key, status, updated_at) VALUES (?1, 'PENDING', ?2)"
-    ).bind(key, seededAt));
+  // Seed the 24-month queue only once. The 10-minute scheduler must not
+  // issue 24 redundant INSERT OR IGNORE writes on every tick.
+  const queueState = await env.MOTI_DB.prepare(
+    'SELECT COUNT(*) AS total FROM moti_penny_monthly_backfill'
+  ).first();
+  if (Number(queueState?.total || 0) === 0) {
+    const seededAt = new Date().toISOString();
+    const seed = [];
+    for (let offset = 24; offset >= 1; offset--) {
+      const date = new Date(Date.UTC(currentMonth.getUTCFullYear(), currentMonth.getUTCMonth() - offset, 1));
+      const key = date.toISOString().slice(0, 7);
+      seed.push(env.MOTI_DB.prepare(
+        "INSERT OR IGNORE INTO moti_penny_monthly_backfill (month_key, status, updated_at) VALUES (?1, 'PENDING', ?2)"
+      ).bind(key, seededAt));
+    }
+    await env.MOTI_DB.batch(seed);
   }
-  for (let i = 0; i < seed.length; i += 80) await env.MOTI_DB.batch(seed.slice(i, i + 80));
 
   const next = await env.MOTI_DB.prepare(
     "SELECT month_key, attempts FROM moti_penny_monthly_backfill WHERE status = 'PENDING' ORDER BY month_key ASC LIMIT 1"
@@ -408,8 +415,12 @@ export default {
   async scheduled(controller, env, ctx) {
     ctx.waitUntil((async () => {
       try {
-        if (controller.cron === '0 * * * *') {
-          await runMonthlyPennyBackfill(env);
+        if (controller.cron === '*/10 * * * *') {
+          // Run one queued month every 10 minutes, and stop after November 2026.
+          const indiaToday = new Intl.DateTimeFormat('en-CA', {
+            timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit'
+          }).format(new Date());
+          if (indiaToday <= '2026-11-30') await runMonthlyPennyBackfill(env);
         } else if (controller.cron === '0 3 1 * *') {
           const indiaMonth = new Intl.DateTimeFormat('en-CA', {
             timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit'
