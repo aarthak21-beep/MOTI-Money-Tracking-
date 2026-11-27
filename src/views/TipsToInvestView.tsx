@@ -387,9 +387,8 @@ export const TipsToInvestView: React.FC = () => {
           if (normalized.date && normalized.symbol && !isEtfSymbol(normalized.symbol)) merged.set(normalized.symbol + '|' + normalized.date, normalized);
         });
         const allRows = Array.from(merged.values());
-        const legacyRows = allRows.filter(row => !saved.some(item =>
-          item.symbol === row.symbol && normalizeDateKey(item.date) === normalizeDateKey(row.date)
-        ));
+        const savedKeys = new Set(saved.map(item => item.symbol + '|' + normalizeDateKey(item.date)));
+        const legacyRows = allRows.filter(row => !savedKeys.has(row.symbol + '|' + normalizeDateKey(row.date)));
         if (legacyRows.length) await savePennyStockHistory(legacyRows);
         if (!active) return;
         setHistory(allRows);
