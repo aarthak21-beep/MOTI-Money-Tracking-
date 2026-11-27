@@ -320,7 +320,7 @@ export const TipsToInvestView: React.FC = () => {
       for (const row of dailyRows) {
         const dateKey = normalizeDateKey(row.date);
         const month = dateKey.slice(0, 7);
-        if (!/^\\d{4}-\\d{2}$/.test(month) || month >= currentMonth) continue;
+        if (!/^\d{4}-\d{2}$/.test(month) || month >= currentMonth) continue;
         const existing = monthlyMap.get(month);
         if (!existing) monthlyMap.set(month, { month, close: Number(row.close), volume: Math.max(0, Number(row.volume) || 0), lastDate: dateKey });
         else {
