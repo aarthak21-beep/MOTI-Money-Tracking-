@@ -299,52 +299,66 @@ export const TipsToInvestView: React.FC = () => {
   const totalTips = tips.reduce((s, x) => s + x.amount, 0);
   const totalBuys = buys.reduce((s, x) => s + x.total, 0);
   const availableBalance = totalTips - totalBuys;
-  const technicalView = (symbol: string) => {
-    const daily = history
-      .filter(r => r.symbol === symbol && Number.isFinite(r.close) && r.close > 0)
-      .sort((a, b) => normalizeDateKey(a.date).localeCompare(normalizeDateKey(b.date)));
-    // Build true calendar-month candles from daily NSE rows: month-end close and summed monthly volume.
+  // Build monthly indicators once per symbol. The previous implementation filtered
+  // and sorted the entire history separately for every stock, freezing mobile browsers
+  // as the daily history grew.
+  const technicalBySymbol = useMemo(() => {
+    const grouped = new Map<string, Row[]>();
+    for (const row of history) {
+      if (!row?.symbol || !Number.isFinite(Number(row.close)) || Number(row.close) <= 0) continue;
+      const list = grouped.get(row.symbol) || [];
+      list.push(row);
+      grouped.set(row.symbol, list);
+    }
+    const results = new Map<string, { score: number | null; trend: string; rsi: number | null; sma20: number | null; sma50: number | null; volumeRatio: number | null; breakout: string; observations: number }>();
+    const average = (values: number[]) => values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : 0;
     const now = new Date();
     const currentMonth = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0');
-    const monthlyMap = new Map<string, { month: string; close: number; volume: number; lastDate: string }>();
-    daily.forEach(row => {
-      const dateKey = normalizeDateKey(row.date);
-      const month = dateKey.slice(0, 7);
-      if (!/^\\d{4}-\\d{2}$/.test(month) || month >= currentMonth) return;
-      const existing = monthlyMap.get(month);
-      if (!existing) monthlyMap.set(month, { month, close: row.close, volume: Math.max(0, row.volume || 0), lastDate: dateKey });
-      else {
-        existing.volume += Math.max(0, row.volume || 0);
-        if (dateKey >= existing.lastDate) { existing.close = row.close; existing.lastDate = dateKey; }
+    for (const [symbol, dailyRows] of grouped) {
+      dailyRows.sort((a, b) => normalizeDateKey(a.date).localeCompare(normalizeDateKey(b.date)));
+      const monthlyMap = new Map<string, { month: string; close: number; volume: number; lastDate: string }>();
+      for (const row of dailyRows) {
+        const dateKey = normalizeDateKey(row.date);
+        const month = dateKey.slice(0, 7);
+        if (!/^\\d{4}-\\d{2}$/.test(month) || month >= currentMonth) continue;
+        const existing = monthlyMap.get(month);
+        if (!existing) monthlyMap.set(month, { month, close: Number(row.close), volume: Math.max(0, Number(row.volume) || 0), lastDate: dateKey });
+        else {
+          existing.volume += Math.max(0, Number(row.volume) || 0);
+          if (dateKey >= existing.lastDate) { existing.close = Number(row.close); existing.lastDate = dateKey; }
+        }
       }
-    });
-    const monthly = Array.from(monthlyMap.values()).sort((a, b) => a.month.localeCompare(b.month));
-    if (monthly.length < 21) return { score: null as number | null, trend: 'MONTHLY HISTORY NEEDED', rsi: null as number | null, sma20: null as number | null, sma50: null as number | null, volumeRatio: null as number | null, breakout: 'N/A', observations: monthly.length };
-    const closes = monthly.map(row => row.close);
-    const latest = monthly[monthly.length - 1];
-    const average = (values: number[]) => values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : 0;
-    const sma20 = average(closes.slice(-20));
-    const sma50 = monthly.length >= 50 ? average(closes.slice(-50)) : null;
-    const last15 = closes.slice(-15);
-    const changes = last15.slice(1).map((value, index) => value - last15[index]);
-    const avgGain = average(changes.map(value => Math.max(0, value)));
-    const avgLoss = average(changes.map(value => Math.max(0, -value)));
-    const rsi = avgLoss === 0 ? (avgGain === 0 ? 50 : 100) : 100 - (100 / (1 + avgGain / avgLoss));
-    const prior20 = monthly.slice(-21, -1);
-    const priorHigh = Math.max(...prior20.map(row => row.close));
-    const priorLow = Math.min(...prior20.map(row => row.close));
-    const avgVolume = average(prior20.map(row => row.volume).filter(value => value > 0));
-    const volumeRatio = avgVolume > 0 ? latest.volume / avgVolume : null;
-    const trendUp = latest.close > sma20 && (sma50 == null || sma20 > sma50);
-    const trend = trendUp ? 'MONTHLY UPTREND' : latest.close < sma20 && (sma50 == null || sma20 < sma50) ? 'MONTHLY DOWNTREND' : 'MONTHLY SIDEWAYS';
-    const trendScore = latest.close > sma20 ? (sma50 == null ? 65 : sma20 > sma50 ? 100 : 55) : latest.close < sma20 ? 10 : 40;
-    const rsiScore = rsi >= 50 && rsi <= 65 ? 100 : rsi >= 45 && rsi < 50 ? 75 : rsi > 65 && rsi <= 72 ? 70 : rsi > 72 ? 25 : rsi >= 35 ? 45 : 10;
-    const volumeScore = volumeRatio == null ? 40 : volumeRatio >= 1.5 ? 100 : volumeRatio >= 1 ? 75 : volumeRatio >= 0.7 ? 50 : 20;
-    const breakout = latest.close > priorHigh ? '20M BREAKOUT' : latest.close < priorLow ? '20M BREAKDOWN' : 'IN 20M RANGE';
-    const breakoutScore = breakout === '20M BREAKOUT' ? 100 : breakout === '20M BREAKDOWN' ? 0 : latest.close >= priorHigh * 0.97 ? 75 : 45;
-    const score = Math.round(trendScore * 0.4 + rsiScore * 0.25 + volumeScore * 0.2 + breakoutScore * 0.15);
-    return { score, trend, rsi, sma20, sma50, volumeRatio, breakout, observations: monthly.length };
-  };
+      const monthly = Array.from(monthlyMap.values()).sort((a, b) => a.month.localeCompare(b.month));
+      if (monthly.length < 21) {
+        results.set(symbol, { score: null, trend: 'MONTHLY HISTORY NEEDED', rsi: null, sma20: null, sma50: null, volumeRatio: null, breakout: 'N/A', observations: monthly.length });
+        continue;
+      }
+      const closes = monthly.map(row => row.close);
+      const latest = monthly[monthly.length - 1];
+      const sma20 = average(closes.slice(-20));
+      const sma50 = monthly.length >= 50 ? average(closes.slice(-50)) : null;
+      const last15 = closes.slice(-15);
+      const changes = last15.slice(1).map((value, index) => value - last15[index]);
+      const avgGain = average(changes.map(value => Math.max(0, value)));
+      const avgLoss = average(changes.map(value => Math.max(0, -value)));
+      const rsi = avgLoss === 0 ? (avgGain === 0 ? 50 : 100) : 100 - (100 / (1 + avgGain / avgLoss));
+      const prior20 = monthly.slice(-21, -1);
+      const priorHigh = Math.max(...prior20.map(row => row.close));
+      const priorLow = Math.min(...prior20.map(row => row.close));
+      const avgVolume = average(prior20.map(row => row.volume).filter(value => value > 0));
+      const volumeRatio = avgVolume > 0 ? latest.volume / avgVolume : null;
+      const trend = latest.close > sma20 && (sma50 == null || sma20 > sma50) ? 'MONTHLY UPTREND'
+        : latest.close < sma20 && (sma50 == null || sma20 < sma50) ? 'MONTHLY DOWNTREND' : 'MONTHLY SIDEWAYS';
+      const trendScore = latest.close > sma20 ? (sma50 == null ? 65 : sma20 > sma50 ? 100 : 55) : latest.close < sma20 ? 10 : 40;
+      const rsiScore = rsi >= 50 && rsi <= 65 ? 100 : rsi >= 45 && rsi < 50 ? 75 : rsi > 65 && rsi <= 72 ? 70 : rsi > 72 ? 25 : rsi >= 35 ? 45 : 10;
+      const volumeScore = volumeRatio == null ? 40 : volumeRatio >= 1.5 ? 100 : volumeRatio >= 1 ? 75 : volumeRatio >= 0.7 ? 50 : 20;
+      const breakout = latest.close > priorHigh ? '20M BREAKOUT' : latest.close < priorLow ? '20M BREAKDOWN' : 'IN 20M RANGE';
+      const breakoutScore = breakout === '20M BREAKOUT' ? 100 : breakout === '20M BREAKDOWN' ? 0 : latest.close >= priorHigh * 0.97 ? 75 : 45;
+      const score = Math.round(trendScore * 0.4 + rsiScore * 0.25 + volumeScore * 0.2 + breakoutScore * 0.15);
+      results.set(symbol, { score, trend, rsi, sma20, sma50, volumeRatio, breakout, observations: monthly.length });
+    }
+    return results;
+  }, [history]);
   const ranked = useMemo(() => rows.map(r => {
     const technical = technicalView(r.symbol);
     const lowVolume = technical.volumeRatio != null && technical.volumeRatio < 0.3;
