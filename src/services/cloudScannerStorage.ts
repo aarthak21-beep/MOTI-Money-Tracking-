@@ -130,8 +130,15 @@ export const saveNiftyOptionsSnapshot = async <T,>(snapshot: T): Promise<void> =
 };
 
 export const loadPennyStockHistory = async <T,>(): Promise<T[]> => {
-  const result = await request<{ rows: T[] }>('/api/penny-history');
-  return result.rows || [];
+  const rows: T[] = [];
+  let offset = 0;
+  while (true) {
+    const result = await request<{ rows: T[]; nextOffset?: number | null }>(`/api/penny-history?offset=${offset}`);
+    rows.push(...(result.rows || []));
+    if (result.nextOffset == null) break;
+    offset = result.nextOffset;
+  }
+  return rows;
 };
 
 export const savePennyStockHistory = async <T,>(rows: T[]): Promise<void> => {
