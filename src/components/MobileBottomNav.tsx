@@ -1,5 +1,5 @@
 import React from 'react';
-import { LayoutDashboard, TrendingUp, CandlestickChart, CalendarDays, Activity, Search, ShieldCheck, Wallet, Gauge, Database } from 'lucide-react';
+import { LayoutDashboard, TrendingUp, CandlestickChart, CalendarDays, Activity, Search, ShieldCheck, Gauge, Database } from 'lucide-react';
 
 interface MobileBottomNavProps {
   currentTab: string;
@@ -13,7 +13,6 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({ currentTab, on
     { id: 'niftyOptions', label: 'NIFTY', icon: CandlestickChart },
     { id: 'motiTradex', label: 'MOTI TRADEX', icon: TrendingUp },
     { id: 'smartMoney', label: 'Smart Money', icon: Search },
-    { id: 'tipsInvest', label: 'Tips Invest', icon: Wallet },
     { id: 'weeklyIncome', label: 'Weekly', icon: CalendarDays },
     { id: 'apiUsage', label: 'API', icon: Gauge },
     { id: 'nseDataStatus', label: 'NSE Data', icon: Database },
