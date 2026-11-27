@@ -13,7 +13,6 @@ import {
   ExternalLink,
   LayoutDashboard,
   CalendarDays,
-  Wallet,
   Settings,
   Gauge,
   Database
@@ -245,7 +244,6 @@ export const Navbar: React.FC<NavbarProps> = ({
             { id: 'niftyOptions', label: 'NIFTY Options', icon: CandlestickChart },
             { id: 'motiTradex', label: 'MOTI TRADEX', icon: TrendingUp },
             { id: 'smartMoney', label: 'Smart Money', icon: Activity },
-            { id: 'tipsInvest', label: 'Tips Invest', icon: Wallet },
             { id: 'weeklyIncome', label: 'Weekly', icon: CalendarDays },
             { id: 'apiUsage', label: 'API Monitor', icon: Gauge },
             { id: 'nseDataStatus', label: 'NSE Data', icon: Database },
