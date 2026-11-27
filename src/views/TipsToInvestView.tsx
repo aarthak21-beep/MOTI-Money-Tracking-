@@ -384,7 +384,7 @@ export const TipsToInvestView: React.FC = () => {
         const merged = new Map<string, Row>();
         [...saved, ...legacy].forEach(row => {
           const normalized = { ...row, date: normalizeDateKey(row.date) };
-          if (normalized.date && normalized.symbol && !isEtfSymbol(normalized.symbol)) merged.set(normalized.symbol + '|' + normalized.date, normalized);
+          if (normalized.date && normalized.symbol && (normalized.series || 'EQ').toUpperCase() === 'EQ' && !isEtfSymbol(normalized.symbol)) merged.set(normalized.symbol + '|' + normalized.date, normalized);
         });
         const allRows = Array.from(merged.values());
         const savedKeys = new Set(saved.map(item => item.symbol + '|' + normalizeDateKey(item.date)));
