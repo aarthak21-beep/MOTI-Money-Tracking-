@@ -482,28 +482,6 @@ export default {
       }
     }
 
-    if (url.pathname === '/api/penny-monthly-backfill' && request.method === 'POST') {
-      try {
-        const result = await runMonthlyPennyBackfill(env);
-        return response({ ok: true, result, updatedAt: new Date().toISOString() }, 200, origin);
-      } catch (error) {
-        return response({ ok: false, error: String(error?.message || error) }, 502, origin);
-      }
-    }
-
-    if (url.pathname === '/api/penny-monthly-backfill' && request.method === 'GET') {
-      try {
-        await env.MOTI_DB.prepare(`CREATE TABLE IF NOT EXISTS moti_penny_monthly_backfill (
-          month_key TEXT PRIMARY KEY NOT NULL, status TEXT NOT NULL DEFAULT 'PENDING',
-          attempts INTEGER NOT NULL DEFAULT 0, rows_imported INTEGER NOT NULL DEFAULT 0,
-          last_error TEXT, updated_at TEXT NOT NULL
-        )`).run();
-        const rows = await env.MOTI_DB.prepare(
-          'SELECT month_key AS month, status, attempts, rows_imported AS rowsImported, last_error AS lastError, updated_at AS updatedAt FROM moti_penny_monthly_backfill ORDER BY month_key'
-        ).all();
-        return response({ months: rows.results || [] }, 200, origin);
-      } catch (error) { return response({ error: String(error?.message || error) }, 500, origin); }
-    }
 
     if (url.pathname === '/api/nse-weekly-status' && request.method === 'GET') {
       try {
