@@ -1,4 +1,4 @@
-const API_URL = 'https://moti-cloud-storage.motidiagnostics.workers.dev';
+export const CLOUD_WORKER_URL = 'https://moti-cloud-storage.motidiagnostics.workers.dev';
 const SESSION_KEY = 'moti_finova_cloud_session_v1';
 
 type SessionPayload = { token: string; expiresAt: number };
@@ -23,7 +23,7 @@ export function clearPinSession(): void {
 }
 
 export async function loginWithPin(pin: string): Promise<string> {
-  const response = await fetch(`${API_URL}/api/auth/pin`, {
+  const response = await fetch(`${CLOUD_WORKER_URL}/api/auth/pin`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ pin }),

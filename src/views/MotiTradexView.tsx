@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Plus, Trash2, Wallet, TrendingUp, BriefcaseBusiness, IndianRupee, Link2, RefreshCw, FileDown } from 'lucide-react';
-import { CLOUD_WORKER_URL, getAppwriteJwt } from '../services/appwriteAuth';
+import { CLOUD_WORKER_URL, getCloudSessionToken } from '../services/pinAuth';
 
 type Holding = { id: string; symbol: string; buyPrice: number; quantity: number; currentPrice: number };
 type OptionTrade = { id: string; index: 'NIFTY' | 'BANKNIFTY' | 'SENSEX'; side: 'CE' | 'PE'; strike: number; expiry: string; premium: number; currentPremium: number; lots: number; lotSize: number; status?: 'OPEN' | 'CLOSED'; exitPremium?: number; closedAt?: string; strategy?: string; entryNote?: string; exitNote?: string };
@@ -90,7 +90,7 @@ export const MotiTradexView: React.FC = () => {
   const refreshFyersStatus = async () => {
     setFyersBusy(true); setFyersError('');
     try {
-      const jwt = await getAppwriteJwt();
+      const jwt = await getCloudSessionToken();
       const res = await fetch(`${CLOUD_WORKER_URL}/api/fyers/status`, { headers: { authorization: `Bearer ${jwt}`, 'x-finova-feature': 'moti-tradex' }, cache: 'no-store' });
       const body = await res.json();
       if (!res.ok) throw new Error(body.error || 'FYERS status check failed.');
@@ -104,7 +104,7 @@ export const MotiTradexView: React.FC = () => {
     if (quoteBusy || !fyersConnected || !isIndianMarketOpenNow()) return;
     setQuoteBusy(true); setQuoteError('');
     try {
-      const jwt = await getAppwriteJwt();
+      const jwt = await getCloudSessionToken();
       const res = await fetch(`${CLOUD_WORKER_URL}/api/fyers/quote`, { headers: { authorization: `Bearer ${jwt}`, 'x-finova-feature': 'moti-tradex' }, cache: 'no-store' });
       const body = await res.json();
       if (!res.ok) throw new Error(body.error || 'Index quotes fetch failed.');
@@ -119,7 +119,7 @@ export const MotiTradexView: React.FC = () => {
 
   const fetchCachedOptionChain = async () => {
     try {
-      const jwt = await getAppwriteJwt();
+      const jwt = await getCloudSessionToken();
       const res = await fetch(`${CLOUD_WORKER_URL}/api/fyers/option-chain/cache?index=NIFTY`, {
         headers: { authorization: `Bearer ${jwt}`, 'x-finova-feature': 'moti-tradex' }, cache: 'no-store'
       });
@@ -178,7 +178,7 @@ export const MotiTradexView: React.FC = () => {
     setOptionChainBusy(true);
     setOptionChainError('');
     try {
-      const jwt = await getAppwriteJwt();
+      const jwt = await getCloudSessionToken();
       if (controller.signal.aborted || requestId !== optionChainRequestId.current) return;
       const params = new URLSearchParams({ index: 'NIFTY', strikecount: '10' });
       if (requestExpiry) params.set('timestamp', requestExpiry);
@@ -245,7 +245,7 @@ export const MotiTradexView: React.FC = () => {
   const connectFyers = async () => {
     setFyersBusy(true); setFyersError('');
     try {
-      const jwt = await getAppwriteJwt();
+      const jwt = await getCloudSessionToken();
       const res = await fetch(`${CLOUD_WORKER_URL}/api/fyers/login`, { headers: { authorization: `Bearer ${jwt}` }, cache: 'no-store' });
       const body = await res.json();
       if (!res.ok || !body.loginUrl) throw new Error(body.error || 'Could not start FYERS login.');
@@ -303,7 +303,7 @@ export const MotiTradexView: React.FC = () => {
     let active = true;
     (async () => {
       try {
-        const jwt = await getAppwriteJwt();
+        const jwt = await getCloudSessionToken();
         const res = await fetch(`${CLOUD_WORKER_URL}/api/tradex/portfolio`, { headers: { authorization: `Bearer ${jwt}` }, cache: 'no-store' });
         const body = await res.json();
         if (!res.ok) throw new Error(body.error || 'Cloud backup load failed.');
@@ -328,7 +328,7 @@ export const MotiTradexView: React.FC = () => {
     const timer = window.setTimeout(() => {
       (async () => {
         try {
-          const jwt = await getAppwriteJwt();
+          const jwt = await getCloudSessionToken();
           const res = await fetch(`${CLOUD_WORKER_URL}/api/tradex/portfolio`, {
             method: 'PUT', headers: { authorization: `Bearer ${jwt}`, 'content-type': 'application/json' },
             body: JSON.stringify({ portfolio: { holdings, options, settings: { dailyLossLimit, maxOpenTrades } } })
