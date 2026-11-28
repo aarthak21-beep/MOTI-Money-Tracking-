@@ -67,7 +67,7 @@ const PIN_WINDOW_MS = 15 * 60 * 1000;
 const PIN_LOCK_MS = 15 * 60 * 1000;
 
 function base64UrlEncode(bytes) {
-  return bytesToBase64(bytes).replace(/=/g, '').replace(/\\+/g, '-').replace(/\\//g, '_');
+  return bytesToBase64(bytes).replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_');
 }
 function base64UrlDecode(value) {
   const normalized = value.replace(/-/g, '+').replace(/_/g, '/');
@@ -114,7 +114,7 @@ async function authenticatePin(request, env, origin) {
   let body;
   try { body = await request.json(); } catch { return response({ error: 'Invalid request body.' }, 400, origin); }
   const pin = String(body?.pin || '');
-  if (!/^\\d{4,12}$/.test(pin)) return response({ error: 'Enter a valid access PIN.' }, 400, origin);
+  if (!/^\d{4,12}$/.test(pin)) return response({ error: 'Enter a valid access PIN.' }, 400, origin);
   if (!env.MOTI_DB) return response({ error: 'Cloud authentication database is unavailable.' }, 503, origin);
 
   await env.MOTI_DB.prepare(`CREATE TABLE IF NOT EXISTS moti_pin_login_attempts (
