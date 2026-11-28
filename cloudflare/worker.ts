@@ -1925,7 +1925,7 @@ export default {
 
       if ((scanner === 'swing' || scanner === 'smart-money') && payload.mode === 'prune') {
         const keepDates = payload.data?.keepDates;
-        if (!Array.isArray(keepDates) || keepDates.length === 0 || keepDates.length > 60 || keepDates.some(date => !/^\\d{4}-\\d{2}-\\d{2}$/.test(String(date)))) {
+        if (!Array.isArray(keepDates) || keepDates.length === 0 || keepDates.length > 60 || keepDates.some(date => !/^\d{4}-\d{2}-\d{2}$/.test(String(date)))) {
           return response({ error: 'Invalid retained-date list; refusing to prune scanner history.' }, 400, origin);
         }
         const placeholders = keepDates.map((_, index) => '?' + (index + 2)).join(', ');
