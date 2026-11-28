@@ -200,14 +200,22 @@ export const SmartMoneyScreenerView: React.FC = () => {
     let active = true;
     (async () => {
       try {
-        let cloudSaved = await loadScannerData<StockRow[]>('smart-money');
+        let cloudSaved: StockRow[] | null = null;
+        let smartMoneyLoadError: unknown;
+        try {
+          cloudSaved = await loadScannerData<StockRow[]>('smart-money');
+        } catch (error) {
+          smartMoneyLoadError = error;
+        }
         // Smart Money and Swing share the same uploaded Bhavcopy history.
-        // Older imports/weekly jobs may have populated Swing before the Smart Money
-        // snapshot existed, so recover from Swing rather than showing an empty screen.
+        // If the Smart Money read fails transiently or returns empty, try Swing
+        // before falling back to device-local copies.
         if (!cloudSaved?.length) {
-          const swingSaved = await loadScannerData<StockRow[]>('swing');
-          if (swingSaved?.length) {
-            cloudSaved = swingSaved;
+          try {
+            const swingSaved = await loadScannerData<StockRow[]>('swing');
+            if (swingSaved?.length) cloudSaved = swingSaved;
+          } catch (swingError) {
+            if (!smartMoneyLoadError) smartMoneyLoadError = swingError;
           }
         }
         let saved = cloudSaved?.length ? cloudSaved : await readSavedRows();
