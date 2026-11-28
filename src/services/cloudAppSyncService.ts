@@ -1,5 +1,5 @@
 import { StorageService } from './storageService';
-import { getAppwriteJwt } from './appwriteAuth';
+import { getCloudSessionToken } from './pinAuth';
 
 const API_URL = 'https://moti-cloud-storage.motidiagnostics.workers.dev';
 type CloudBackupResponse = { backup: string | null; revision: number; updatedAt: string | null };
@@ -10,10 +10,10 @@ let pendingTimer: ReturnType<typeof setTimeout> | null = null;
 let lastLocalSnapshot = '';
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const jwt = await getAppwriteJwt();
+  const token = await getCloudSessionToken();
   const response = await fetch(`${API_URL}${path}`, {
     ...init,
-    headers: { 'content-type': 'application/json', authorization: `Bearer ${jwt}`, ...(init.headers || {}) },
+    headers: { 'content-type': 'application/json', authorization: `Bearer ${token}`, ...(init.headers || {}) },
     cache: 'no-store',
   });
   const body = await response.json().catch(() => ({})) as T & { error?: string };
