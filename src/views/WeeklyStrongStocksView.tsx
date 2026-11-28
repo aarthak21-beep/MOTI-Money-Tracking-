@@ -10,7 +10,7 @@ type WeekBar = { week: string; open?: number; high: number; low: number; close: 
 type WeeklyStock = {
   symbol: string; close: number; weeklyOpen?: number; weeklyHigh: number; weeklyLow: number;
   weeklyChange?: number; volumeRatio?: number; breakout: boolean; deliveryPct?: number;
-  status: 'STRONG' | 'WATCH' | 'AVOID'; score: number; week: string;
+  status: 'STRONG' | 'WATCH' | 'AVOID'; score: number; week: string; newStrong: boolean;
 };
 const weekStart = (value: string) => {
   const d = new Date(value + 'T00:00:00Z');
@@ -100,9 +100,20 @@ export const WeeklyStrongStocksView: React.FC = () => {
       const deliveryPct = latest.deliveryVolume > 0 ? latest.deliveryQty / latest.deliveryVolume * 100 : undefined;
       const nearHigh = latest.high > 0 && latest.close >= latest.high * 0.97;
       const strong = breakout && (weeklyChange ?? 0) >= 2 && (volumeRatio ?? 0) >= 1.2 && nearHigh;
+      // Compare the latest completed week with the preceding completed week using the same rules.
+      const priorBar = bars[bars.length - 2];
+      const priorBase = bars.slice(-6, -2);
+      const priorAvgVolume = priorBase.length === 4 ? priorBase.reduce((sum, b) => sum + b.volume, 0) / 4 : 0;
+      const priorChange = bars.length >= 3 && bars[bars.length - 3].close > 0
+        ? (priorBar.close / bars[bars.length - 3].close - 1) * 100 : undefined;
+      const priorBreakout = priorBase.length === 4 && priorBar.close > Math.max(...priorBase.map(b => b.high));
+      const priorVolumeRatio = priorAvgVolume > 0 ? priorBar.volume / priorAvgVolume : 0;
+      const priorNearHigh = priorBar.high > 0 && priorBar.close >= priorBar.high * 0.97;
+      const wasStrong = priorBase.length === 4 && priorBreakout && (priorChange ?? 0) >= 2 && priorVolumeRatio >= 1.2 && priorNearHigh;
+      const newStrong = strong && !wasStrong;
       const watch = !strong && (breakout || ((weeklyChange ?? -100) >= 1 && (volumeRatio ?? 0) >= 1.0 && nearHigh));
       const score = (breakout ? 35 : 0) + Math.min(25, Math.max(0, ((weeklyChange ?? 0) / 5) * 25)) + Math.min(25, Math.max(0, (((volumeRatio ?? 0) - 1) / 1) * 25)) + (nearHigh ? 15 : 0);
-      result.push({ symbol, close: latest.close, weeklyOpen: latest.open, weeklyHigh: latest.high, weeklyLow: latest.low, weeklyChange, volumeRatio, breakout, deliveryPct, status: strong ? 'STRONG' : watch ? 'WATCH' : 'AVOID', score: Math.round(score), week: latest.week });
+      result.push({ symbol, close: latest.close, weeklyOpen: latest.open, weeklyHigh: latest.high, weeklyLow: latest.low, weeklyChange, volumeRatio, breakout, deliveryPct, status: strong ? 'STRONG' : watch ? 'WATCH' : 'AVOID', score: Math.round(score), week: latest.week, newStrong });
     });
     return result.sort((a,b) => b.score - a.score || a.symbol.localeCompare(b.symbol));
   }, [rows]);
@@ -118,6 +129,22 @@ export const WeeklyStrongStocksView: React.FC = () => {
       {(['STRONG','WATCH','AVOID'] as const).map(status => <div key={status} className="rounded-xl border border-white/10 bg-[#0b1421] p-3"><p className="text-xs text-slate-400">{status}</p><p className="mt-1 text-2xl font-black text-white">{stocks.filter(s => s.status === status).length}</p></div>)}
       <div className="rounded-xl border border-white/10 bg-[#0b1421] p-3"><p className="text-xs text-slate-400">Complete weekly stocks</p><p className="mt-1 text-2xl font-black text-white">{stocks.length}</p></div>
     </div>
+    <section className="rounded-xl border border-emerald-300/15 bg-[#0b1421] p-4 space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div><h2 className="text-sm font-black text-white">Combined Weekly Report</h2><p className="text-[11px] text-slate-400">Swing Scanner + Smart Money Screener · Latest completed week</p></div>
+        <span className="rounded-md border border-emerald-300/20 bg-emerald-300/10 px-2 py-1 text-[10px] font-bold text-emerald-200">{stocks[0]?.week || '—'}</span>
+      </div>
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        <div className="rounded-lg bg-white/[0.035] p-3"><p className="text-[10px] text-slate-400">Strong this week</p><p className="text-xl font-black text-emerald-300">{stocks.filter(s => s.status === 'STRONG').length}</p></div>
+        <div className="rounded-lg bg-white/[0.035] p-3"><p className="text-[10px] text-slate-400">New Strong vs previous week</p><p className="text-xl font-black text-white">{stocks.filter(s => s.newStrong).length}</p></div>
+        <div className="rounded-lg bg-white/[0.035] p-3"><p className="text-[10px] text-slate-400">Weekly breakouts</p><p className="text-xl font-black text-white">{stocks.filter(s => s.breakout).length}</p></div>
+        <div className="rounded-lg bg-white/[0.035] p-3"><p className="text-[10px] text-slate-400">Delivery ≥ 50%</p><p className="text-xl font-black text-white">{stocks.filter(s => (s.deliveryPct ?? 0) >= 50).length}</p></div>
+      </div>
+      <div className="text-xs leading-6 text-slate-300">
+        <p><span className="font-semibold text-emerald-200">New Strong stocks:</span> {stocks.filter(s => s.newStrong).map(s => s.symbol).join(', ') || 'या आठवड्यात नवीन Strong stock नाही.'}</p>
+        <p className="text-slate-400">Previous-week comparison समान weekly breakout, 2% change, 1.2x volume आणि weekly high जवळ close या निकषांवर आहे. Delivery आकडे CSV मध्ये उपलब्ध असतील तेव्हाच मोजले जातात.</p>
+      </div>
+    </section>
     <div className="flex flex-wrap gap-2">
       {(['ALL','STRONG','WATCH','AVOID'] as const).map(status => <button key={status} onClick={() => setFilter(status)} className={`rounded-lg border px-3 py-2 text-xs font-bold ${filter === status ? 'border-emerald-300/30 bg-emerald-300/10 text-emerald-200' : 'border-white/10 bg-white/[0.03] text-slate-400'}`}>{status === 'ALL' ? 'All Stocks' : status}</button>)}
       <div className="relative min-w-[180px] flex-1"><Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-500"/><input value={query} onChange={e => setQuery(e.target.value)} placeholder="Search symbol..." className="w-full rounded-lg border border-white/10 bg-[#0b1421] py-2 pl-9 pr-3 text-sm text-white outline-none focus:border-emerald-300/40"/></div>
