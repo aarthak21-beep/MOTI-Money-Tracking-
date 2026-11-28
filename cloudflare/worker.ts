@@ -1641,34 +1641,38 @@ export default {
         `).run();
       const output = {};
       for (const scanner of ['swing', 'smart-money']) {
+        // Read only compact metadata. Never select the potentially huge data_json
+        // blobs here: D1 caps a single query result at 50 MB.
         const chunks = await env.MOTI_DB.prepare(
-          'SELECT chunk_key, data_json, updated_at FROM moti_scanner_data_chunks WHERE scanner = ?1 ORDER BY chunk_key'
+          `SELECT chunk_key, updated_at,
+             CASE WHEN json_valid(data_json) THEN json_array_length(data_json) ELSE -1 END AS row_count
+           FROM moti_scanner_data_chunks WHERE scanner = ?1 ORDER BY chunk_key`
         ).bind(scanner).all();
         let chunkRows = 0;
         const dates = [];
         let latestChunkUpdate = null;
         const invalidChunks = [];
         for (const chunk of (chunks.results || [])) {
-          try {
-            const rows = JSON.parse(chunk.data_json);
-            if (!Array.isArray(rows)) throw new Error('not an array');
-            chunkRows += rows.length;
-            dates.push(chunk.chunk_key);
-            if (!latestChunkUpdate || String(chunk.updated_at) > latestChunkUpdate) latestChunkUpdate = chunk.updated_at;
-          } catch {
+          if (Number(chunk.row_count) < 0) {
             invalidChunks.push(chunk.chunk_key);
+            continue;
           }
+          chunkRows += Number(chunk.row_count || 0);
+          dates.push(chunk.chunk_key);
+          if (!latestChunkUpdate || String(chunk.updated_at) > latestChunkUpdate) latestChunkUpdate = chunk.updated_at;
         }
         let legacyRows = 0;
         let legacyUpdatedAt = null;
         let legacyAvailable = true;
         try {
           const legacy = await env.MOTI_DB.prepare(
-            'SELECT data_json, updated_at FROM moti_scanner_data WHERE scanner = ?1'
+            `SELECT updated_at,
+               CASE WHEN json_valid(data_json) THEN json_array_length(data_json) ELSE -1 END AS row_count
+             FROM moti_scanner_data WHERE scanner = ?1`
           ).bind(scanner).first();
-          if (legacy?.data_json) {
-            const parsed = JSON.parse(legacy.data_json);
-            legacyRows = Array.isArray(parsed) ? parsed.length : 0;
+          if (legacy) {
+            legacyRows = Number(legacy.row_count) >= 0 ? Number(legacy.row_count) : 0;
+            if (Number(legacy.row_count) < 0) legacyAvailable = false;
             legacyUpdatedAt = legacy.updated_at || null;
           }
         } catch (error) {
