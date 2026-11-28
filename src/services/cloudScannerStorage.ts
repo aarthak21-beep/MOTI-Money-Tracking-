@@ -210,8 +210,9 @@ export const saveScannerDataSnapshot = async <T extends { date?: string }>(scann
   }
   if (!byDate.size) throw new Error('Refusing to replace scanner history with an empty snapshot.');
   for (const [date, rows] of byDate) {
-    for (const batch of splitScannerData(rows)) {
-      await request('/api/data', { method: 'PUT', body: JSON.stringify({ scanner, data: batch, mode: 'replace-date' }) });
+    const batches = splitScannerData(rows);
+    for (let index = 0; index < batches.length; index++) {
+      await request('/api/data', { method: 'PUT', body: JSON.stringify({ scanner, data: batches[index], mode: index === 0 ? 'replace-date' : 'merge' }) });
     }
   }
   await request('/api/data', { method: 'PUT', body: JSON.stringify({ scanner, data: { keepDates: Array.from(byDate.keys()) }, mode: 'prune' }) });
