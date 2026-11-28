@@ -4,16 +4,25 @@ import { getCloudSessionToken } from './pinAuth';
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const token = await getCloudSessionToken();
 
-  let response: Response;
-  try {
-    response = await fetch(`${API_URL}${path}`, {
-      ...init,
-      headers: { 'content-type': 'application/json', authorization: `Bearer ${token}`, ...(init.headers || {}) },
-      cache: 'no-store',
-    });
-  } catch (error) {
-    const detail = error instanceof Error ? error.message : String(error);
-    throw new Error(`Cloudflare request failed: ${detail}`);
+  let response: Response | undefined;
+  let lastError: unknown;
+  // Retry short-lived network/edge failures; do not retry HTTP responses such as 401/403.
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      response = await fetch(`${API_URL}${path}`, {
+        ...init,
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${token}`, ...(init.headers || {}) },
+        cache: 'no-store',
+      });
+      break;
+    } catch (error) {
+      lastError = error;
+      if (attempt < 2) await new Promise(resolve => setTimeout(resolve, 400 * (attempt + 1)));
+    }
+  }
+  if (!response) {
+    const detail = lastError instanceof Error ? lastError.message : String(lastError || 'Network request failed');
+    throw new Error(`Cloudflare request failed after 3 attempts: ${detail}`);
   }
 
   const body = await response.json().catch(() => ({})) as T & { error?: string; details?: string };
