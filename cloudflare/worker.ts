@@ -1620,6 +1620,25 @@ export default {
       if (request.method !== 'GET') return response({ error: 'Method not allowed' }, 405, origin);
       if (!env.MOTI_DB) return response({ error: 'MOTI_DB binding is missing' }, 500, origin);
       // Read-only audit: never inserts, updates, or deletes stored scanner rows.
+      try {
+        // Create empty schema if this database has never used scanner storage.
+        // These DDL statements do not alter or delete existing scanner records.
+        await env.MOTI_DB.prepare(`
+          CREATE TABLE IF NOT EXISTS moti_scanner_data (
+            scanner TEXT PRIMARY KEY NOT NULL,
+            data_json TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+          )
+        `).run();
+        await env.MOTI_DB.prepare(`
+          CREATE TABLE IF NOT EXISTS moti_scanner_data_chunks (
+            scanner TEXT NOT NULL,
+            chunk_key TEXT NOT NULL,
+            data_json TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            PRIMARY KEY (scanner, chunk_key)
+          )
+        `).run();
       const output = {};
       for (const scanner of ['swing', 'smart-money']) {
         const chunks = await env.MOTI_DB.prepare(
@@ -1668,6 +1687,9 @@ export default {
         };
       }
       return response({ ok: true, readOnly: true, auditedAt: new Date().toISOString(), scanners: output }, 200, origin);
+      } catch (error) {
+        return response({ error: 'Read-only audit failed: ' + String(error?.message || error) }, 500, origin);
+      }
     }
 
     if (url.pathname !== '/api/data') {
