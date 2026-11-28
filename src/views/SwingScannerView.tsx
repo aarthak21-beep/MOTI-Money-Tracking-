@@ -646,8 +646,9 @@ export const SwingScannerView: React.FC = () => {
     }
     if (incoming.length) {
       try {
-        const merged = compactScannerRows(mergeRows(records, incoming));
-        if (!merged.length) throw new Error('₹1,000–₹2,900 price range मध्ये latest EQ stocks सापडले नाहीत; जुना data सुरक्षित ठेवला.');
+        const combined = mergeRows(records, incoming);
+        const merged = compactScannerRows(combined);
+        if (merged === combined || !merged.length) throw new Error('₹1,000–₹2,900 price range मध्ये latest EQ stocks सापडले नाहीत; जुना data सुरक्षित ठेवला.');
         await saveScannerDataSnapshot('swing', merged);
         setRecords(merged);
         setMessage(incoming.length + ' stock rows import झाले आणि D1 मध्ये save झाले. Reports: ' + Array.from(new Set(foundTypes)).join(', '));
