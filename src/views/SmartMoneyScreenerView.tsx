@@ -177,8 +177,7 @@ const weekStartKey = (value: string) => {
   return date.toISOString().slice(0, 10);
 };
 const completedWeekCutoff = () => {
-  const date = new Date();
-  const day = date.getDay();
+  const date = new Date();  const day = date.getDay();
   date.setDate(date.getDate() - ((day + 6) % 7) + (day === 0 || day === 6 ? 7 : 0));
   return date.getFullYear() + '-' + String(date.getMonth() + 1).padStart(2, '0') + '-' + String(date.getDate()).padStart(2, '0');
 };
@@ -230,8 +229,10 @@ export const SmartMoneyScreenerView: React.FC = () => {
     })();
     return () => { active = false; };
   }, []);
+  // Build and sort the symbol history index once; the screener's analytics panels share it.
+  const groupedHistory = useMemo(() => groupBySymbol(rows), [rows]);
   const analytics = useMemo(() => {
-    const groups = groupBySymbol(rows);
+    const groups = groupedHistory;
     const latest: StockRow[] = [];
     groups.forEach(history => { if (history.length) latest.push(history[history.length - 1]); });
     const marketSessionsByWeek = new Map<string, Set<string>>();
@@ -332,9 +333,9 @@ export const SmartMoneyScreenerView: React.FC = () => {
       return { ...r, turnoverValue, avgVolume, volumeRatio, change, trend5d, weeklyOpen: latestWeek?.open, weeklyHigh: latestWeek?.high, weeklyLow: latestWeek?.low, weeklyClose: latestWeek?.close, weeklyChange, weeklyBreakout, weeklyVolumeRatio, delivery, accumulation, distribution, breakout, signal, score: Math.round(score), availableScore, highVolumeDays, tightHighVolumeDays, footprintSampleDays, footprintChange3d, footprintScore };
     }).filter(r => !isLikelyEtf(r.symbol) && r.close >= 1000 && r.close <= 2900 && r.turnoverValue >= 10000000)
       .sort((a, b) => b.score - a.score);
-  }, [rows]);
+  }, [rows, groupedHistory]);
   const deliveryMap = useMemo(() => {
-    const groups = groupBySymbol(rows);
+    const groups = groupedHistory;
     return analytics.map(stock => {
       const history = (groups.get(stock.symbol) || []).map(day => ({
         delivery: day.deliveryPct ?? (day.deliveryQty !== undefined && day.volume > 0 ? day.deliveryQty / day.volume * 100 : undefined),
@@ -357,10 +358,9 @@ export const SmartMoneyScreenerView: React.FC = () => {
         : 0;
       const watch = recent.length >= 3 && (latest?.delivery || 0) >= 50 && (averageDelivery || 0) >= 45 && risingDays >= 2;
       return { ...stock, deliveryDays: recent.length, latestDelivery: latest?.delivery, averageDelivery, deliveryChange, qtyChange, risingDays, deliveryScore: score, deliveryWatch: watch };
-    }).filter(stock => stock.deliveryDays > 0).sort((a, b) => b.deliveryScore - a.deliveryScore);
-  }, [rows, analytics]);
+    }).filter(stock => stock.deliveryDays > 0).sort((a, b) => b.deliveryScore - a.deliveryScore);  }, [groupedHistory, analytics]);
   const preBreakoutRadar = useMemo(() => {
-    const groups = groupBySymbol(rows);
+    const groups = groupedHistory;
     return analytics.map(stock => {
       const history = groups.get(stock.symbol) || [];
       // Use only the five dated sessions strictly before the latest row; never include today's high.
@@ -387,7 +387,7 @@ export const SmartMoneyScreenerView: React.FC = () => {
       const stage = confirmed ? (extended ? 'Breakout Confirmed · Extended' : 'Breakout Confirmed') : score >= 65 ? 'Near Breakout' : score >= 40 ? 'Early Watch' : 'Low setup';
       return { ...stock, resistance, rangePct, distanceToResistance, preBreakoutScore: Math.min(100, score), preBreakoutStage: stage, preBreakoutEligible: score >= 30 || confirmed };
     }).filter(stock => stock.preBreakoutEligible).sort((a, b) => b.preBreakoutScore - a.preBreakoutScore);
-  }, [rows, analytics]);
+  }, [groupedHistory, analytics]);
   const superTen = useMemo(() => analytics.slice().sort((a, b) => b.score - a.score).slice(0, 10), [analytics]);
   const powerSignals = useMemo(() => {
     const groups = groupBySymbol(rows);
