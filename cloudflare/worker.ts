@@ -1805,7 +1805,7 @@ export default {
       }
       const updatedAt = new Date().toISOString();
 
-      if ((scanner === 'swing' || scanner === 'smart-money') && (payload.mode === 'replace' || payload.mode === 'merge')) {
+      if ((scanner === 'swing' || scanner === 'smart-money') && (payload.mode === 'replace' || payload.mode === 'merge' || payload.mode === 'replace-date' || payload.mode === 'prune')) {
         await env.MOTI_DB.prepare(`
           CREATE TABLE IF NOT EXISTS moti_scanner_data_chunks (
             scanner TEXT NOT NULL,
@@ -1846,7 +1846,7 @@ export default {
         ).bind(scanner).run();
       }
 
-      if ((scanner === 'swing' || scanner === 'smart-money') && payload.mode === 'merge') {
+      if ((scanner === 'swing' || scanner === 'smart-money') && (payload.mode === 'merge' || payload.mode === 'replace-date')) {
         if (!Array.isArray(payload.data) || payload.data.length === 0) {
           return response({
             error: 'No Swing rows supplied for D1 merge.'
@@ -1887,9 +1887,9 @@ export default {
           )
         `).run();
         for (const [date, incomingRows] of byDate) {
-          const existing = await env.MOTI_DB.prepare(
+          const existing = payload.mode === 'merge' ? await env.MOTI_DB.prepare(
             'SELECT data_json FROM moti_scanner_data_chunks WHERE scanner = ?1 AND chunk_key = ?2'
-          ).bind(scanner, date).first();
+          ).bind(scanner, date).first() : null;
           let oldRows = [];
           if (existing?.data_json) {
             try {
@@ -1921,6 +1921,20 @@ export default {
           ).bind(scanner, date, json, updatedAt).run();
         }
         return response({ ok: true, scanner, updatedAt, chunksSaved: byDate.size }, 200, origin);
+      }
+
+      if ((scanner === 'swing' || scanner === 'smart-money') && payload.mode === 'prune') {
+        const keepDates = payload.data?.keepDates;
+        if (!Array.isArray(keepDates) || keepDates.length === 0 || keepDates.length > 60 || keepDates.some(date => !/^\\d{4}-\\d{2}-\\d{2}$/.test(String(date)))) {
+          return response({ error: 'Invalid retained-date list; refusing to prune scanner history.' }, 400, origin);
+        }
+        const placeholders = keepDates.map((_, index) => '?' + (index + 2)).join(', ');
+        await env.MOTI_DB.prepare(
+          'DELETE FROM moti_scanner_data_chunks WHERE scanner = ?1 AND chunk_key NOT IN (' + placeholders + ')'
+        ).bind(scanner, ...keepDates).run();
+        // All replacement date chunks have been written before this point.
+        await env.MOTI_DB.prepare('DELETE FROM moti_scanner_data WHERE scanner = ?1').bind(scanner).run();
+        return response({ ok: true, scanner, retainedDates: keepDates.length, pruned: true, updatedAt }, 200, origin);
       }
 
       await env.MOTI_DB.prepare(
