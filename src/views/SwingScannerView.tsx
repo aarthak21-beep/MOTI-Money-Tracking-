@@ -3,7 +3,7 @@ import { Activity, Upload, RefreshCw, FileSpreadsheet, Info, Download, Trash2 } 
 import { loadScannerData, saveScannerData } from '../services/cloudScannerStorage';
 
 type DailyRow = {
-  date: string; symbol: string; series?: string; close?: number; prevClose?: number;
+  date: string; symbol: string; series?: string; open?: number; close?: number; prevClose?: number;
   high?: number; low?: number; volume?: number; avgWeekVolume?: number;
   volumeMultiple?: number; pctChange?: number; sources: string[];
 };
@@ -177,6 +177,7 @@ const parseBhavcopy = (text: string, date: string): DailyRow[] => {
   // Classic headers include leading spaces (e.g. " SERIES", " CLOSE_PRICE").
   const symbolCol = idx('tckrsymb', 'symbol');
   const seriesCol = idx('sctysrs', 'series');
+  const openCol = idx('opnpric', 'openprice', 'open');
   const highCol = idx('hghpric', 'highprice', 'high');
   const lowCol = idx('lwpric', 'lowprice', 'low');
   const closeCol = idx('clspric', 'closeprice', 'close');
@@ -191,7 +192,7 @@ const parseBhavcopy = (text: string, date: string): DailyRow[] => {
     if (!/^[A-Z0-9&.-]{1,30}$/.test(symbol) || !['EQ', 'BE'].includes(series)) return [];
     const close = num(c[closeCol]), prevClose = num(c[prevCol]);
     const pctChange = close !== undefined && prevClose ? ((close / prevClose) - 1) * 100 : undefined;
-    return [{ date, symbol, series, close, prevClose, high: num(c[highCol]), low: num(c[lowCol]), volume: num(c[volumeCol]), pctChange, sources: ['bhavcopy'] }];
+    return [{ date, symbol, series, open: openCol >= 0 ? num(c[openCol]) : undefined, close, prevClose, high: num(c[highCol]), low: num(c[lowCol]), volume: num(c[volumeCol]), pctChange, sources: ['bhavcopy'] }];
   }).filter(r => r.close !== undefined && r.high !== undefined && r.low !== undefined);
 };
 
@@ -212,6 +213,18 @@ const mergeRows = (oldRows: DailyRow[], newRows: DailyRow[]) => {
     } as DailyRow : row);
   });
   return Array.from(map.values()).sort((a, b) => a.date.localeCompare(b.date) || a.symbol.localeCompare(b.symbol)).slice(-30000);
+};
+const weekStartKey = (value: string) => {
+  const date = new Date(value + 'T00:00:00Z');
+  const day = date.getUTCDay();
+  date.setUTCDate(date.getUTCDate() - ((day + 6) % 7));
+  return date.toISOString().slice(0, 10);
+};
+const completedWeekCutoff = () => {
+  const date = new Date(todayLocal() + 'T00:00:00Z');
+  const day = date.getUTCDay();
+  date.setUTCDate(date.getUTCDate() - ((day + 6) % 7) + (day === 0 || day === 6 ? 7 : 0));
+  return date.toISOString().slice(0, 10);
 };
 const money = (v?: number) => v === undefined ? '—' : '₹' + v.toLocaleString('en-IN', { maximumFractionDigits: 2 });
 const pct = (v?: number) => v === undefined ? '—' : (v > 0 ? '+' : '') + v.toFixed(2) + '%';
@@ -300,10 +313,40 @@ export const SwingScannerView: React.FC = () => {
         (r.pctChange ?? -Infinity) >= 4 &&
         r.close !== undefined && r.close >= 1000 && r.close <= 2900
       );
-      const first = bhavcopyRows.length >= 6 ? bhavcopyRows[bhavcopyRows.length - 6] : undefined;
-      const weeklyChange = bhavcopyRows.length >= 6 && first?.close
-        ? ((latest.close! / first.close) - 1) * 100
-        : undefined;
+      // Aggregate daily rows into completed Monday-Friday weekly OHLCV candles.
+      // The in-progress current week is excluded until the weekend to avoid partial-week signals.
+      const weekGroups = new Map<string, DailyRow[]>();
+      bhavcopyRows.forEach(row => {
+        const key = weekStartKey(row.date);
+        const group = weekGroups.get(key) || [];
+        group.push(row); weekGroups.set(key, group);
+      });
+      const weeklyBars = Array.from(weekGroups.entries())
+        .filter(([key]) => key < completedWeekCutoff())
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([week, days]) => {
+          const ordered = days.slice().sort((a, b) => a.date.localeCompare(b.date));
+          return {
+            week, open: ordered[0].open ?? ordered[0].prevClose,
+            high: Math.max(...ordered.map(r => r.high!)),
+            low: Math.min(...ordered.map(r => r.low!)),
+            close: ordered[ordered.length - 1].close!,
+            volume: ordered.every(r => r.volume !== undefined) ? ordered.reduce((sum, r) => sum + (r.volume || 0), 0) : undefined
+          };
+        });
+      const latestWeek = weeklyBars[weeklyBars.length - 1];
+      const previousWeeks = weeklyBars.slice(0, -1);
+      const previousWeek = previousWeeks[previousWeeks.length - 1];
+      const weeklyChange = latestWeek && previousWeek && previousWeek.close > 0
+        ? ((latestWeek.close / previousWeek.close) - 1) * 100 : undefined;
+      const weeklyBreakoutBase = previousWeeks.slice(-4);
+      const weeklyBreakout = !!latestWeek && weeklyBreakoutBase.length === 4 &&
+        latestWeek.close > Math.max(...weeklyBreakoutBase.map(bar => bar.high));
+      const previousWeeklyVolumes = previousWeeks.slice(-4).map(bar => bar.volume);
+      const averageWeeklyVolume = previousWeeklyVolumes.length === 4 && previousWeeklyVolumes.every(v => v !== undefined)
+        ? previousWeeklyVolumes.reduce((sum, value) => sum + (value || 0), 0) / 4 : undefined;
+      const weeklyVolumeMultiple = latestWeek?.volume !== undefined && averageWeeklyVolume !== undefined && averageWeeklyVolume > 0
+        ? latestWeek.volume / averageWeeklyVolume : undefined;
 
       // Only calculate a range when the stock has a row for every one of the
       // immediately preceding market-wide Bhavcopy sessions (no selective Top 20 gaps).
@@ -483,7 +526,7 @@ export const SwingScannerView: React.FC = () => {
           : 'No breakout';
       const weekly = weeklyChange ?? 0;
       const today = pctToday ?? 0;
-      const strongSetup = hasMediumBreakout && weekly >= 3 && (volume ?? 0) >= 1.5 && today <= 5;
+      const strongSetup = hasMediumBreakout && weeklyBreakout && weekly >= 3 && (weeklyVolumeMultiple ?? 0) >= 1.2 && (volume ?? 0) >= 1.5 && today <= 5;
       const accumulationSetup = tighteningBase && weekly <= 8 && today <= 5 && (volume === undefined || volume <= 1.3);
       const breakoutWatch = nearBreakout || (mediumBoxes.some(r => r.inside) && (basePosition ?? 0) >= 0.6);
 
@@ -491,12 +534,14 @@ export const SwingScannerView: React.FC = () => {
         ? 'Avoid / Extended'
         : strongSetup
           ? 'Strong Setup'
-          : breakoutWatch
-            ? 'Breakout Watch'
-            : accumulationSetup
-              ? 'Accumulation / Base'
-              : 'No Setup';
-      return { symbol, series, close: latest.close, weeklyChange, volumeMultiple: volume, volumeConfirmation, breakoutStrength, bestBreakoutMargin, retestSignal, retestLevel, retestQuality, retestQualityScore, breakoutFailureSignal, consolidationBreakoutSignal, volumeDryUpSignal, breakoutRanges, sources: sourceSet, pctToday, qualifiedBefore, setup };
+          : weeklyBreakout
+            ? 'Weekly Breakout Watch'
+            : breakoutWatch
+              ? 'Breakout Watch'
+              : accumulationSetup
+                ? 'Accumulation / Base'
+                : 'No Setup';
+      return { symbol, series, close: latest.close, weeklyChange, weeklyOpen: latestWeek?.open, weeklyHigh: latestWeek?.high, weeklyLow: latestWeek?.low, weeklyClose: latestWeek?.close, weeklyBreakout, weeklyVolumeMultiple, volumeMultiple: volume, volumeConfirmation, breakoutStrength, bestBreakoutMargin, retestSignal, retestLevel, retestQuality, retestQualityScore, breakoutFailureSignal, consolidationBreakoutSignal, volumeDryUpSignal, breakoutRanges, sources: sourceSet, pctToday, qualifiedBefore, setup };
     }).filter((item): item is NonNullable<typeof item> =>
       item !== null &&
       item.qualifiedBefore &&
@@ -696,7 +741,7 @@ export const SwingScannerView: React.FC = () => {
       <div className="overflow-x-auto">
         <table className="w-full min-w-[1150px] text-left text-xs">
           <thead className="bg-[#080f1b] text-[10px] uppercase text-slate-400">
-            <tr>{[{label:'Stock',key:'symbol'},{label:'Setup',key:'setup'},{label:'Latest Close',key:'close'},{label:'5-Day Move',key:'weeklyChange'},{label:'Volume vs 1W Avg',key:'volumeMultiple'},{label:'Breakout Strength',key:'breakoutStrength'},{label:'Volume Confirmation',key:'volumeConfirmation'},{label:'Retest Signal',key:'retestSignal'},{label:'Retest Quality',key:'retestQuality'},{label:'Breakout Failure',key:'breakoutFailureSignal'},{label:'Consolidation Breakout',key:'consolidationBreakoutSignal'},{label:'Volume Dry-up',key:'volumeDryUpSignal'},{label:'Range Breakout 5/10/20',key:'breakout'},{label:'Darvas Box 5/10/20',key:'darvas'},{label:'Today %',key:'pctToday'},{label:'Report Sources',key:'sources'},{label:'Delete',key:'delete'}].map(col => <th key={col.key} className="px-3 py-3"><button type="button" onClick={() => toggleSort(col.key)} className="whitespace-nowrap text-left font-bold hover:text-emerald-300 focus:text-emerald-300" title="Sort this column">{col.label}{sortIndicator(col.key)}</button></th>)}</tr>
+            <tr>{[{label:'Stock',key:'symbol'},{label:'Setup',key:'setup'},{label:'Latest Close',key:'close'},{label:'Completed Week Change',key:'weeklyChange'},{label:'Weekly Candle O/H/L/C',key:'weeklyCandle'},{label:'Weekly 4W Breakout',key:'weeklyBreakout'},{label:'Weekly Volume vs 4W Avg',key:'weeklyVolumeMultiple'},{label:'Daily Volume vs 1W Avg',key:'volumeMultiple'},{label:'Breakout Strength',key:'breakoutStrength'},{label:'Volume Confirmation',key:'volumeConfirmation'},{label:'Retest Signal',key:'retestSignal'},{label:'Retest Quality',key:'retestQuality'},{label:'Breakout Failure',key:'breakoutFailureSignal'},{label:'Consolidation Breakout',key:'consolidationBreakoutSignal'},{label:'Volume Dry-up',key:'volumeDryUpSignal'},{label:'Range Breakout 5/10/20',key:'breakout'},{label:'Darvas Box 5/10/20',key:'darvas'},{label:'Today %',key:'pctToday'},{label:'Report Sources',key:'sources'},{label:'Delete',key:'delete'}].map(col => <th key={col.key} className="px-3 py-3"><button type="button" onClick={() => toggleSort(col.key)} className="whitespace-nowrap text-left font-bold hover:text-emerald-300 focus:text-emerald-300" title="Sort this column">{col.label}{sortIndicator(col.key)}</button></th>)}</tr>
           </thead>
           <tbody className="divide-y divide-[#1e2e4f]/60">
             {visibleCandidates.map(item => <tr key={item.symbol} className="hover:bg-white/[0.03]">
@@ -704,6 +749,9 @@ export const SwingScannerView: React.FC = () => {
               <td className="px-3 py-3"><span className={item.setup === 'Strong Setup' ? 'rounded-md bg-emerald-300/15 px-2 py-1 font-bold text-emerald-300' : item.setup === 'Avoid / Extended' ? 'rounded-md bg-rose-300/10 px-2 py-1 font-semibold text-rose-300' : 'rounded-md bg-amber-300/10 px-2 py-1 font-semibold text-amber-200'}>{item.setup}</span></td>
               <td className="px-3 py-3 text-white">{money(item.close)}</td>
               <td className={'px-3 py-3 font-bold ' + ((item.weeklyChange ?? 0) >= 0 ? 'text-emerald-300' : 'text-rose-300')}>{pct(item.weeklyChange)}</td>
+              <td className="px-3 py-3 text-slate-300">{item.weeklyOpen === undefined ? '—' : [item.weeklyOpen, item.weeklyHigh, item.weeklyLow, item.weeklyClose].map(v => money(v)).join(' / ')}</td>
+              <td className="px-3 py-3">{item.weeklyBreakout ? <span className="font-bold text-emerald-300">Confirmed</span> : <span className="text-slate-500">No / Need 4W</span>}</td>
+              <td className="px-3 py-3 text-cyan-200">{item.weeklyVolumeMultiple === undefined ? '—' : item.weeklyVolumeMultiple.toFixed(2) + 'x'}</td>
               <td className="px-3 py-3 text-cyan-200">{item.volumeMultiple === undefined ? '—' : item.volumeMultiple.toFixed(2) + 'x'}</td>
               <td className="px-3 py-3"><span className={item.breakoutStrength === 'Strong' ? 'font-bold text-emerald-300' : item.breakoutStrength === 'Medium' ? 'font-semibold text-amber-200' : item.breakoutStrength === 'Weak' ? 'text-orange-300' : 'text-slate-400'}>{item.breakoutStrength}</span>{item.bestBreakoutMargin !== undefined && <span className="ml-1 text-[10px] text-slate-500">(+{item.bestBreakoutMargin.toFixed(2)}%)</span>}</td>
               <td className="px-3 py-3"><span className={item.volumeConfirmation === 'Confirmed' ? 'font-bold text-emerald-300' : item.volumeConfirmation === 'Average' ? 'text-amber-200' : item.volumeConfirmation === 'Low' ? 'text-orange-300' : 'text-slate-500'}>{item.volumeConfirmation}</span></td>
@@ -726,6 +774,7 @@ export const SwingScannerView: React.FC = () => {
     </div>
     <div className="rounded-xl border border-[#1e2e4f] bg-[#0d1527] p-4"><div className="flex items-center gap-2 text-xs font-bold text-cyan-200"><Info className="h-4 w-4" /> Data notes</div>
       <ul className="mt-2 list-disc space-y-1 pl-4 text-[11px] leading-5 text-slate-400">
+        <li>Weekly OHLCV candles रोजच्या NSE Bhavcopy मधून Monday-Friday एकत्र करून तयार होतात. चालू अपूर्ण आठवडा वगळला जातो; Weekly breakout साठी मागील ४ पूर्ण आठवड्यांचे high आवश्यक आहेत.</li>
         <li>डेटा फक्त तू upload केलेल्या NSE reports मधून येतो; scanner live NSE prices fetch करत नाही.</li>
         <li>Reports D1 cloud database मध्ये save होतात; वेगळ्या browser/device वरूनही त्याच account ने history मिळते.</li>
         <li>Breakout Strength हे सर्व उपलब्ध 5D/10D/20D breakouts पैकी close संबंधित range high च्या किती टक्के वर आहे यावर ठरते: 1% किंवा जास्त Strong, 0.30% ते 0.99% Medium, आणि 0% ते 0.29% Weak. हे scanner चे descriptive thresholds आहेत, हमी किंवा prediction नाही.</li>
