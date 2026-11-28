@@ -394,11 +394,13 @@ async function runWeeklyNseImport(env, options = {}) {
   cutoffDate.setUTCDate(cutoffDate.getUTCDate() - 42);
   const retentionCutoff = cutoffDate.toISOString().slice(0, 10);
   for (const scanner of ['swing', 'smart-money']) {
-    const recentChunks = await env.MOTI_DB.prepare(
-      'SELECT chunk_key, data_json FROM moti_scanner_data_chunks WHERE scanner = ?1 AND chunk_key >= ?2 AND chunk_key <= ?3 ORDER BY chunk_key'
+    const recentChunkKeys = await env.MOTI_DB.prepare(
+      'SELECT chunk_key FROM moti_scanner_data_chunks WHERE scanner = ?1 AND chunk_key >= ?2 AND chunk_key <= ?3 ORDER BY chunk_key'
     ).bind(scanner, retentionCutoff, latestImportedDate).all();
-    const latestChunk = (recentChunks.results || []).find(item => item.chunk_key === latestImportedDate);
-    if (!latestChunk) continue;
+    const latestChunk = await env.MOTI_DB.prepare(
+      'SELECT data_json FROM moti_scanner_data_chunks WHERE scanner = ?1 AND chunk_key = ?2'
+    ).bind(scanner, latestImportedDate).first();
+    if (!latestChunk?.data_json) continue;
     let latestRows;
     try { latestRows = JSON.parse(latestChunk.data_json); } catch { throw new Error(scanner + ' latest imported chunk is invalid; retention cleanup cancelled.'); }
     const eligibleSymbols = new Set((Array.isArray(latestRows) ? latestRows : [])
@@ -410,21 +412,25 @@ async function runWeeklyNseImport(env, options = {}) {
       continue;
     }
     const retainedDates = [];
-    for (const chunk of (recentChunks.results || [])) {
+    for (const chunkRef of (recentChunkKeys.results || [])) {
+      const chunk = await env.MOTI_DB.prepare(
+        'SELECT data_json FROM moti_scanner_data_chunks WHERE scanner = ?1 AND chunk_key = ?2'
+      ).bind(scanner, chunkRef.chunk_key).first();
+      if (!chunk?.data_json) continue;
       let chunkRows;
-      try { chunkRows = JSON.parse(chunk.data_json); } catch { throw new Error(scanner + ' chunk ' + chunk.chunk_key + ' is invalid; retention cleanup cancelled.'); }
+      try { chunkRows = JSON.parse(chunk.data_json); } catch { throw new Error(scanner + ' chunk ' + chunkRef.chunk_key + ' is invalid; retention cleanup cancelled.'); }
       const filtered = (Array.isArray(chunkRows) ? chunkRows : []).filter(row =>
         String(row.series || '').toUpperCase() === 'EQ' && eligibleSymbols.has(String(row.symbol || '').toUpperCase())
       );
       if (!filtered.length) {
-        await env.MOTI_DB.prepare('DELETE FROM moti_scanner_data_chunks WHERE scanner = ?1 AND chunk_key = ?2').bind(scanner, chunk.chunk_key).run();
+        await env.MOTI_DB.prepare('DELETE FROM moti_scanner_data_chunks WHERE scanner = ?1 AND chunk_key = ?2').bind(scanner, chunkRef.chunk_key).run();
         continue;
       }
       const json = JSON.stringify(filtered);
       await env.MOTI_DB.prepare(
         'UPDATE moti_scanner_data_chunks SET data_json = ?3, updated_at = ?4 WHERE scanner = ?1 AND chunk_key = ?2'
-      ).bind(scanner, chunk.chunk_key, json, updatedAt).run();
-      retainedDates.push(chunk.chunk_key);
+      ).bind(scanner, chunkRef.chunk_key, json, updatedAt).run();
+      retainedDates.push(chunkRef.chunk_key);
     }
     await env.MOTI_DB.prepare(
       'DELETE FROM moti_scanner_data_chunks WHERE scanner = ?1 AND (chunk_key < ?2 OR chunk_key > ?3)'
