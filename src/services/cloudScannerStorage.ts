@@ -36,16 +36,22 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 export const loadScannerData = async <T,>(scanner: string): Promise<T | null> => {
   if (scanner === 'swing' || scanner === 'smart-money') {
     const rows: unknown[] = [];
-    let offset = 0;
-    let legacyMigrationBlocked = false;
-    do {
-      const result = await request<{ data: unknown[] | null; nextOffset?: number | null; legacyMigrationBlocked?: boolean }>(
-        `/api/data?scanner=${encodeURIComponent(scanner)}&offset=${offset}`
-      );
-      if (offset === 0) legacyMigrationBlocked = Boolean(result.legacyMigrationBlocked);
-      if (Array.isArray(result.data)) rows.push(...result.data);
-      offset = result.nextOffset ?? -1;
-    } while (offset >= 0);
+    const basePath = `/api/data?scanner=${encodeURIComponent(scanner)}&offset=`;
+    const first = await request<{ data: unknown[] | null; nextOffset?: number | null; totalChunks?: number; legacyMigrationBlocked?: boolean }>(basePath + '0');
+    let legacyMigrationBlocked = Boolean(first.legacyMigrationBlocked);
+    if (Array.isArray(first.data)) rows.push(...first.data);
+
+    // The Worker reports the chunk count on page one. Fetch remaining small
+    // pages in bounded parallel batches instead of waiting for every page serially.
+    const offsets: number[] = [];
+    const totalChunks = Number(first.totalChunks || 0);
+    for (let offset = first.nextOffset ?? -1; offset >= 0 && offset < totalChunks; offset += 3) offsets.push(offset);
+    for (let index = 0; index < offsets.length; index += 3) {
+      const pages = await Promise.all(offsets.slice(index, index + 3).map(offset =>
+        request<{ data: unknown[] | null }>(basePath + String(offset))
+      ));
+      for (const page of pages) if (Array.isArray(page.data)) rows.push(...page.data);
+    }
 
     if (scanner === 'swing' && legacyMigrationBlocked) {
       // A clear is global: remove stale browser-only copies on every device
