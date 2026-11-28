@@ -212,7 +212,7 @@ const mergeRows = (oldRows: DailyRow[], newRows: DailyRow[]) => {
       sources: Array.from(new Set([...(old.sources || []), ...(row.sources || [])]))
     } as DailyRow : row);
   });
-  return Array.from(map.values()).sort((a, b) => a.date.localeCompare(b.date) || a.symbol.localeCompare(b.symbol)).slice(-30000);
+  return Array.from(map.values()).sort((a, b) => a.date.localeCompare(b.date) || a.symbol.localeCompare(b.symbol));
 };
 const weekStartKey = (value: string) => {
   const date = new Date(value + 'T00:00:00Z');
