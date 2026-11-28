@@ -386,6 +386,59 @@ async function runWeeklyNseImport(env, options = {}) {
     summary.rowsImported += swingRows.length + smartRows.length;
   }
   if (!summary.datesImported.length) throw new Error('Weekly NSE import saved no dates. ' + JSON.stringify(summary));
+
+  // Retain only six weeks of EQ history for symbols whose latest imported close
+  // is between ₹1,000 and ₹2,900. Apply only after the latest-date chunk exists.
+  const latestImportedDate = summary.datesImported.slice().sort().pop();
+  const cutoffDate = new Date(latestImportedDate + 'T00:00:00Z');
+  cutoffDate.setUTCDate(cutoffDate.getUTCDate() - 42);
+  const retentionCutoff = cutoffDate.toISOString().slice(0, 10);
+  for (const scanner of ['swing', 'smart-money']) {
+    const recentChunkKeys = await env.MOTI_DB.prepare(
+      'SELECT chunk_key FROM moti_scanner_data_chunks WHERE scanner = ?1 AND chunk_key >= ?2 AND chunk_key <= ?3 ORDER BY chunk_key'
+    ).bind(scanner, retentionCutoff, latestImportedDate).all();
+    const latestChunk = await env.MOTI_DB.prepare(
+      'SELECT data_json FROM moti_scanner_data_chunks WHERE scanner = ?1 AND chunk_key = ?2'
+    ).bind(scanner, latestImportedDate).first();
+    if (!latestChunk?.data_json) continue;
+    let latestRows;
+    try { latestRows = JSON.parse(latestChunk.data_json); } catch { throw new Error(scanner + ' latest imported chunk is invalid; retention cleanup cancelled.'); }
+    const eligibleSymbols = new Set((Array.isArray(latestRows) ? latestRows : [])
+      .filter(row => String(row.series || '').toUpperCase() === 'EQ' && Number(row.close) >= 1000 && Number(row.close) <= 2900)
+      .map(row => String(row.symbol || '').toUpperCase()).filter(Boolean));
+    if (!eligibleSymbols.size) {
+      summary.retentionSkipped = summary.retentionSkipped || [];
+      summary.retentionSkipped.push(scanner + ': no EQ stocks in ₹1,000–₹2,900 on ' + latestImportedDate + '; existing history preserved.');
+      continue;
+    }
+    const retainedDates = [];
+    for (const chunkRef of (recentChunkKeys.results || [])) {
+      const chunk = await env.MOTI_DB.prepare(
+        'SELECT data_json FROM moti_scanner_data_chunks WHERE scanner = ?1 AND chunk_key = ?2'
+      ).bind(scanner, chunkRef.chunk_key).first();
+      if (!chunk?.data_json) continue;
+      let chunkRows;
+      try { chunkRows = JSON.parse(chunk.data_json); } catch { throw new Error(scanner + ' chunk ' + chunkRef.chunk_key + ' is invalid; retention cleanup cancelled.'); }
+      const filtered = (Array.isArray(chunkRows) ? chunkRows : []).filter(row =>
+        String(row.series || '').toUpperCase() === 'EQ' && eligibleSymbols.has(String(row.symbol || '').toUpperCase())
+      );
+      if (!filtered.length) {
+        await env.MOTI_DB.prepare('DELETE FROM moti_scanner_data_chunks WHERE scanner = ?1 AND chunk_key = ?2').bind(scanner, chunkRef.chunk_key).run();
+        continue;
+      }
+      const json = JSON.stringify(filtered);
+      await env.MOTI_DB.prepare(
+        'UPDATE moti_scanner_data_chunks SET data_json = ?3, updated_at = ?4 WHERE scanner = ?1 AND chunk_key = ?2'
+      ).bind(scanner, chunkRef.chunk_key, json, updatedAt).run();
+      retainedDates.push(chunkRef.chunk_key);
+    }
+    await env.MOTI_DB.prepare(
+      'DELETE FROM moti_scanner_data_chunks WHERE scanner = ?1 AND (chunk_key < ?2 OR chunk_key > ?3)'
+    ).bind(scanner, retentionCutoff, latestImportedDate).run();
+    await env.MOTI_DB.prepare('DELETE FROM moti_scanner_data WHERE scanner = ?1').bind(scanner).run();
+    summary.retention = summary.retention || {};
+    summary.retention[scanner] = { eligibleSymbols: eligibleSymbols.size, retainedDates: retainedDates.length, cutoff: retentionCutoff, latestDate: latestImportedDate };
+  }
   await env.MOTI_DB.prepare(`CREATE TABLE IF NOT EXISTS moti_nse_weekly_import_log (
     id INTEGER PRIMARY KEY AUTOINCREMENT, ran_at TEXT NOT NULL, summary_json TEXT NOT NULL
   )`).run();
@@ -1805,7 +1858,7 @@ export default {
       }
       const updatedAt = new Date().toISOString();
 
-      if ((scanner === 'swing' || scanner === 'smart-money') && (payload.mode === 'replace' || payload.mode === 'merge')) {
+      if ((scanner === 'swing' || scanner === 'smart-money') && (payload.mode === 'replace' || payload.mode === 'merge' || payload.mode === 'replace-date' || payload.mode === 'prune')) {
         await env.MOTI_DB.prepare(`
           CREATE TABLE IF NOT EXISTS moti_scanner_data_chunks (
             scanner TEXT NOT NULL,
@@ -1846,7 +1899,7 @@ export default {
         ).bind(scanner).run();
       }
 
-      if ((scanner === 'swing' || scanner === 'smart-money') && payload.mode === 'merge') {
+      if ((scanner === 'swing' || scanner === 'smart-money') && (payload.mode === 'merge' || payload.mode === 'replace-date')) {
         if (!Array.isArray(payload.data) || payload.data.length === 0) {
           return response({
             error: 'No Swing rows supplied for D1 merge.'
@@ -1887,9 +1940,9 @@ export default {
           )
         `).run();
         for (const [date, incomingRows] of byDate) {
-          const existing = await env.MOTI_DB.prepare(
+          const existing = payload.mode === 'merge' ? await env.MOTI_DB.prepare(
             'SELECT data_json FROM moti_scanner_data_chunks WHERE scanner = ?1 AND chunk_key = ?2'
-          ).bind(scanner, date).first();
+          ).bind(scanner, date).first() : null;
           let oldRows = [];
           if (existing?.data_json) {
             try {
@@ -1921,6 +1974,20 @@ export default {
           ).bind(scanner, date, json, updatedAt).run();
         }
         return response({ ok: true, scanner, updatedAt, chunksSaved: byDate.size }, 200, origin);
+      }
+
+      if ((scanner === 'swing' || scanner === 'smart-money') && payload.mode === 'prune') {
+        const keepDates = payload.data?.keepDates;
+        if (!Array.isArray(keepDates) || keepDates.length === 0 || keepDates.length > 60 || keepDates.some(date => !/^\d{4}-\d{2}-\d{2}$/.test(String(date)))) {
+          return response({ error: 'Invalid retained-date list; refusing to prune scanner history.' }, 400, origin);
+        }
+        const placeholders = keepDates.map((_, index) => '?' + (index + 2)).join(', ');
+        await env.MOTI_DB.prepare(
+          'DELETE FROM moti_scanner_data_chunks WHERE scanner = ?1 AND chunk_key NOT IN (' + placeholders + ')'
+        ).bind(scanner, ...keepDates).run();
+        // All replacement date chunks have been written before this point.
+        await env.MOTI_DB.prepare('DELETE FROM moti_scanner_data WHERE scanner = ?1').bind(scanner).run();
+        return response({ ok: true, scanner, retainedDates: keepDates.length, pruned: true, updatedAt }, 200, origin);
       }
 
       await env.MOTI_DB.prepare(

@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Activity, Upload, RefreshCw, FileSpreadsheet, Info, Download, Trash2 } from 'lucide-react';
-import { loadScannerData, saveScannerData } from '../services/cloudScannerStorage';
+import { loadScannerData, saveScannerData, compactScannerRows, saveScannerDataSnapshot } from '../services/cloudScannerStorage';
 
 type DailyRow = {
   date: string; symbol: string; series?: string; open?: number; close?: number; prevClose?: number;
@@ -212,7 +212,7 @@ const mergeRows = (oldRows: DailyRow[], newRows: DailyRow[]) => {
       sources: Array.from(new Set([...(old.sources || []), ...(row.sources || [])]))
     } as DailyRow : row);
   });
-  return Array.from(map.values()).sort((a, b) => a.date.localeCompare(b.date) || a.symbol.localeCompare(b.symbol)).slice(-30000);
+  return Array.from(map.values()).sort((a, b) => a.date.localeCompare(b.date) || a.symbol.localeCompare(b.symbol));
 };
 const weekStartKey = (value: string) => {
   const date = new Date(value + 'T00:00:00Z');
@@ -247,14 +247,18 @@ export const SwingScannerView: React.FC = () => {
         const cloudRows = await loadScannerData<DailyRow[]>('swing');
         if (!active) return;
         if (cloudRows?.length) {
-          setRecords(cloudRows);
+          const compacted = compactScannerRows(cloudRows);
+          if (compacted.length && compacted.length < cloudRows.length) await saveScannerDataSnapshot('swing', compacted);
+          setRecords(compacted);
         } else {
           // One-time migration only: preserve any older browser-only history in D1.
           // Normal reads and all future writes use D1; no browser storage is written.
           let legacyRows: DailyRow[] = [];
           try { legacyRows = JSON.parse(localStorage.getItem('moti_nse_daily_reports_v1') || '[]') as DailyRow[]; } catch { legacyRows = []; }
           if (legacyRows.length) {
-            await saveScannerData('swing', legacyRows);
+            const compacted = compactScannerRows(legacyRows);
+            if (compacted.length && compacted.length < legacyRows.length) await saveScannerDataSnapshot('swing', compacted);
+            else await saveScannerData('swing', legacyRows);
             // Remove the legacy copy only after D1 confirms the migration.
             try { localStorage.removeItem('moti_nse_daily_reports_v1'); } catch { /* storage may be unavailable */ }
             if (!active) return;
@@ -642,8 +646,10 @@ export const SwingScannerView: React.FC = () => {
     }
     if (incoming.length) {
       try {
-        const merged = mergeRows(records, incoming);
-        await saveScannerData('swing', merged);
+        const combined = mergeRows(records, incoming);
+        const merged = compactScannerRows(combined);
+        if (merged === combined || !merged.length) throw new Error('₹1,000–₹2,900 price range मध्ये latest EQ stocks सापडले नाहीत; जुना data सुरक्षित ठेवला.');
+        await saveScannerDataSnapshot('swing', merged);
         setRecords(merged);
         setMessage(incoming.length + ' stock rows import झाले आणि D1 मध्ये save झाले. Reports: ' + Array.from(new Set(foundTypes)).join(', '));
       } catch (e) {

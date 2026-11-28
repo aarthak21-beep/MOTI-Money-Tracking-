@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { loadScannerData, saveScannerData, deleteScannerData, savePennyStockHistory } from '../services/cloudScannerStorage';
+import { loadScannerData, saveScannerData, deleteScannerData, savePennyStockHistory, compactScannerRows, saveScannerDataSnapshot } from '../services/cloudScannerStorage';
 import { Activity, Upload, Download, Trash2, Search, ShieldAlert, FileSpreadsheet, Info } from 'lucide-react';
 
 type StockRow = {
@@ -200,18 +200,27 @@ export const SmartMoneyScreenerView: React.FC = () => {
     let active = true;
     (async () => {
       try {
-        let cloudSaved = await loadScannerData<StockRow[]>('smart-money');
+        let cloudSaved: StockRow[] | null = null;
+        let loadedSmartMoney = false;
+        let cloudReadError: unknown;
+        try {
+          cloudSaved = await loadScannerData<StockRow[]>('smart-money');
+          loadedSmartMoney = Boolean(cloudSaved?.length);
+        } catch (loadError) {
+          cloudReadError = loadError;
+        }
         // Smart Money and Swing share the same uploaded Bhavcopy history.
-        // Older imports/weekly jobs may have populated Swing before the Smart Money
-        // snapshot existed, so recover from Swing rather than showing an empty screen.
+        // If the Smart Money read fails or is empty, recover from Swing.
         if (!cloudSaved?.length) {
-          const swingSaved = await loadScannerData<StockRow[]>('swing');
-          if (swingSaved?.length) {
-            cloudSaved = swingSaved;
+          try {
+            const swingSaved = await loadScannerData<StockRow[]>('swing');
+            if (swingSaved?.length) cloudSaved = swingSaved;
+          } catch (swingError) {
+            if (!cloudReadError) cloudReadError = swingError;
           }
         }
         let saved = cloudSaved?.length ? cloudSaved : await readSavedRows();
-        if (!cloudSaved?.length && saved.length) await saveScannerData('smart-money', saved);
+        if (!saved.length && cloudReadError) throw cloudReadError;
         if (!saved.length) {
           const legacy = localStorage.getItem(KEY);
           if (legacy) {
@@ -223,7 +232,9 @@ export const SmartMoneyScreenerView: React.FC = () => {
             }
           }
         }
-        if (active) setRows(saved);
+        const compacted = compactScannerRows(saved);
+        if (compacted.length && (compacted.length < saved.length || !loadedSmartMoney)) await saveScannerDataSnapshot('smart-money', compacted);
+        if (active) setRows(compacted);
       } catch (e) {
         if (active) setError(e instanceof Error ? e.message : 'Saved data load करता आला नाही. Cloud connection तपासा.');
       }
@@ -441,16 +452,19 @@ export const SmartMoneyScreenerView: React.FC = () => {
         const previous = swingMap.get(key);
         swingMap.set(key, previous ? { ...previous, ...r, sources: Array.from(new Set([...(previous.sources || []), ...(r.sources || [])])) } : r);
       });
-      const swingMerged = Array.from(swingMap.values()).sort((a, b) => a.date.localeCompare(b.date) || a.symbol.localeCompare(b.symbol)).slice(-30000);
+      const swingMerged = Array.from(swingMap.values()).sort((a, b) => a.date.localeCompare(b.date) || a.symbol.localeCompare(b.symbol));
+      const compactedSmart = compactScannerRows(merged);
+      const compactedSwing = compactScannerRows(swingMerged);
+      if (compactedSmart === merged || compactedSwing === swingMerged || !compactedSmart.length || !compactedSwing.length) throw new Error('₹1,000–₹2,900 price range मध्ये latest EQ stocks सापडले नाहीत; जुना data सुरक्षित ठेवला.');
       const pennyIncoming = parsed.filter(r => r.close >= 5 && r.close <= 30 && !/(IETF|BEES|ETF|CASE)$/.test(r.symbol)).map(r => ({
         symbol: r.symbol, series: r.series, date: r.date, close: r.close, volume: r.volume,
         deliveryPct: r.deliveryPct ?? (r.deliveryQty !== undefined && r.volume > 0 ? r.deliveryQty / r.volume * 100 : undefined),
         turnover: r.close * r.volume / 100000
       }));
-      await saveScannerData('smart-money', merged);
-      await saveScannerData('swing', swingMerged);
+      await saveScannerDataSnapshot('smart-money', compactedSmart);
+      await saveScannerDataSnapshot('swing', compactedSwing);
       if (pennyIncoming.length) await savePennyStockHistory(pennyIncoming);
-      setRows(merged);
+      setRows(compactedSmart);
       const csvDates = [...new Set(parsed.map(r => r.date).filter(Boolean))].sort();
       const csvDateSummary = csvDates.length === 0 ? 'तारीख उपलब्ध नाही' : csvDates.length === 1
         ? csvDates[0] : csvDates[0] + ' ते ' + csvDates[csvDates.length - 1];
