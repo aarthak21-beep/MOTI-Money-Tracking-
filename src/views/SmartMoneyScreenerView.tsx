@@ -225,6 +225,12 @@ export const SmartMoneyScreenerView: React.FC = () => {
     const groups = groupBySymbol(rows);
     const latest: StockRow[] = [];
     groups.forEach(history => { if (history.length) latest.push(history[history.length - 1]); });
+    const marketSessionsByWeek = new Map<string, Set<string>>();
+    rows.filter(day => !!day.date).forEach(day => {
+      const key = weekStartKey(day.date);
+      const dates = marketSessionsByWeek.get(key) || new Set<string>();
+      dates.add(day.date); marketSessionsByWeek.set(key, dates);
+    });
     return latest.map(r => {
       const history = groups.get(r.symbol) || [];
       const previous = history.slice(0, -1);
@@ -242,7 +248,10 @@ export const SmartMoneyScreenerView: React.FC = () => {
         group.push(day); weekGroups.set(key, group);
       });
       const weeklyBars = Array.from(weekGroups.entries())
-        .filter(([key]) => key < completedWeekCutoff())
+        .filter(([key, days]) => {
+          const expectedSessions = marketSessionsByWeek.get(key)?.size || 0;
+          return key < completedWeekCutoff() && expectedSessions >= 3 && days.length === expectedSessions;
+        })
         .sort(([a], [b]) => a.localeCompare(b))
         .map(([week, days]) => {
           const ordered = days.slice().sort((a, b) => a.date.localeCompare(b.date));
