@@ -1,20 +1,14 @@
 const API_URL = 'https://moti-cloud-storage.motidiagnostics.workers.dev';
-import { getAppwriteJwt } from './appwriteAuth';
+import { getCloudSessionToken } from './pinAuth';
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
-  let jwt: string;
-  try {
-    jwt = await getAppwriteJwt();
-  } catch (error) {
-    const detail = error instanceof Error ? error.message : String(error);
-    throw new Error(`Appwrite JWT failed: ${detail}`);
-  }
+  const token = await getCloudSessionToken();
 
   let response: Response;
   try {
     response = await fetch(`${API_URL}${path}`, {
       ...init,
-      headers: { 'content-type': 'application/json', authorization: `Bearer ${jwt}`, ...(init.headers || {}) },
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${token}`, ...(init.headers || {}) },
       cache: 'no-store',
     });
   } catch (error) {

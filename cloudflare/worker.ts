@@ -54,52 +54,109 @@ function response(body, status, origin) {
       'content-type': 'application/json; charset=utf-8',
       'cache-control': 'no-store',
       'access-control-allow-origin': origin,
-      'access-control-allow-methods': 'GET, PUT, OPTIONS',
+      'access-control-allow-methods': 'GET, POST, PUT, OPTIONS',
       'access-control-allow-headers': 'content-type, authorization, x-finova-feature',
       'vary': 'Origin',
     },
   });
 }
 
-const APPWRITE_ENDPOINT = 'https://sgp.cloud.appwrite.io/v1';
-const APPWRITE_PROJECT_ID = '6aedba7500289424a374';
-const APPWRITE_DATABASE_ID = '6aedbc350031fd28e31a';
-const FINOVA_ACCESS_TABLE_ID = '6af861370019508c91e1';
+const SESSION_TTL_SECONDS = 12 * 60 * 60;
+const PIN_FAILURE_LIMIT = 5;
+const PIN_WINDOW_MS = 15 * 60 * 1000;
+const PIN_LOCK_MS = 15 * 60 * 1000;
 
+function base64UrlEncode(bytes) {
+  return bytesToBase64(bytes).replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_');
+}
+function base64UrlDecode(value) {
+  const normalized = value.replace(/-/g, '+').replace(/_/g, '/');
+  return base64ToBytes(normalized + '='.repeat((4 - normalized.length % 4) % 4));
+}
+async function sha256Hex(value) {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value));
+  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+}
+async function signSession(payload, secret) {
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const body = base64UrlEncode(new TextEncoder().encode(JSON.stringify(payload)));
+  const signature = new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(body)));
+  return body + '.' + base64UrlEncode(signature);
+}
+async function verifySession(token, secret) {
+  if (!token || !secret || secret.length < 32) return false;
+  const parts = token.split('.');
+  if (parts.length !== 2) return false;
+  try {
+    const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['verify']);
+    const valid = await crypto.subtle.verify('HMAC', key, base64UrlDecode(parts[1]), new TextEncoder().encode(parts[0]));
+    if (!valid) return false;
+    const payload = JSON.parse(new TextDecoder().decode(base64UrlDecode(parts[0])));
+    const now = Math.floor(Date.now() / 1000);
+    return payload.sub === 'usr_default' && Number.isInteger(payload.exp) && payload.exp > now && payload.iat <= now + 60;
+  } catch { return false; }
+}
+async function constantTimePinMatch(candidate, expected) {
+  const [a, b] = await Promise.all([sha256Hex(candidate), sha256Hex(expected)]);
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
 async function authorizeFinovaUser(request, env) {
   const authorization = request.headers.get('Authorization') || '';
-  const jwt = authorization.startsWith('Bearer ') ? authorization.slice(7).trim() : '';
-  if (!jwt || !env.APPWRITE_API_KEY) return false;
-
-  try {
-    const accountResponse = await fetch(`${APPWRITE_ENDPOINT}/account`, {
-      headers: {
-        'X-Appwrite-Project': APPWRITE_PROJECT_ID,
-        'X-Appwrite-JWT': jwt,
-      },
-    });
-    if (!accountResponse.ok) return false;
-    const account = await accountResponse.json();
-    if (!account.$id) return false;
-
-    const query = JSON.stringify({ method: 'equal', attribute: 'user_id', values: [account.$id] });
-    const rowsUrl = new URL(`${APPWRITE_ENDPOINT}/tablesdb/${APPWRITE_DATABASE_ID}/tables/${FINOVA_ACCESS_TABLE_ID}/rows`);
-    rowsUrl.searchParams.append('queries[]', query);
-    rowsUrl.searchParams.set('total', 'false');
-    const rowsResponse = await fetch(rowsUrl, {
-      headers: {
-        'X-Appwrite-Project': APPWRITE_PROJECT_ID,
-        'X-Appwrite-Key': env.APPWRITE_API_KEY,
-      },
-    });
-    if (!rowsResponse.ok) return false;
-    const result = await rowsResponse.json();
-    return (result.rows || []).some(row => row.user_id === account.$id && row.is_active === true) ? account.$id : false;
-  } catch {
-    return false;
-  }
+  const token = authorization.startsWith('Bearer ') ? authorization.slice(7).trim() : '';
+  return await verifySession(token, env.MOTI_SESSION_SECRET) ? 'usr_default' : false;
 }
+async function authenticatePin(request, env, origin) {
+  if (!env.MOTI_ACCESS_PIN || !env.MOTI_SESSION_SECRET || env.MOTI_SESSION_SECRET.length < 32) {
+    return response({ error: 'Cloudflare PIN authentication is not configured. Check Worker secrets.' }, 503, origin);
+  }
+  let body;
+  try { body = await request.json(); } catch { return response({ error: 'Invalid request body.' }, 400, origin); }
+  const pin = String(body?.pin || '');
+  if (!/^\d{4,12}$/.test(pin)) return response({ error: 'Enter a valid access PIN.' }, 400, origin);
+  if (!env.MOTI_DB) return response({ error: 'Cloud authentication database is unavailable.' }, 503, origin);
 
+  await env.MOTI_DB.prepare(`CREATE TABLE IF NOT EXISTS moti_pin_login_attempts (
+    ip_hash TEXT PRIMARY KEY NOT NULL,
+    window_started_at INTEGER NOT NULL,
+    failures INTEGER NOT NULL DEFAULT 0,
+    locked_until INTEGER NOT NULL DEFAULT 0
+  )`).run();
+  const ip = request.headers.get('CF-Connecting-IP') || 'unknown-client';
+  const ipHash = await sha256Hex(ip);
+  const now = Date.now();
+  const attempt = await env.MOTI_DB.prepare(
+    'SELECT window_started_at, failures, locked_until FROM moti_pin_login_attempts WHERE ip_hash = ?1'
+  ).bind(ipHash).first();
+  if (attempt && Number(attempt.locked_until) > now) {
+    return response({ error: 'Too many incorrect PIN attempts. Access is temporarily locked.', retryAfterSeconds: Math.ceil((Number(attempt.locked_until) - now) / 1000) }, 429, origin);
+  }
+
+  const matches = await constantTimePinMatch(pin, env.MOTI_ACCESS_PIN);
+  if (!matches) {
+    const resetWindow = !attempt || now - Number(attempt.window_started_at) >= PIN_WINDOW_MS;
+    const failures = resetWindow ? 1 : Number(attempt.failures || 0) + 1;
+    const lockedUntil = failures >= PIN_FAILURE_LIMIT ? now + PIN_LOCK_MS : 0;
+    await env.MOTI_DB.prepare(`INSERT INTO moti_pin_login_attempts (ip_hash, window_started_at, failures, locked_until)
+      VALUES (?1, ?2, ?3, ?4)
+      ON CONFLICT(ip_hash) DO UPDATE SET
+        window_started_at = excluded.window_started_at,
+        failures = excluded.failures,
+        locked_until = excluded.locked_until`)
+      .bind(ipHash, resetWindow ? now : Number(attempt.window_started_at), failures, lockedUntil).run();
+    return response({
+      error: lockedUntil ? 'Too many incorrect PIN attempts. Access is temporarily locked.' : 'Incorrect access PIN.',
+      retryAfterSeconds: lockedUntil ? Math.ceil(PIN_LOCK_MS / 1000) : undefined
+    }, lockedUntil ? 429 : 401, origin);
+  }
+
+  await env.MOTI_DB.prepare('DELETE FROM moti_pin_login_attempts WHERE ip_hash = ?1').bind(ipHash).run();
+  const issuedAt = Math.floor(now / 1000);
+  const expiresAt = issuedAt + SESSION_TTL_SECONDS;
+  const token = await signSession({ sub: 'usr_default', iat: issuedAt, exp: expiresAt }, env.MOTI_SESSION_SECRET);
+  return response({ token, expiresAt: expiresAt * 1000 }, 200, origin);
+}
 
 function bytesToBase64(bytes) {
   let binary = '';
@@ -378,6 +435,10 @@ export default {
 
     if (url.pathname === '/api/health' && request.method === 'GET') {
       return response({ status: 'ok', service: 'MOTI Cloud Storage' }, 200, origin);
+    }
+
+    if (url.pathname === '/api/auth/pin' && request.method === 'POST') {
+      return await authenticatePin(request, env, origin);
     }
 
     if (url.pathname === '/api/nse-weekly-import' && request.method === 'POST') {
