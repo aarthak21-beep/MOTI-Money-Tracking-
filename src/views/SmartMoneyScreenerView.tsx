@@ -200,18 +200,27 @@ export const SmartMoneyScreenerView: React.FC = () => {
     let active = true;
     (async () => {
       try {
-        let cloudSaved = await loadScannerData<StockRow[]>('smart-money');
+        let cloudSaved: StockRow[] | null = null;
+        let loadedSmartMoney = false;
+        let cloudReadError: unknown;
+        try {
+          cloudSaved = await loadScannerData<StockRow[]>('smart-money');
+          loadedSmartMoney = Boolean(cloudSaved?.length);
+        } catch (loadError) {
+          cloudReadError = loadError;
+        }
         // Smart Money and Swing share the same uploaded Bhavcopy history.
-        // Older imports/weekly jobs may have populated Swing before the Smart Money
-        // snapshot existed, so recover from Swing rather than showing an empty screen.
+        // If the Smart Money read fails or is empty, recover from Swing.
         if (!cloudSaved?.length) {
-          const swingSaved = await loadScannerData<StockRow[]>('swing');
-          if (swingSaved?.length) {
-            cloudSaved = swingSaved;
+          try {
+            const swingSaved = await loadScannerData<StockRow[]>('swing');
+            if (swingSaved?.length) cloudSaved = swingSaved;
+          } catch (swingError) {
+            if (!cloudReadError) cloudReadError = swingError;
           }
         }
         let saved = cloudSaved?.length ? cloudSaved : await readSavedRows();
-        if (!cloudSaved?.length && saved.length) await saveScannerData('smart-money', saved);
+        if (!saved.length && cloudReadError) throw cloudReadError;
         if (!saved.length) {
           const legacy = localStorage.getItem(KEY);
           if (legacy) {
@@ -224,7 +233,7 @@ export const SmartMoneyScreenerView: React.FC = () => {
           }
         }
         const compacted = compactScannerRows(saved);
-        if (compacted.length && compacted.length < saved.length) await saveScannerDataSnapshot('smart-money', compacted);
+        if (compacted.length && (compacted.length < saved.length || !loadedSmartMoney)) await saveScannerDataSnapshot('smart-money', compacted);
         if (active) setRows(compacted);
       } catch (e) {
         if (active) setError(e instanceof Error ? e.message : 'Saved data load करता आला नाही. Cloud connection तपासा.');
