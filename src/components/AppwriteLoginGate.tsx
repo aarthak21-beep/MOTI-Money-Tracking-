@@ -14,6 +14,9 @@ export const AppwriteLoginGate: React.FC<Props> = ({ children }) => {
   useEffect(() => {
     setToken(getPinSession());
     setChecking(false);
+    const handleExpired = () => setToken(null);
+    window.addEventListener('moti-cloud-session-expired', handleExpired);
+    return () => window.removeEventListener('moti-cloud-session-expired', handleExpired);
   }, []);
 
   const handleLogin = async (event: FormEvent) => {
