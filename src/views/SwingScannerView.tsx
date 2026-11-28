@@ -322,7 +322,10 @@ export const SwingScannerView: React.FC = () => {
         group.push(row); weekGroups.set(key, group);
       });
       const weeklyBars = Array.from(weekGroups.entries())
-        .filter(([key]) => key < completedWeekCutoff())
+        .filter(([key, days]) => {
+          const expectedSessions = bhavcopySessionDates.filter(date => weekStartKey(date) === key).length;
+          return key < completedWeekCutoff() && expectedSessions >= 3 && days.length === expectedSessions;
+        })
         .sort(([a], [b]) => a.localeCompare(b))
         .map(([week, days]) => {
           const ordered = days.slice().sort((a, b) => a.date.localeCompare(b.date));
