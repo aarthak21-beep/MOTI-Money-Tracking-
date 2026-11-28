@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Activity, RefreshCw, Gauge, Database, Clock3, AlertTriangle } from 'lucide-react';
-import { CLOUD_WORKER_URL, getAppwriteJwt } from '../services/appwriteAuth';
+import { CLOUD_WORKER_URL, getCloudSessionToken } from '../services/pinAuth';
 
 type EndpointStats = { upstreamRequests?: number; cacheHits?: number; coalesced?: number; errors?: number };
 type UsageData = {
@@ -39,7 +39,7 @@ export const ApiUsageMonitorView: React.FC = () => {
   const refresh = useCallback(async () => {
     try {
       setError('');
-      const jwt = await getAppwriteJwt();
+      const jwt = await getCloudSessionToken();
       const response = await fetch(`${CLOUD_WORKER_URL}/api/fyers/usage`, {
         headers: { authorization: `Bearer ${jwt}` },
         cache: 'no-store',
