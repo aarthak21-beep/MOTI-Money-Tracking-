@@ -1749,6 +1749,7 @@ export default {
             data: data.length ? data : null,
             legacyMigrationBlocked: state?.legacy_migration_blocked === 1,
             updatedAt: chunks.results?.[0]?.updated_at || row?.updated_at || null,
+            totalChunks: Number(chunkCount?.total || 0),
             nextOffset: pageOffset + (chunks.results || []).length < Number(chunkCount?.total || 0)
               ? pageOffset + (chunks.results || []).length : null
           }, 200, origin);
