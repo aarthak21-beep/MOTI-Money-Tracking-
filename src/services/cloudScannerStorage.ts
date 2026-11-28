@@ -203,7 +203,7 @@ export const saveScannerDataSnapshot = async <T extends { date?: string }>(scann
   const byDate = new Map<string, T[]>();
   for (const row of data) {
     const date = String(row.date || '');
-    if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(date)) throw new Error('Snapshot contains an invalid trading date.');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error('Snapshot contains an invalid trading date.');
     const bucket = byDate.get(date) || [];
     bucket.push(row);
     byDate.set(date, bucket);
