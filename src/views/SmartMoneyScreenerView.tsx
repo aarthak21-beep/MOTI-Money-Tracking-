@@ -443,7 +443,7 @@ export const SmartMoneyScreenerView: React.FC = () => {
         const previous = swingMap.get(key);
         swingMap.set(key, previous ? { ...previous, ...r, sources: Array.from(new Set([...(previous.sources || []), ...(r.sources || [])])) } : r);
       });
-      const swingMerged = Array.from(swingMap.values()).sort((a, b) => a.date.localeCompare(b.date) || a.symbol.localeCompare(b.symbol)).slice(-30000);
+      const swingMerged = Array.from(swingMap.values()).sort((a, b) => a.date.localeCompare(b.date) || a.symbol.localeCompare(b.symbol));
       const compactedSmart = compactScannerRows(merged);
       const compactedSwing = compactScannerRows(swingMerged);
       if (compactedSmart === merged || compactedSwing === swingMerged || !compactedSmart.length || !compactedSwing.length) throw new Error('₹1,000–₹2,900 price range मध्ये latest EQ stocks सापडले नाहीत; जुना data सुरक्षित ठेवला.');
