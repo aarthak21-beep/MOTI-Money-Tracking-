@@ -173,3 +173,46 @@ export const savePennyStockMetrics = async (metrics: PennyStockMetric[]): Promis
     body: JSON.stringify({ metrics }),
   });
 };
+
+
+// Keep only the last six calendar weeks for symbols whose latest EQ close is in the configured price band.
+export const compactScannerRows = <T extends { date?: string; symbol?: string; series?: string; close?: number }>(rows: T[], weeks = 6): T[] => {
+  if (!Array.isArray(rows) || !rows.length) return [];
+  const latestDate = rows.reduce((latest, row) => String(row.date || '') > latest ? String(row.date || '') : latest, '');
+  if (!latestDate) return rows;
+  const eligible = new Set(rows.filter(row => row.date === latestDate && String(row.series || '').toUpperCase() === 'EQ' && Number(row.close) >= 1000 && Number(row.close) <= 2900 && row.symbol).map(row => String(row.symbol).toUpperCase()));
+  // Fail closed: never compact a dataset when its latest date has no valid price-band symbols.
+  if (!eligible.size) return rows;
+  const cutoffDate = new Date(latestDate + 'T00:00:00Z');
+  cutoffDate.setUTCDate(cutoffDate.getUTCDate() - weeks * 7);
+  const cutoff = cutoffDate.toISOString().slice(0, 10);
+  const unique = new Map<string, T>();
+  for (const row of rows) {
+    const date = String(row.date || '');
+    const symbol = String(row.symbol || '').toUpperCase();
+    if (!eligible.has(symbol) || String(row.series || '').toUpperCase() !== 'EQ' || date < cutoff || date > latestDate) continue;
+    unique.set(date + '|' + symbol, row);
+  }
+  return Array.from(unique.values()).sort((a, b) => String(a.date).localeCompare(String(b.date)) || String(a.symbol).localeCompare(String(b.symbol)));
+};
+
+// Write a complete compact snapshot: overwrite each retained trading-day chunk,
+// then prune stale chunks and the old monolithic legacy copy only after all writes succeed.
+export const saveScannerDataSnapshot = async <T extends { date?: string }>(scanner: string, data: T[]): Promise<void> => {
+  if (scanner !== 'swing' && scanner !== 'smart-money') throw new Error('Snapshot replacement is limited to Swing and Smart Money.');
+  const byDate = new Map<string, T[]>();
+  for (const row of data) {
+    const date = String(row.date || '');
+    if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(date)) throw new Error('Snapshot contains an invalid trading date.');
+    const bucket = byDate.get(date) || [];
+    bucket.push(row);
+    byDate.set(date, bucket);
+  }
+  if (!byDate.size) throw new Error('Refusing to replace scanner history with an empty snapshot.');
+  for (const [date, rows] of byDate) {
+    for (const batch of splitScannerData(rows)) {
+      await request('/api/data', { method: 'PUT', body: JSON.stringify({ scanner, data: batch, mode: 'replace-date' }) });
+    }
+  }
+  await request('/api/data', { method: 'PUT', body: JSON.stringify({ scanner, data: { keepDates: Array.from(byDate.keys()) }, mode: 'prune' }) });
+};
