@@ -408,7 +408,7 @@ export const SmartMoneyScreenerView: React.FC = () => {
       out.set(symbol, { qualified, detail: delivery === undefined ? '६ दिवसांचा भाव + Volume breakout (Bhavcopy data)' : 'भाव + Volume breakout आणि Delivery confirmation' });
     });
     return out;
-  }, [rows]);
+  }, [groupedHistory]);
   const visible = analytics.filter(r => r.symbol.includes(query.trim().toUpperCase()) &&
     (filter === 'ALL' || (filter === 'POWER_STOCK' ? powerSignals.get(r.symbol)?.qualified : r.signal === filter)));
   const hasDelivery = analytics.some(r => r.delivery !== undefined);
