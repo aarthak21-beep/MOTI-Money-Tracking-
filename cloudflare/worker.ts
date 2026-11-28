@@ -1706,7 +1706,7 @@ export default {
           )
         `).run();
       }
-      const pageSize = 5;
+      const pageSize = 10;
       const pageOffset = (scanner === 'swing' || scanner === 'smart-money')
         ? Math.max(0, Number.parseInt(url.searchParams.get('offset') || '0', 10) || 0) : 0;
       const row = pageOffset === 0 || (scanner !== 'swing' && scanner !== 'smart-money')
