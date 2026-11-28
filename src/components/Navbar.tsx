@@ -244,6 +244,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             { id: 'niftyOptions', label: 'NIFTY Options', icon: CandlestickChart },
             { id: 'motiTradex', label: 'MOTI TRADEX', icon: TrendingUp },
             { id: 'smartMoney', label: 'Smart Money', icon: Activity },
+            { id: 'weeklyStrongStocks', label: 'Weekly Strong', icon: Activity },
             { id: 'weeklyIncome', label: 'Weekly', icon: CalendarDays },
             { id: 'apiUsage', label: 'API Monitor', icon: Gauge },
             { id: 'nseDataStatus', label: 'NSE Data', icon: Database },
