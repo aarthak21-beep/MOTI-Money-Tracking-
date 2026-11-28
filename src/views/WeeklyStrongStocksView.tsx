@@ -36,8 +36,27 @@ export const WeeklyStrongStocksView: React.FC = () => {
   const refresh = async () => {
     setLoading(true); setError('');
     try {
-      const saved = await loadScannerData<StockRow[]>('smart-money');
-      const valid = Array.isArray(saved) ? saved.filter(r => r && r.date && r.series === 'EQ' && Number.isFinite(r.close) && Number.isFinite(r.volume)) : [];
+      // Reuse the existing datasets from both scanners; do not call any separate market-data API.
+      const [swingSaved, smartMoneySaved] = await Promise.all([
+        loadScannerData<StockRow[]>('swing'),
+        loadScannerData<StockRow[]>('smart-money')
+      ]);
+      const validRows = (saved: StockRow[] | null | undefined) =>
+        Array.isArray(saved) ? saved.filter(r =>
+          r && r.date && r.series === 'EQ' &&
+          Number.isFinite(r.close) && Number.isFinite(r.volume) &&
+          Number.isFinite(r.high) && Number.isFinite(r.low)
+        ) : [];
+      const merged = new Map<string, StockRow>();
+      // Swing rows first, Smart Money rows second so richer delivery fields are retained when present.
+      [...validRows(swingSaved), ...validRows(smartMoneySaved)].forEach(row => {
+        const key = row.date + '|' + row.symbol;
+        const previous = merged.get(key);
+        merged.set(key, previous
+          ? { ...previous, ...Object.fromEntries(Object.entries(row).filter(([, value]) => value !== undefined)) }
+          : row);
+      });
+      const valid = [...merged.values()].sort((a, b) => a.date.localeCompare(b.date) || a.symbol.localeCompare(b.symbol));
       setRows(valid);
       setUpdated(new Date().toLocaleString('en-IN'));
     } catch (e) {
@@ -114,7 +133,7 @@ export const WeeklyStrongStocksView: React.FC = () => {
     </div>
     <div className="rounded-xl border border-sky-300/15 bg-sky-300/[0.04] p-3 text-xs leading-6 text-slate-300"><div className="mb-1 flex items-center gap-2 font-bold text-sky-200"><Info className="h-4 w-4"/> Weekly-only methodology</div>
       STRONG = मागील 4 पूर्ण आठवड्यांच्या High पेक्षा weekly close वर + weekly change किमान 2% + weekly volume मागील 4 आठवड्यांच्या सरासरीपेक्षा किमान 1.2x + close हा आठवड्याच्या high च्या 3% आत. WATCH = यापैकी काही weekly अटी पूर्ण. बाकी AVOID. किमान 5 पूर्ण आठवड्यांचा इतिहास आवश्यक. Delivery % उपलब्ध असल्यास माहिती म्हणून दाखवला आहे; तो Strong score मध्ये नाही.
-      <p className="mt-1 text-slate-500">डेटा: Smart Money Screener मध्ये साठवलेले NSE EQ Bhavcopy rows. Updated: {updated || '—'}</p>
+      <p className="mt-1 text-slate-500">डेटा: Swing Scanner + Smart Money Screener मध्ये साठवलेले NSE EQ Bhavcopy rows (duplicate date-symbol rows एकत्र केले जातात). Updated: {updated || '—'}</p>
     </div>
     {loading && <p className="text-center text-sm text-slate-400">Weekly data लोड होत आहे...</p>}
     {error && <p className="rounded-lg border border-rose-400/20 bg-rose-400/5 p-3 text-sm text-rose-300">{error}</p>}
