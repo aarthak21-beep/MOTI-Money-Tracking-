@@ -177,7 +177,8 @@ const weekStartKey = (value: string) => {
   return date.toISOString().slice(0, 10);
 };
 const completedWeekCutoff = () => {
-  const date = new Date();  const day = date.getDay();
+  const date = new Date();
+  const day = date.getDay();
   date.setDate(date.getDate() - ((day + 6) % 7) + (day === 0 || day === 6 ? 7 : 0));
   return date.getFullYear() + '-' + String(date.getMonth() + 1).padStart(2, '0') + '-' + String(date.getDate()).padStart(2, '0');
 };
@@ -358,7 +359,8 @@ export const SmartMoneyScreenerView: React.FC = () => {
         : 0;
       const watch = recent.length >= 3 && (latest?.delivery || 0) >= 50 && (averageDelivery || 0) >= 45 && risingDays >= 2;
       return { ...stock, deliveryDays: recent.length, latestDelivery: latest?.delivery, averageDelivery, deliveryChange, qtyChange, risingDays, deliveryScore: score, deliveryWatch: watch };
-    }).filter(stock => stock.deliveryDays > 0).sort((a, b) => b.deliveryScore - a.deliveryScore);  }, [groupedHistory, analytics]);
+    }).filter(stock => stock.deliveryDays > 0).sort((a, b) => b.deliveryScore - a.deliveryScore);
+  }, [groupedHistory, analytics]);
   const preBreakoutRadar = useMemo(() => {
     const groups = groupedHistory;
     return analytics.map(stock => {
@@ -390,7 +392,7 @@ export const SmartMoneyScreenerView: React.FC = () => {
   }, [groupedHistory, analytics]);
   const superTen = useMemo(() => analytics.slice().sort((a, b) => b.score - a.score).slice(0, 10), [analytics]);
   const powerSignals = useMemo(() => {
-    const groups = groupBySymbol(rows);
+    const groups = groupedHistory;
     const out = new Map<string, { qualified: boolean; detail: string }>();
     groups.forEach((history, symbol) => {
       const a = history.slice(-6);
