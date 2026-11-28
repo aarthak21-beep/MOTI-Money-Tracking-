@@ -411,7 +411,7 @@ export const SmartMoneyScreenerView: React.FC = () => {
       const oldSwing = await loadScannerData<any[]>('swing') || [];
       const swingMap = new Map<string, any>();
       [...oldSwing, ...swingIncoming.map(r => ({
-        date: r.date, symbol: r.symbol, series: r.series, close: r.close, prevClose: r.prevClose,
+        date: r.date, symbol: r.symbol, series: r.series, open: r.open, close: r.close, prevClose: r.prevClose,
         high: r.high, low: r.low, volume: r.volume,
         pctChange: r.prevClose && r.prevClose > 0 ? (r.close / r.prevClose - 1) * 100 : undefined,
         sources: ['bhavcopy']
