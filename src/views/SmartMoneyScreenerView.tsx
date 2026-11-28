@@ -208,7 +208,6 @@ export const SmartMoneyScreenerView: React.FC = () => {
           const swingSaved = await loadScannerData<StockRow[]>('swing');
           if (swingSaved?.length) {
             cloudSaved = swingSaved;
-            await saveScannerData('smart-money', swingSaved);
           }
         }
         let saved = cloudSaved?.length ? cloudSaved : await readSavedRows();
