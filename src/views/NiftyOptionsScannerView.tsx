@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { getAppwriteJwt } from '../services/appwriteAuth';
+import { getCloudSessionToken } from '../services/pinAuth';
 import { loadScannerData, saveScannerData, deleteScannerData, loadNiftyOptionsHistory, saveNiftyOptionsSnapshot } from '../services/cloudScannerStorage';
 import { Activity, Upload, Download, AlertTriangle, CalendarClock } from 'lucide-react';
 
@@ -300,7 +300,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
       localStorage.setItem('moti_nifty_live_15m_request_v1', hourKey);
       setLiveStatus('FYERS कडून NIFTY option chain घेत आहे…');
       try {
-        const jwt = await getAppwriteJwt();
+        const jwt = await getCloudSessionToken();
         const headers = { authorization: `Bearer ${jwt}`, 'x-finova-feature': 'nifty-options-scanner' };
         const [chainResponse, quoteResponse, vwapResponse, buildupResponse] = await Promise.all([
           fetch(`${workerUrl}/api/fyers/option-chain?index=NIFTY&strikecount=50`, { headers, cache: 'no-store' }).catch(() => null),
@@ -451,7 +451,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
     };
     const connectAndStart = async () => {
       try {
-        const jwt = await getAppwriteJwt();
+        const jwt = await getCloudSessionToken();
         const response = await fetch(`${workerUrl}/api/fyers/status`, { headers: { authorization: `Bearer ${jwt}` }, cache: 'no-store' });
         const body = await response.json();
         if (!response.ok) throw new Error(body.error || 'FYERS connection status unavailable.');
