@@ -1706,7 +1706,7 @@ export default {
           )
         `).run();
       }
-      const pageSize = 10;
+      const pageSize = 3; // Keep each mobile response near 2 MB instead of up to 7 MB.
       const pageOffset = (scanner === 'swing' || scanner === 'smart-money')
         ? Math.max(0, Number.parseInt(url.searchParams.get('offset') || '0', 10) || 0) : 0;
       const row = pageOffset === 0 || (scanner !== 'swing' && scanner !== 'smart-money')
