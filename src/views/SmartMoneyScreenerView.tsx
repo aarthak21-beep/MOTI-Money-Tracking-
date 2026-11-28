@@ -200,9 +200,19 @@ export const SmartMoneyScreenerView: React.FC = () => {
     let active = true;
     (async () => {
       try {
-        const cloudSaved = await loadScannerData<StockRow[]>('smart-money');
-        let saved = cloudSaved ?? await readSavedRows();
-        if (!cloudSaved && saved.length) await saveScannerData('smart-money', saved);
+        let cloudSaved = await loadScannerData<StockRow[]>('smart-money');
+        // Smart Money and Swing share the same uploaded Bhavcopy history.
+        // Older imports/weekly jobs may have populated Swing before the Smart Money
+        // snapshot existed, so recover from Swing rather than showing an empty screen.
+        if (!cloudSaved?.length) {
+          const swingSaved = await loadScannerData<StockRow[]>('swing');
+          if (swingSaved?.length) {
+            cloudSaved = swingSaved;
+            await saveScannerData('smart-money', swingSaved);
+          }
+        }
+        let saved = cloudSaved?.length ? cloudSaved : await readSavedRows();
+        if (!cloudSaved?.length && saved.length) await saveScannerData('smart-money', saved);
         if (!saved.length) {
           const legacy = localStorage.getItem(KEY);
           if (legacy) {
@@ -215,8 +225,8 @@ export const SmartMoneyScreenerView: React.FC = () => {
           }
         }
         if (active) setRows(saved);
-      } catch {
-        if (active) setError('Saved data load करता आला नाही. Cloud connection तपासा.');
+      } catch (e) {
+        if (active) setError(e instanceof Error ? e.message : 'Saved data load करता आला नाही. Cloud connection तपासा.');
       }
     })();
     return () => { active = false; };
