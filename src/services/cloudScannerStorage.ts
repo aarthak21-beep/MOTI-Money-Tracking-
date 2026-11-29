@@ -198,7 +198,7 @@ export const compactScannerRows = <T extends { date?: string; symbol?: string; s
 
 // Write a complete compact snapshot: overwrite each retained trading-day chunk,
 // then prune stale chunks and the old monolithic legacy copy only after all writes succeed.
-export const saveScannerDataSnapshot = async <T extends { date?: string }>(scanner: string, data: T[]): Promise<void> => {
+const saveScannerDataSnapshotInternal = async <T extends { date?: string }>(scanner: string, data: T[]): Promise<void> => {
   if (scanner !== 'swing' && scanner !== 'smart-money') throw new Error('Snapshot replacement is limited to Swing and Smart Money.');
   const byDate = new Map<string, T[]>();
   for (const row of data) {
@@ -219,4 +219,15 @@ export const saveScannerDataSnapshot = async <T extends { date?: string }>(scann
     }));
   }
   await request('/api/data', { method: 'PUT', body: JSON.stringify({ scanner, data: { keepDates: Array.from(byDate.keys()) }, mode: 'prune' }) });
+};
+
+export const saveScannerDataSnapshot = async <T extends { date?: string }>(scanner: string, data: T[]): Promise<void> => {
+  const previous = scannerSaveQueues.get(scanner) || Promise.resolve();
+  const next = previous.catch(() => undefined).then(() => saveScannerDataSnapshotInternal(scanner, data));
+  scannerSaveQueues.set(scanner, next);
+  try {
+    await next;
+  } finally {
+    if (scannerSaveQueues.get(scanner) === next) scannerSaveQueues.delete(scanner);
+  }
 };
