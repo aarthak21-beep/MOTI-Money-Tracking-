@@ -6,7 +6,7 @@ import { Activity, Upload, Download, AlertTriangle, CalendarClock } from 'lucide
 type OptionRow = {
   expiry: string; strike: number; type: 'CE' | 'PE'; ltp: number;
   oi: number; changeOi: number; volume: number; iv?: number; bid?: number; ask?: number; spot: number;
-  source?: 'FYERS LIVE' | 'CSV IMPORT'; sourceUpdatedAt?: string; spotSource?: 'FYERS LIVE' | 'CHAIN UNDERLYING' | 'ESTIMATED' | 'CSV IMPORT';
+  source?: 'FYERS LIVE' | 'CSV IMPORT' | 'HISTORICAL SNAPSHOT'; sourceUpdatedAt?: string; spotSource?: 'FYERS LIVE' | 'CHAIN UNDERLYING' | 'ESTIMATED' | 'CSV IMPORT' | 'OLD DATA';
 };
 const STORAGE_KEY = 'moti_nifty_options_chain_v1';
 const HISTORY_KEY = 'moti_nifty_options_history_v1';
@@ -484,21 +484,25 @@ export const NiftyOptionsScannerView: React.FC = () => {
   }), [rows, liveFreshnessNow]);
   // Keep eligible expiry choices visible from saved chain rows even when the live feed is stale.
   // The actual analytics chain below still uses freshLiveRows only, so stale rows never drive signals.
-  const expiries = useMemo(() => Array.from(new Set([...fyersExpiryDates, ...rows.filter(r => isEligiblePositionalExpiry(r.expiry)).map(r => r.expiry)].filter(isEligiblePositionalExpiry))).sort(), [fyersExpiryDates, rows, todayKey]);
+  const expiries = useMemo(() => Array.from(new Set([...fyersExpiryDates, ...rows.filter(r => isEligiblePositionalExpiry(r.expiry)).map(r => r.expiry), ...history.flatMap(h => h.rows.map(r => r.expiry))].filter(isEligiblePositionalExpiry))).sort(), [fyersExpiryDates, rows, history, todayKey]);
   const groupExpiries = useMemo(() => {
     // Classify every expiry by its actual calendar distance, not by its position in the uploaded file.
     return expiries.filter(expiry => getExpiryBucket(expiry) === expiryGroup);
   }, [expiries, expiryGroup, todayKey]);
   const selectedExpiry = groupExpiries.includes(expiryChoice) ? expiryChoice : groupExpiries[0] || '';
   selectedExpiryForLiveRef.current = selectedExpiry;
-  const chain = useMemo(() => freshLiveRows.filter(r => r.expiry === selectedExpiry), [freshLiveRows, selectedExpiry]);
+  const selectedLiveRows = useMemo(() => freshLiveRows.filter(r => r.expiry === selectedExpiry), [freshLiveRows, selectedExpiry]);
+  const selectedHistoricalSnapshot = useMemo(() => history.filter(h => (h.expiry === selectedExpiry || (!h.expiry && h.rows.some(r => r.expiry === selectedExpiry))) && h.rows.some(r => r.expiry === selectedExpiry)).sort((a, b) => (b.updatedAt || b.date).localeCompare(a.updatedAt || a.date))[0] || null, [history, selectedExpiry]);
+  const historicalRows = useMemo(() => selectedHistoricalSnapshot ? selectedHistoricalSnapshot.rows.filter(r => r.expiry === selectedExpiry).map(r => ({ ...r, changeOi: r.changeOi || 0, volume: r.volume || 0, spot: selectedHistoricalSnapshot.spot, source: 'HISTORICAL SNAPSHOT' as const, sourceUpdatedAt: selectedHistoricalSnapshot.updatedAt || selectedHistoricalSnapshot.date, spotSource: 'OLD DATA' as const })) : [], [selectedHistoricalSnapshot, selectedExpiry]);
+  const chain = selectedLiveRows.length ? selectedLiveRows : historicalRows;
+  const usingHistoricalSnapshot = !selectedLiveRows.length && historicalRows.length > 0;
   const selectedExpirySource = useMemo(() => {
     const timestamps = chain.map(r => r.sourceUpdatedAt || '').filter(Boolean).sort();
     const source = chain[0]?.source;
     const updatedAt = timestamps[timestamps.length - 1] || '';
     const ageMs = updatedAt ? Date.now() - new Date(updatedAt).getTime() : Number.POSITIVE_INFINITY;
     const storedSpotSource = chain[0]?.spotSource;
-    const spotSource = ageMs > 20 * 60 * 1000 ? 'OLD DATA' : storedSpotSource || (source === 'CSV IMPORT' ? 'CSV IMPORT' : source === 'FYERS LIVE' ? 'FYERS LIVE' : 'OLD DATA');
+    const spotSource = source === 'HISTORICAL SNAPSHOT' ? 'OLD DATA' : ageMs > 20 * 60 * 1000 ? 'OLD DATA' : storedSpotSource || (source === 'CSV IMPORT' ? 'CSV IMPORT' : source === 'FYERS LIVE' ? 'FYERS LIVE' : 'OLD DATA');
     return { source: source || 'LEGACY / UNKNOWN', updatedAt, spotSource };
   }, [chain]);
   const summary = useMemo(() => {
@@ -527,8 +531,9 @@ export const NiftyOptionsScannerView: React.FC = () => {
     const updatedAt = timestamps[timestamps.length - 1] || '';
     const ageMs = updatedAt ? Date.now() - new Date(updatedAt).getTime() : Number.POSITIVE_INFINITY;
     const fresh = ageMs >= 0 && ageMs <= 20 * 60 * 1000 && Boolean(summary.spot);
-    const ready = fresh && paired.length >= 5 && candidates.length >= 5;
-    return { maxPain: ready ? candidates[0]?.strike || 0 : 0, gap: ready ? (candidates[0]?.strike || 0) - summary.spot : 0, pairedStrikes: paired.length, atmPcr: atmCeOi > 0 ? atmPeOi / atmCeOi : 0, atmCeOi, atmPeOi, nearestStrikes: nearest.sort((a, b) => a - b), fresh, ready, updatedAt };
+    const historical = chain[0]?.source === 'HISTORICAL SNAPSHOT';
+    const ready = (fresh || historical) && paired.length >= 5 && candidates.length >= 5;
+    return { maxPain: ready ? candidates[0]?.strike || 0 : 0, gap: ready ? (candidates[0]?.strike || 0) - summary.spot : 0, pairedStrikes: paired.length, atmPcr: atmCeOi > 0 ? atmPeOi / atmCeOi : 0, atmCeOi, atmPeOi, nearestStrikes: nearest.sort((a, b) => a - b), fresh, historical, ready, updatedAt };
   }, [chain, summary.spot]);
   const expirySnapshots = useMemo(() => history.filter(h => h.expiry === selectedExpiry || (!h.expiry && h.rows.some(r => r.expiry === selectedExpiry))), [history, selectedExpiry]);
   const latestSnapshot = expirySnapshots.slice().sort((a, b) => b.date.localeCompare(a.date))[0] || null;
@@ -950,7 +955,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
         <div className="flex flex-wrap items-center justify-between gap-2"><span className="font-bold">🟢 LIVE DATA · FYERS Auto Refresh · 15 min · 09:15–15:30 IST</span><span className="flex flex-col gap-1"><span className="text-slate-300">{connectionStatus}</span><span>{liveStatus}</span></span></div>
         {liveUpdatedAt && <p className="mt-1 text-[10px] text-slate-400">Last response: {new Date(liveUpdatedAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })} · Cloud saved</p>}
         <p className="mt-1 text-[10px] text-slate-500">LIVE DATA = प्रत्येक 15 मिनिटांनी refresh होणारा current chain. Scanner tab उघडा असणे आवश्यक; browser बंद / suspended असल्यास refresh थांबतो.</p>
-        <p className={`mt-1 text-[10px] font-bold ${freshLiveRows.length ? 'text-emerald-300' : 'text-rose-300'}`}>{freshLiveRows.length ? `LIVE ANALYSIS ACTIVE · ${freshLiveRows.length} fresh FYERS rows · 20 मिनिटांच्या आत` : 'LIVE DATA STALE / UNAVAILABLE · मुख्य Scanner analysis, Radar आणि strike signals थांबवले आहेत. Fresh FYERS refresh ची वाट पाहत आहे.'}</p>
+        <p className={`mt-1 text-[10px] font-bold ${freshLiveRows.length ? 'text-emerald-300' : 'text-rose-300'}`}>{freshLiveRows.length ? `LIVE ANALYSIS ACTIVE · ${freshLiveRows.length} fresh FYERS rows · 20 मिनिटांच्या आत` : usingHistoricalSnapshot ? `HISTORICAL ANALYSIS ACTIVE · ${historicalRows.length} saved rows · ${selectedHistoricalSnapshot?.date || ''} · Live signals disabled` : 'LIVE DATA STALE / UNAVAILABLE · मुख्य Scanner analysis, Radar आणि strike signals थांबवले आहेत. Fresh FYERS refresh ची वाट पाहत आहे.'}</p>
         <p className="mt-1 text-[10px] text-amber-200">🟡 DAILY SNAPSHOT = दिवसातून एकदाच, market close नंतर 15:35–16:00 IST दरम्यान save करण्याचा प्रयत्न. हा historical comparison साठी आहे; live feed नाही.</p>
         <div className="mt-2 grid gap-1 border-t border-slate-700 pt-2 sm:grid-cols-2">{(['chain', 'quote', 'vwap', 'buildup'] as const).map(key => <p key={key} className="text-[10px] leading-4 text-slate-300">{liveDiagnostics[key]}</p>)}</div>
       </div>
@@ -1034,7 +1039,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
       </div>
       <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-slate-700 bg-[#080f1b] px-3 py-2 text-[11px]">
         <span className="font-bold text-slate-300">Selected Expiry Data Source:</span>
-        <span className={'rounded-md px-2 py-1 font-black ' + (selectedExpirySource.source === 'FYERS LIVE' ? 'bg-emerald-300/15 text-emerald-300' : selectedExpirySource.source === 'CSV IMPORT' ? 'bg-amber-300/15 text-amber-300' : 'bg-slate-500/20 text-slate-300')}>{selectedExpirySource.source}</span>
+        <span className={'rounded-md px-2 py-1 font-black ' + (selectedExpirySource.source === 'FYERS LIVE' ? 'bg-emerald-300/15 text-emerald-300' : selectedExpirySource.source === 'CSV IMPORT' || selectedExpirySource.source === 'HISTORICAL SNAPSHOT' ? 'bg-amber-300/15 text-amber-300' : 'bg-slate-500/20 text-slate-300')}>{selectedExpirySource.source}</span>
         <span className="text-slate-400">{selectedExpirySource.updatedAt ? 'Updated: ' + new Date(selectedExpirySource.updatedAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) : 'Update time unavailable (older saved data)'}</span>
       </div>
       <div className="mt-4 grid gap-3 sm:grid-cols-4">
