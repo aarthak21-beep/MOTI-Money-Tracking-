@@ -1,105 +1,168 @@
-                <td className="whitespace-nowrap px-3 py-3 font-semibold text-white">
-                  {stock.symbol}
-                </td>
+import React, { useEffect, useMemo, useState } from 'react';
+import { loadScannerData } from '../services/cloudScannerStorage';
+import { Activity, RefreshCw, Search, Info } from 'lucide-react';
 
-                <td className="whitespace-nowrap px-3 py-3 text-gray-200">
-                  {stock.week}
-                </td>
-
-                <td className="whitespace-nowrap px-3 py-3 text-gray-100">
-                  {fmt(stock.weeklyOpen)}
-                </td>
-
-                <td className="whitespace-nowrap px-3 py-3 text-gray-100">
-                  {fmt(stock.weeklyHigh)}
-                </td>
-
-                <td className="whitespace-nowrap px-3 py-3 text-gray-100">
-                  {fmt(stock.weeklyLow)}
-                </td>
-
-                <td className="whitespace-nowrap px-3 py-3 font-medium text-white">
-                  {fmt(stock.close)}
-                </td>
-
-                <td
-                  className={`whitespace-nowrap px-3 py-3 font-semibold ${
-                    (stock.weeklyChange ?? 0) >= 0
-                      ? 'text-green-400'
-                      : 'text-red-400'
-                  }`}
-                >
-                  {pct(stock.weeklyChange)}
-                </td>
-
-                <td className="whitespace-nowrap px-3 py-3">
-                  <span
-                    className={`inline-flex rounded-full px-3 py-1 text-xs font-bold ${candleClass(
-                      stock.weeklyCandle
-                    )}`}
-                  >
-                    {stock.weeklyCandle}
-                  </span>
-                </td>
-
-                <td className="whitespace-nowrap px-3 py-3 font-medium text-gray-100">
-                  {stock.breakout ? 'Yes' : 'No'}
-                </td>
-
-                <td className="whitespace-nowrap px-3 py-3 text-gray-100">
-                  {stock.volumeRatio === undefined
-                    ? '—'
-                    : stock.volumeRatio.toFixed(2) + 'x'}
-                </td>
-
-                <td className="whitespace-nowrap px-3 py-3 font-medium text-gray-100">
-                  {stock.deliveryPct === undefined
-                    ? '—'
-                    : stock.deliveryPct.toFixed(1) + '%'}
-                </td>
-
-                <td className="whitespace-nowrap px-3 py-3">
-                  <span
-                    className={`rounded-full px-2 py-1 text-xs font-bold ${
-                      stock.status === 'STRONG'
-                        ? 'bg-green-100 text-green-900'
-                        : stock.status === 'WATCH'
-                          ? 'bg-yellow-100 text-yellow-900'
-                          : 'bg-red-100 text-red-900'
-                    }`}
-                  >
-                    {stock.status}
-                  </span>
-                </td>
-              </tr>
-            ))}
-
-            {!loading && filteredStocks.length === 0 && (
-              <tr>
-                <td
-                  colSpan={12}
-                  className="px-4 py-10 text-center text-gray-300"
-                >
-                  No weekly stocks found.
-                </td>
-              </tr>
-            )}
-          </tbody>
-        </table>
-      </div>
-
-      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-gray-300">
-        <span>
-          <Info size={13} className="mr-1 inline" />
-          SPINNING TOP DOJI = body 10% or less, with both upper and lower wicks at least 10% of the weekly range.
-        </span>
-
-        <span>
-          {updated ? `Last refreshed: ${updated}` : ''}
-        </span>
-      </div>
-    </div>
-  );
+type StockRow = {
+  date: string; symbol: string; series: string; open?: number; high?: number; low?: number;
+  close: number; prevClose?: number; volume: number; deliveryQty?: number; deliveryPct?: number;
 };
-
-export default WeeklyStrongStocksView;
+type WeekBar = { week: string; open?: number; high: number; low: number; close: number; volume: number; deliveryQty: number; deliveryVolume: number };
+type WeeklyStock = {
+  symbol: string; close: number; weeklyOpen?: number; weeklyHigh: number; weeklyLow: number;
+  weeklyChange?: number; volumeRatio?: number; breakout: boolean; deliveryPct?: number;
+  status: 'STRONG' | 'WATCH' | 'AVOID'; score: number; week: string; newStrong: boolean;
+};
+const weekStart = (value: string) => {
+  const d = new Date(value + 'T00:00:00Z');
+  d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7));
+  return d.toISOString().slice(0, 10);
+};
+const lastCompletedWeekStart = () => {
+  const d = new Date();
+  const day = d.getDay();
+  d.setDate(d.getDate() - ((day + 6) % 7) + (day === 0 || day === 6 ? 7 : 0));
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+};
+const pct = (v?: number) => v === undefined ? '—' : (v > 0 ? '+' : '') + v.toFixed(1) + '%';
+const fmt = (v?: number) => v === undefined ? '—' : v.toLocaleString('en-IN', { maximumFractionDigits: 2 });
+const isEtf = (symbol: string) => /(?:ETF|BEES|LIQUID|GILT|GOLD|SILVER)/i.test(symbol);
+export const WeeklyStrongStocksView: React.FC = () => {
+  const [rows, setRows] = useState<StockRow[]>([]);
+  const [query, setQuery] = useState('');
+  const [filter, setFilter] = useState<'ALL' | 'STRONG' | 'WATCH' | 'AVOID'>('ALL');
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [updated, setUpdated] = useState('');
+  const refresh = async () => {
+    setLoading(true); setError('');
+    try {
+      // Reuse the existing datasets from both scanners; do not call any separate market-data API.
+      const [swingSaved, smartMoneySaved] = await Promise.all([
+        loadScannerData<StockRow[]>('swing'),
+        loadScannerData<StockRow[]>('smart-money')
+      ]);
+      const validRows = (saved: StockRow[] | null | undefined) =>
+        Array.isArray(saved) ? saved.filter(r =>
+          r && r.date && r.series === 'EQ' &&
+          Number.isFinite(r.close) && Number.isFinite(r.volume) &&
+          Number.isFinite(r.high) && Number.isFinite(r.low)
+        ) : [];
+      const merged = new Map<string, StockRow>();
+      // Swing rows first, Smart Money rows second so richer delivery fields are retained when present.
+      [...validRows(swingSaved), ...validRows(smartMoneySaved)].forEach(row => {
+        const key = row.date + '|' + row.symbol;
+        const previous = merged.get(key);
+        merged.set(key, previous
+          ? { ...previous, ...Object.fromEntries(Object.entries(row).filter(([, value]) => value !== undefined)) }
+          : row);
+      });
+      const valid = [...merged.values()].sort((a, b) => a.date.localeCompare(b.date) || a.symbol.localeCompare(b.symbol));
+      setRows(valid);
+      setUpdated(new Date().toLocaleString('en-IN'));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Weekly scanner data load झाले नाही.');
+    } finally { setLoading(false); }
+  };
+  useEffect(() => { void refresh(); }, []);
+  const stocks = useMemo<WeeklyStock[]>(() => {
+    const marketSessions = new Map<string, Set<string>>();
+    rows.forEach(r => {
+      const key = weekStart(r.date);
+      const dates = marketSessions.get(key) || new Set<string>();
+      dates.add(r.date); marketSessions.set(key, dates);
+    });
+    const grouped = new Map<string, StockRow[]>();
+    rows.forEach(r => { const list = grouped.get(r.symbol) || []; list.push(r); grouped.set(r.symbol, list); });
+    const cutoff = lastCompletedWeekStart();
+    const result: WeeklyStock[] = [];
+    grouped.forEach((history, symbol) => {
+      if (isEtf(symbol)) return;
+      const byWeek = new Map<string, StockRow[]>();
+      history.forEach(r => { const key = weekStart(r.date); const list = byWeek.get(key) || []; list.push(r); byWeek.set(key, list); });
+      const bars: WeekBar[] = [...byWeek.entries()]
+        .filter(([key, days]) => key < cutoff && (marketSessions.get(key)?.size || 0) >= 3 && days.length === marketSessions.get(key)!.size)
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([week, days]) => {
+          const ordered = days.slice().sort((a,b) => a.date.localeCompare(b.date));
+          const deliveryRows = ordered.filter(d => d.deliveryQty !== undefined || d.deliveryPct !== undefined);
+          const deliveryQty = deliveryRows.reduce((sum,d) => sum + (d.deliveryQty ?? (d.deliveryPct !== undefined ? d.volume * d.deliveryPct / 100 : 0)), 0);
+          const deliveryVolume = deliveryRows.reduce((sum,d) => sum + d.volume, 0);
+          return { week, open: ordered[0].open ?? ordered[0].prevClose, high: Math.max(...ordered.map(d => d.high ?? d.close)), low: Math.min(...ordered.map(d => d.low ?? d.close)), close: ordered[ordered.length-1].close, volume: ordered.reduce((sum,d) => sum + d.volume, 0), deliveryQty, deliveryVolume };
+        });
+      if (bars.length < 5) return;
+      const latest = bars[bars.length - 1];
+      const previous = bars[bars.length - 2];
+      const base = bars.slice(-5, -1);
+      const weeklyChange = previous.close > 0 ? (latest.close / previous.close - 1) * 100 : undefined;
+      const avgVolume = base.reduce((sum,b) => sum + b.volume, 0) / base.length;
+      const volumeRatio = avgVolume > 0 ? latest.volume / avgVolume : undefined;
+      const breakout = latest.close > Math.max(...base.map(b => b.high));
+      const deliveryPct = latest.deliveryVolume > 0 ? latest.deliveryQty / latest.deliveryVolume * 100 : undefined;
+      const nearHigh = latest.high > 0 && latest.close >= latest.high * 0.97;
+      const strong = breakout && (weeklyChange ?? 0) >= 2 && (volumeRatio ?? 0) >= 1.2 && nearHigh;
+      // Compare the latest completed week with the preceding completed week using the same rules.
+      const priorBar = bars[bars.length - 2];
+      const priorBase = bars.slice(-6, -2);
+      const priorAvgVolume = priorBase.length === 4 ? priorBase.reduce((sum, b) => sum + b.volume, 0) / 4 : 0;
+      const priorChange = bars.length >= 3 && bars[bars.length - 3].close > 0
+        ? (priorBar.close / bars[bars.length - 3].close - 1) * 100 : undefined;
+      const priorBreakout = priorBase.length === 4 && priorBar.close > Math.max(...priorBase.map(b => b.high));
+      const priorVolumeRatio = priorAvgVolume > 0 ? priorBar.volume / priorAvgVolume : 0;
+      const priorNearHigh = priorBar.high > 0 && priorBar.close >= priorBar.high * 0.97;
+      const wasStrong = priorBase.length === 4 && priorBreakout && (priorChange ?? 0) >= 2 && priorVolumeRatio >= 1.2 && priorNearHigh;
+      const newStrong = strong && !wasStrong;
+      const watch = !strong && (breakout || ((weeklyChange ?? -100) >= 1 && (volumeRatio ?? 0) >= 1.0 && nearHigh));
+      const score = (breakout ? 35 : 0) + Math.min(25, Math.max(0, ((weeklyChange ?? 0) / 5) * 25)) + Math.min(25, Math.max(0, (((volumeRatio ?? 0) - 1) / 1) * 25)) + (nearHigh ? 15 : 0);
+      result.push({ symbol, close: latest.close, weeklyOpen: latest.open, weeklyHigh: latest.high, weeklyLow: latest.low, weeklyChange, volumeRatio, breakout, deliveryPct, status: strong ? 'STRONG' : watch ? 'WATCH' : 'AVOID', score: Math.round(score), week: latest.week, newStrong });
+    });
+    return result.sort((a,b) => b.score - a.score || a.symbol.localeCompare(b.symbol));
+  }, [rows]);
+  const visible = stocks.filter(s => (filter === 'ALL' || s.status === filter) && s.symbol.includes(query.trim().toUpperCase()));
+  const badge = (status: WeeklyStock['status']) => status === 'STRONG' ? 'bg-emerald-400/10 text-emerald-300 border-emerald-300/20' : status === 'WATCH' ? 'bg-amber-400/10 text-amber-300 border-amber-300/20' : 'bg-slate-500/10 text-slate-400 border-slate-500/20';
+  return <div className="mx-auto max-w-7xl space-y-5">
+    <div className="flex flex-wrap items-start justify-between gap-3">
+      <div><div className="flex items-center gap-2"><Activity className="h-5 w-5 text-emerald-300"/><h1 className="text-xl font-black text-white">Weekly Strong Stocks</h1></div>
+        <p className="mt-1 text-sm text-slate-400">फक्त पूर्ण झालेल्या आठवड्यांवर आधारित shortlist. Daily signals या विभागात वापरलेले नाहीत.</p></div>
+      <button onClick={() => void refresh()} disabled={loading} className="inline-flex items-center gap-2 rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-xs font-semibold text-slate-200 disabled:opacity-50"><RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`}/> Refresh Weekly Data</button>
+    </div>
+    <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+      {(['STRONG','WATCH','AVOID'] as const).map(status => <div key={status} className="rounded-xl border border-white/10 bg-[#0b1421] p-3"><p className="text-xs text-slate-400">{status}</p><p className="mt-1 text-2xl font-black text-white">{stocks.filter(s => s.status === status).length}</p></div>)}
+      <div className="rounded-xl border border-white/10 bg-[#0b1421] p-3"><p className="text-xs text-slate-400">Complete weekly stocks</p><p className="mt-1 text-2xl font-black text-white">{stocks.length}</p></div>
+    </div>
+    <section className="rounded-xl border border-emerald-300/15 bg-[#0b1421] p-4 space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div><h2 className="text-sm font-black text-white">Combined Weekly Report</h2><p className="text-[11px] text-slate-400">Swing Scanner + Smart Money Screener · Latest completed week</p></div>
+        <span className="rounded-md border border-emerald-300/20 bg-emerald-300/10 px-2 py-1 text-[10px] font-bold text-emerald-200">{stocks[0]?.week || '—'}</span>
+      </div>
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        <div className="rounded-lg bg-white/[0.035] p-3"><p className="text-[10px] text-slate-400">Strong this week</p><p className="text-xl font-black text-emerald-300">{stocks.filter(s => s.status === 'STRONG').length}</p></div>
+        <div className="rounded-lg bg-white/[0.035] p-3"><p className="text-[10px] text-slate-400">New Strong vs previous week</p><p className="text-xl font-black text-white">{stocks.filter(s => s.newStrong).length}</p></div>
+        <div className="rounded-lg bg-white/[0.035] p-3"><p className="text-[10px] text-slate-400">Weekly breakouts</p><p className="text-xl font-black text-white">{stocks.filter(s => s.breakout).length}</p></div>
+        <div className="rounded-lg bg-white/[0.035] p-3"><p className="text-[10px] text-slate-400">Delivery ≥ 50%</p><p className="text-xl font-black text-white">{stocks.filter(s => (s.deliveryPct ?? 0) >= 50).length}</p></div>
+      </div>
+      <div className="text-xs leading-6 text-slate-300">
+        <p><span className="font-semibold text-emerald-200">New Strong stocks:</span> {stocks.filter(s => s.newStrong).map(s => s.symbol).join(', ') || 'या आठवड्यात नवीन Strong stock नाही.'}</p>
+        <p className="text-slate-400">Previous-week comparison समान weekly breakout, 2% change, 1.2x volume आणि weekly high जवळ close या निकषांवर आहे. Delivery आकडे CSV मध्ये उपलब्ध असतील तेव्हाच मोजले जातात.</p>
+      </div>
+    </section>
+    <div className="flex flex-wrap gap-2">
+      {(['ALL','STRONG','WATCH','AVOID'] as const).map(status => <button key={status} onClick={() => setFilter(status)} className={`rounded-lg border px-3 py-2 text-xs font-bold ${filter === status ? 'border-emerald-300/30 bg-emerald-300/10 text-emerald-200' : 'border-white/10 bg-white/[0.03] text-slate-400'}`}>{status === 'ALL' ? 'All Stocks' : status}</button>)}
+      <div className="relative min-w-[180px] flex-1"><Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-500"/><input value={query} onChange={e => setQuery(e.target.value)} placeholder="Search symbol..." className="w-full rounded-lg border border-white/10 bg-[#0b1421] py-2 pl-9 pr-3 text-sm text-white outline-none focus:border-emerald-300/40"/></div>
+    </div>
+    <div className="overflow-hidden rounded-xl border border-white/10 bg-[#0b1421]">
+      <div className="overflow-x-auto"><table className="min-w-[1050px] w-full text-left text-xs">
+        <thead className="bg-white/[0.04] text-slate-400"><tr>{['Symbol','Last complete week','Weekly O','Weekly H','Weekly L','Weekly C','Weekly Change','4W Breakout','Volume vs 4W avg','Delivery %','Status'].map(h => <th key={h} className="whitespace-nowrap px-3 py-3 font-semibold">{h}</th>)}</tr></thead>
+        <tbody className="divide-y divide-white/[0.06]">{visible.map(s => <tr key={s.symbol} className="hover:bg-white/[0.025]">
+          <td className="px-3 py-3 font-bold text-white">{s.symbol}</td><td className="px-3 py-3 text-slate-400">{s.week}</td><td className="px-3 py-3 text-slate-300">{fmt(s.weeklyOpen)}</td><td className="px-3 py-3 text-slate-300">{fmt(s.weeklyHigh)}</td><td className="px-3 py-3 text-slate-300">{fmt(s.weeklyLow)}</td><td className="px-3 py-3 font-semibold text-white">{fmt(s.close)}</td><td className={`px-3 py-3 font-semibold ${(s.weeklyChange ?? 0) >= 0 ? 'text-emerald-300' : 'text-rose-300'}`}>{pct(s.weeklyChange)}</td><td className="px-3 py-3">{s.breakout ? <span className="text-emerald-300">Yes</span> : <span className="text-slate-500">No</span>}</td><td className="px-3 py-3 text-slate-300">{s.volumeRatio === undefined ? '—' : s.volumeRatio.toFixed(2) + 'x'}</td><td className="px-3 py-3 text-slate-300">{s.deliveryPct === undefined ? '—' : s.deliveryPct.toFixed(1) + '%'}</td><td className="px-3 py-3"><span className={`rounded-md border px-2 py-1 text-[10px] font-bold ${badge(s.status)}`}>{s.status}</span></td>
+        </tr>)}</tbody>
+      </table></div>
+      {!loading && !error && visible.length === 0 && <div className="p-8 text-center text-sm text-slate-500">या filter साठी weekly stock उपलब्ध नाही. Smart Money Screener मध्ये पुरेसा NSE Bhavcopy history upload झाला आहे का तपासा.</div>}
+    </div>
+    <div className="rounded-xl border border-sky-300/15 bg-sky-300/[0.04] p-3 text-xs leading-6 text-slate-300"><div className="mb-1 flex items-center gap-2 font-bold text-sky-200"><Info className="h-4 w-4"/> Weekly-only methodology</div>
+      STRONG = मागील 4 पूर्ण आठवड्यांच्या High पेक्षा weekly close वर + weekly change किमान 2% + weekly volume मागील 4 आठवड्यांच्या सरासरीपेक्षा किमान 1.2x + close हा आठवड्याच्या high च्या 3% आत. WATCH = यापैकी काही weekly अटी पूर्ण. बाकी AVOID. किमान 5 पूर्ण आठवड्यांचा इतिहास आवश्यक. Delivery % उपलब्ध असल्यास माहिती म्हणून दाखवला आहे; तो Strong score मध्ये नाही.
+      <p className="mt-1 text-slate-500">डेटा: Swing Scanner + Smart Money Screener मध्ये साठवलेले NSE EQ Bhavcopy rows (duplicate date-symbol rows एकत्र केले जातात). Updated: {updated || '—'}</p>
+    </div>
+    {loading && <p className="text-center text-sm text-slate-400">Weekly data लोड होत आहे...</p>}
+    {error && <p className="rounded-lg border border-rose-400/20 bg-rose-400/5 p-3 text-sm text-rose-300">{error}</p>}
+  </div>;
+};
