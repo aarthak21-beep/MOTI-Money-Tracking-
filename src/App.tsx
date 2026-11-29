@@ -400,7 +400,6 @@ function AuthenticatedApp() {
           {currentTab === 'swingScanner' && <SwingScannerView />}
           {currentTab === 'niftyOptions' && <NiftyOptionsScannerView />}
           {currentTab === 'motiTradex' && <MotiTradexView />}
-          {currentTab === 'bankNiftyOptions' && <NiftyOptionsScannerView />}
           {currentTab === 'smartMoney' && <SmartMoneyScreenerView />}
           {currentTab === 'weeklyStrongStocks' && <WeeklyStrongStocksView />}
           {currentTab === 'apiUsage' && <ApiUsageMonitorView />}
