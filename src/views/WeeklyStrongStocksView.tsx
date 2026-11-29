@@ -30,7 +30,7 @@ const isEtf = (symbol: string) => /(?:ETF|BEES|LIQUID|GILT|GOLD|SILVER)/i.test(s
 export const WeeklyStrongStocksView: React.FC = () => {
   const [rows, setRows] = useState<StockRow[]>([]);
   const [query, setQuery] = useState('');
-  const [filter, setFilter] = useState<'ALL' | 'STRONG' | 'WATCH' | 'AVOID'>('ALL');
+  const [filter, setFilter] = useState<'ALL' | 'STRONG' | 'WATCH' | 'AVOID' | 'DOJI' | 'SPINNING TOP'>('ALL');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [updated, setUpdated] = useState('');
@@ -126,7 +126,7 @@ export const WeeklyStrongStocksView: React.FC = () => {
     });
     return result.sort((a,b) => b.score - a.score || a.symbol.localeCompare(b.symbol));
   }, [rows]);
-  const visible = stocks.filter(s => (filter === 'ALL' || s.status === filter) && s.symbol.includes(query.trim().toUpperCase()));
+  const visible = stocks.filter(s => (filter === 'ALL' || (filter === 'DOJI' || filter === 'SPINNING TOP' ? s.candlePattern === filter : s.status === filter)) && s.symbol.includes(query.trim().toUpperCase()));
   const badge = (status: WeeklyStock['status']) => status === 'STRONG' ? 'bg-emerald-400/10 text-emerald-300 border-emerald-300/20' : status === 'WATCH' ? 'bg-amber-400/10 text-amber-300 border-amber-300/20' : 'bg-slate-500/10 text-slate-400 border-slate-500/20';
   return <div className="mx-auto max-w-7xl space-y-5">
     <div className="flex flex-wrap items-start justify-between gap-3">
@@ -155,7 +155,7 @@ export const WeeklyStrongStocksView: React.FC = () => {
       </div>
     </section>
     <div className="flex flex-wrap gap-2">
-      {(['ALL','STRONG','WATCH','AVOID'] as const).map(status => <button key={status} onClick={() => setFilter(status)} className={`rounded-lg border px-3 py-2 text-xs font-bold ${filter === status ? 'border-emerald-300/30 bg-emerald-300/10 text-emerald-200' : 'border-white/10 bg-white/[0.03] text-slate-400'}`}>{status === 'ALL' ? 'All Stocks' : status}</button>)}
+      {(['ALL','STRONG','WATCH','AVOID','DOJI','SPINNING TOP'] as const).map(status => <button key={status} onClick={() => setFilter(status)} className={`rounded-lg border px-3 py-2 text-xs font-bold ${filter === status ? 'border-emerald-300/30 bg-emerald-300/10 text-emerald-200' : 'border-white/10 bg-white/[0.03] text-slate-400'}`}>{status === 'ALL' ? 'All Stocks' : status}{status === 'DOJI' || status === 'SPINNING TOP' ? ` (${stocks.filter(s => s.candlePattern === status).length})` : ''}</button>)}
       <div className="relative min-w-[180px] flex-1"><Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-500"/><input value={query} onChange={e => setQuery(e.target.value)} placeholder="Search symbol..." className="w-full rounded-lg border border-white/10 bg-[#0b1421] py-2 pl-9 pr-3 text-sm text-white outline-none focus:border-emerald-300/40"/></div>
     </div>
     <div className="overflow-hidden rounded-xl border border-white/10 bg-[#0b1421]">
