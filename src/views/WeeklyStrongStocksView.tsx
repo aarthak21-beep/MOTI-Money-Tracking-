@@ -81,7 +81,7 @@ export const WeeklyStrongStocksView: React.FC = () => {
       const byWeek = new Map<string, StockRow[]>();
       history.forEach(r => { const key = weekStart(r.date); const list = byWeek.get(key) || []; list.push(r); byWeek.set(key, list); });
       const bars: WeekBar[] = [...byWeek.entries()]
-        .filter(([key, days]) => key < cutoff && (marketSessions.get(key)?.size || 0) >= 3 && days.length === marketSessions.get(key)!.size)
+        .filter(([key]) => key < cutoff && (marketSessions.get(key)?.size || 0) >= 3)
         .sort(([a], [b]) => a.localeCompare(b))
         .map(([week, days]) => {
           const ordered = days.slice().sort((a,b) => a.date.localeCompare(b.date));
