@@ -495,6 +495,34 @@ export const NiftyOptionsScannerView: React.FC = () => {
   const selectedHistoricalSnapshot = useMemo(() => history.filter(h => (h.expiry === selectedExpiry || (!h.expiry && h.rows.some(r => r.expiry === selectedExpiry))) && h.rows.some(r => r.expiry === selectedExpiry)).sort((a, b) => (b.updatedAt || b.date).localeCompare(a.updatedAt || a.date))[0] || null, [history, selectedExpiry]);
   const historicalRows = useMemo(() => selectedHistoricalSnapshot ? selectedHistoricalSnapshot.rows.filter(r => r.expiry === selectedExpiry).map(r => ({ ...r, changeOi: r.changeOi || 0, volume: r.volume || 0, spot: selectedHistoricalSnapshot.spot, source: 'HISTORICAL SNAPSHOT' as const, sourceUpdatedAt: selectedHistoricalSnapshot.updatedAt || selectedHistoricalSnapshot.date, spotSource: 'OLD DATA' as const })) : [], [selectedHistoricalSnapshot, selectedExpiry]);
   const chain = selectedLiveRows.length ? selectedLiveRows : historicalRows;
+  // Analytics may use the newest saved daily snapshot when a fresh FYERS chain is unavailable.
+  // Historical rows remain explicitly tagged and are never eligible for live BUY decisions.
+  const analyticsRows = useMemo(() => {
+    if (freshLiveRows.length) return freshLiveRows;
+    const latestByExpiry = new Map<string, DailySnapshot>();
+    history.forEach(snapshot => snapshot.rows.forEach(row => {
+      if (!isEligiblePositionalExpiry(row.expiry)) return;
+      const current = latestByExpiry.get(row.expiry);
+      if (!current || (snapshot.updatedAt || snapshot.date) > (current.updatedAt || current.date)) latestByExpiry.set(row.expiry, snapshot);
+    }));
+    return Array.from(latestByExpiry.entries()).flatMap(([expiry, snapshot]) =>
+      snapshot.rows.filter(row => row.expiry === expiry).map(row => ({
+        ...row, changeOi: row.changeOi || 0, volume: row.volume || 0, spot: snapshot.spot,
+        source: 'HISTORICAL SNAPSHOT' as const, sourceUpdatedAt: snapshot.updatedAt || snapshot.date,
+        spotSource: 'OLD DATA' as const
+      }))
+    );
+  }, [freshLiveRows, history]);
+  const oiIncreaseLeaders = useMemo(() => {
+    const grouped = new Map<string, { expiry: string; strike: number; type: 'CE' | 'PE'; oi: number; changeOi: number; volume: number; spot: number; source?: string; updatedAt?: string }>();
+    analyticsRows.forEach(row => {
+      const key = row.expiry + '|' + row.strike + '|' + row.type;
+      const item = grouped.get(key) || { expiry: row.expiry, strike: row.strike, type: row.type, oi: 0, changeOi: 0, volume: 0, spot: row.spot, source: row.source, updatedAt: row.sourceUpdatedAt };
+      item.oi += row.oi; item.changeOi += row.changeOi || 0; item.volume += row.volume || 0;
+      grouped.set(key, item);
+    });
+    return Array.from(grouped.values()).filter(x => x.changeOi > 0).sort((a, b) => b.changeOi - a.changeOi).slice(0, 20);
+  }, [analyticsRows]);
   const usingHistoricalSnapshot = !selectedLiveRows.length && historicalRows.length > 0;
   const selectedExpirySource = useMemo(() => {
     const timestamps = chain.map(r => r.sourceUpdatedAt || '').filter(Boolean).sort();
@@ -595,7 +623,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
   const proRadar = useMemo(() => {
     // Build the radar independently for every expiry currently loaded in the scanner.
     return expiries.flatMap(expiry => {
-      const expiryRows = freshLiveRows.filter(r => r.expiry === expiry);
+      const expiryRows = analyticsRows.filter(r => r.expiry === expiry);
       const spot = expiryRows[0]?.spot || 0;
       if (!expiryRows.length || !spot) return [];
       const expiryChain = expiryRows;
@@ -658,7 +686,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
         }).sort((a, b) => b.score - a.score).slice(0, 3).map(option => ({ ...option, expiry }));
       });
     });
-  }, [expiries, freshLiveRows, history, capital, lotSize, stopPct, intradayPreviousRows, liveUpdatedAt]);
+  }, [expiries, analyticsRows, history, capital, lotSize, stopPct, intradayPreviousRows, liveUpdatedAt]);
   const allExpiryAnalytics = useMemo(() => expiries.map(expiry => {
     const expiryRows = freshLiveRows.filter(r => r.expiry === expiry);
     const spot = expiryRows[0]?.spot || 0;
@@ -679,7 +707,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
     const bias=pcr>=1.1&&peChange>ceChange?'BULLISH':pcr<=0.9&&ceChange>peChange?'BEARISH':'NEUTRAL';
     const heatmap=strikes.filter(x=>x.ceOi>0||x.peOi>0).sort((a,b)=>(b.ceOi+b.peOi)-(a.ceOi+a.peOi)).slice(0,12).sort((a,b)=>a.strike-b.strike);
     return {expiry,spot,ceOi,peOi,ceChange,peChange,pcr,previousPcr,pcrTrend,resistance,support,buildup,hasPrevious:Boolean(previous),rowCount:expiryRows.length,bias,heatmap};
-  }).filter(x=>x.rowCount>0),[expiries,freshLiveRows,history]);
+  }).filter(x=>x.rowCount>0),[expiries,analyticsRows,history]);
   // Market Pulse uses only the five nearest eligible expiries; distant contracts
   // with negligible OI must not distort the combined PCR / directional read.
   const marketPulseExpiries = useMemo(() => allExpiryAnalytics.slice(0, 5), [allExpiryAnalytics]);
@@ -1133,6 +1161,12 @@ export const NiftyOptionsScannerView: React.FC = () => {
       })()}
       {!momentumAlerts.length ? <p className="mt-3 rounded-lg bg-[#080f1b] p-3 text-xs text-amber-100">अजून prior-day comparison उपलब्ध नाही किंवा स्पष्ट चारपैकी कोणताही बदल आढळला नाही. किमान दोन वेगवेगळ्या दिवसांचे snapshots आवश्यक आहेत.</p> : <div className="mt-3 overflow-x-auto"><table className="w-full min-w-[760px] text-left text-xs"><thead className="text-[10px] uppercase text-slate-400"><tr>{['Expiry','Strike','Type','Signal','Price Δ %','OI Δ','Prior Date'].map(x=><th key={x} className="px-3 py-2">{x}</th>)}</tr></thead><tbody className="divide-y divide-slate-700">{momentumAlerts.slice(0,30).map(r=><tr key={r.expiry + r.strike + r.type}><td className="px-3 py-2 text-slate-300">{r.expiry}</td><td className="px-3 py-2 font-bold text-white">{fmt(r.strike)}</td><td className="px-3 py-2">{r.type}</td><td className={'px-3 py-2 font-bold '+(r.signalType==='bullish'?'text-emerald-200':'text-rose-200')}>{r.signal}</td><td className="px-3 py-2">{r.priceChangePct>=0?'+':''}{fmt(r.priceChangePct)}%</td><td className="px-3 py-2">{r.oiDelta>=0?'+':''}{fmt(r.oiDelta)}</td><td className="px-3 py-2 text-slate-400">{r.previousDate}</td></tr>)}</tbody></table></div>}
       <p className="mt-3 text-[10px] text-amber-200/80">Formula: Long Buildup = Price ↑ + OI ↑; Short Buildup = Price ↓ + OI ↑; Short Covering = Price ↑ + OI ↓; Long Unwinding = Price ↓ + OI ↓. हे historical snapshot comparison alerts आहेत, live alerts किंवा BUY/SELL आदेश नाहीत.</p>
+    </section>
+
+    <section className="rounded-2xl border border-emerald-300/20 bg-[#0d1820] p-4 sm:p-5">
+      <div className="flex flex-wrap items-center justify-between gap-2"><div><h2 className="text-sm font-bold text-white">Open Interest Increase · कुठे OI वाढत आहे?</h2><p className="mt-1 text-[11px] text-slate-400">Expiry + Strike नुसार सर्वाधिक positive Change in OI. CE आणि PE वेगळे; contracts मध्ये. Historical mode मध्ये हा त्या दिवसाच्या saved snapshot मधील OI change आहे, आजचा live change नाही.</p></div><span className="rounded-lg bg-amber-300/10 px-3 py-2 text-[10px] font-bold text-amber-200">{freshLiveRows.length ? 'LIVE CHAIN' : 'HISTORICAL SNAPSHOT'}</span></div>
+      {!oiIncreaseLeaders.length ? <p className="mt-3 text-xs text-amber-200">Positive OI Change उपलब्ध नाही. नवीन FYERS refresh किंवा daily snapshot आवश्यक.</p> : <div className="mt-3 overflow-x-auto"><table className="w-full min-w-[720px] text-left text-xs"><thead className="text-[10px] uppercase text-slate-400"><tr><th className="px-3 py-2">Expiry</th><th className="px-3 py-2">Strike</th><th className="px-3 py-2">Option</th><th className="px-3 py-2">OI Increase</th><th className="px-3 py-2">Current OI</th><th className="px-3 py-2">Lots (OI Δ)</th><th className="px-3 py-2">Volume</th></tr></thead><tbody className="divide-y divide-[#1e2e3f]">{oiIncreaseLeaders.map(r => <tr key={r.expiry + r.strike + r.type}><td className="px-3 py-2">{r.expiry}</td><td className="px-3 py-2 font-bold text-white">{fmt(r.strike)}</td><td className={'px-3 py-2 font-bold ' + (r.type === 'CE' ? 'text-rose-300' : 'text-emerald-300')}>{r.type}</td><td className="px-3 py-2 font-bold text-emerald-300">+{fmt(r.changeOi)}</td><td className="px-3 py-2">{fmt(r.oi)}</td><td className="px-3 py-2">{fmt(r.changeOi / lotSize)}</td><td className="px-3 py-2">{fmt(r.volume)}</td></tr>)}</tbody></table></div>}
+      <p className="mt-2 text-[10px] text-slate-500">CE OI वाढ म्हणजे call-side positioning; PE OI वाढ म्हणजे put-side positioning. फक्त OI वाढ म्हणजे bullish/bearish खात्री किंवा BUY signal नाही. Price + OI, premium, volume आणि liquidity सोबत तपासा.</p>
     </section>
 
     <section className="rounded-2xl border border-fuchsia-300/20 bg-[#101326] p-4 sm:p-5">
