@@ -111,8 +111,25 @@ export const CloudAppSyncService = {
     if (cloud.backup) {
       applyingRemote = true;
       try {
-        if (!restoreCloudSnapshot(cloud.backup, userId)) throw new Error('Cloud backup format is invalid; local data was left unchanged.');
+        const localSnapshot = createCloudSafeSnapshot(userId);
+        const localData = JSON.parse(localSnapshot) as Record<string, unknown>;
+        const cloudData = JSON.parse(cloud.backup) as Record<string, unknown>;
+        // A first-time device has no common ancestor snapshot. Merge by stable record IDs
+        // so records created locally before sign-in are not discarded by the cloud restore.
+        const emptyBase: Record<string, unknown> = {
+          profile: {},
+          accounts: [], budgets: [], stockTrades: [], weeklyIncome: [],
+          dailyEarnings: [], invoices: [], expenses: [], savingsGoals: [], notifications: [],
+        };
+        const mergedData = mergeSnapshots(emptyBase, localData, cloudData);
+        const mergedSnapshot = JSON.stringify(mergedData);
+        if (!restoreCloudSnapshot(mergedSnapshot, userId)) {
+          throw new Error('Cloud backup format is invalid; local data was left unchanged.');
+        }
         revision = cloud.revision;
+        if (mergedSnapshot !== JSON.stringify(cloudData)) {
+          revision = await writeCloud(mergedSnapshot, cloud.revision);
+        }
         lastLocalSnapshot = createCloudSafeSnapshot(userId);
         onRemoteApplied();
       } finally {
