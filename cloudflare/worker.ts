@@ -495,6 +495,10 @@ export default {
     }
 
     if (url.pathname === '/api/nse-weekly-import' && request.method === 'POST') {
+      const authorizedUserId = await authorizeFinovaUser(request, env);
+      if (!authorizedUserId) {
+        return response({ error: 'Sign in with an approved MOTI Finova account to continue.' }, 401, origin);
+      }
       try {
         const summary = await runWeeklyNseImport(env, { period: 'current-week' });
         return response({ status: summary.errors.length ? 'warning' : 'success', lastRunAt: new Date().toISOString(), summary }, 200, origin);
@@ -1368,10 +1372,15 @@ export default {
     }
 
     if (url.pathname === '/api/auth/check' && request.method === 'GET') {
-      return response({ authorized: true }, 200, origin);
+      const authorized = Boolean(await authorizeFinovaUser(request, env));
+      return response({ authorized }, authorized ? 200 : 401, origin);
     }
 
     if (url.pathname === '/api/app-backup') {
+      const authorizedUserId = await authorizeFinovaUser(request, env);
+      if (!authorizedUserId) {
+        return response({ error: 'Sign in with an approved MOTI Finova account to continue.' }, 401, origin);
+      }
       await env.MOTI_DB.prepare(`
         CREATE TABLE IF NOT EXISTS moti_app_backup (
           id TEXT PRIMARY KEY,
