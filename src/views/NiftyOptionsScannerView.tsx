@@ -498,20 +498,22 @@ export const NiftyOptionsScannerView: React.FC = () => {
   // Analytics may use the newest saved daily snapshot when a fresh FYERS chain is unavailable.
   // Historical rows remain explicitly tagged and are never eligible for live BUY decisions.
   const analyticsRows = useMemo(() => {
-    if (freshLiveRows.length) return freshLiveRows;
+    const freshExpiries = new Set(freshLiveRows.map(row => row.expiry));
+    const live = freshLiveRows;
     const latestByExpiry = new Map<string, DailySnapshot>();
     history.forEach(snapshot => snapshot.rows.forEach(row => {
-      if (!isEligiblePositionalExpiry(row.expiry)) return;
+      if (!isEligiblePositionalExpiry(row.expiry) || freshExpiries.has(row.expiry)) return;
       const current = latestByExpiry.get(row.expiry);
       if (!current || (snapshot.updatedAt || snapshot.date) > (current.updatedAt || current.date)) latestByExpiry.set(row.expiry, snapshot);
     }));
-    return Array.from(latestByExpiry.entries()).flatMap(([expiry, snapshot]) =>
+    const historical = Array.from(latestByExpiry.entries()).flatMap(([expiry, snapshot]) =>
       snapshot.rows.filter(row => row.expiry === expiry).map(row => ({
         ...row, changeOi: row.changeOi || 0, volume: row.volume || 0, spot: snapshot.spot,
         source: 'HISTORICAL SNAPSHOT' as const, sourceUpdatedAt: snapshot.updatedAt || snapshot.date,
         spotSource: 'OLD DATA' as const
       }))
     );
+    return [...live, ...historical];
   }, [freshLiveRows, history]);
   const oiIncreaseLeaders = useMemo(() => {
     const grouped = new Map<string, { expiry: string; strike: number; type: 'CE' | 'PE'; oi: number; changeOi: number; volume: number; spot: number; source?: string; updatedAt?: string }>();
