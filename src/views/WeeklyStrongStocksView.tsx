@@ -11,6 +11,7 @@ type WeeklyStock = {
   symbol: string; close: number; weeklyOpen?: number; weeklyHigh: number; weeklyLow: number;
   weeklyChange?: number; volumeRatio?: number; breakout: boolean; deliveryPct?: number;
   status: 'STRONG' | 'WATCH' | 'AVOID'; score: number; week: string; newStrong: boolean;
+  candlePattern: 'DOJI' | 'SPINNING TOP' | '—';
 };
 const weekStart = (value: string) => {
   const d = new Date(value + 'T00:00:00Z');
@@ -98,6 +99,14 @@ export const WeeklyStrongStocksView: React.FC = () => {
       const volumeRatio = avgVolume > 0 ? latest.volume / avgVolume : undefined;
       const breakout = latest.close > Math.max(...base.map(b => b.high));
       const deliveryPct = latest.deliveryVolume > 0 ? latest.deliveryQty / latest.deliveryVolume * 100 : undefined;
+      // Detect patterns only on the latest fully completed weekly candle.
+      const candleRange = latest.high - latest.low;
+      const candleBody = Math.abs(latest.close - (latest.open ?? latest.close));
+      const upperWick = latest.high - Math.max(latest.open ?? latest.close, latest.close);
+      const lowerWick = Math.min(latest.open ?? latest.close, latest.close) - latest.low;
+      const candlePattern: WeeklyStock['candlePattern'] = candleRange <= 0 ? '—'
+        : candleBody / candleRange <= 0.10 ? 'DOJI'
+        : candleBody / candleRange <= 0.30 && upperWick >= candleBody && lowerWick >= candleBody ? 'SPINNING TOP' : '—';
       const nearHigh = latest.high > 0 && latest.close >= latest.high * 0.97;
       const strong = breakout && (weeklyChange ?? 0) >= 2 && (volumeRatio ?? 0) >= 1.2 && nearHigh;
       // Compare the latest completed week with the preceding completed week using the same rules.
@@ -113,7 +122,7 @@ export const WeeklyStrongStocksView: React.FC = () => {
       const newStrong = strong && !wasStrong;
       const watch = !strong && (breakout || ((weeklyChange ?? -100) >= 1 && (volumeRatio ?? 0) >= 1.0 && nearHigh));
       const score = (breakout ? 35 : 0) + Math.min(25, Math.max(0, ((weeklyChange ?? 0) / 5) * 25)) + Math.min(25, Math.max(0, (((volumeRatio ?? 0) - 1) / 1) * 25)) + (nearHigh ? 15 : 0);
-      result.push({ symbol, close: latest.close, weeklyOpen: latest.open, weeklyHigh: latest.high, weeklyLow: latest.low, weeklyChange, volumeRatio, breakout, deliveryPct, status: strong ? 'STRONG' : watch ? 'WATCH' : 'AVOID', score: Math.round(score), week: latest.week, newStrong });
+      result.push({ symbol, close: latest.close, weeklyOpen: latest.open, weeklyHigh: latest.high, weeklyLow: latest.low, weeklyChange, volumeRatio, breakout, deliveryPct, status: strong ? 'STRONG' : watch ? 'WATCH' : 'AVOID', score: Math.round(score), week: latest.week, newStrong, candlePattern });
     });
     return result.sort((a,b) => b.score - a.score || a.symbol.localeCompare(b.symbol));
   }, [rows]);
@@ -151,9 +160,9 @@ export const WeeklyStrongStocksView: React.FC = () => {
     </div>
     <div className="overflow-hidden rounded-xl border border-white/10 bg-[#0b1421]">
       <div className="overflow-x-auto"><table className="min-w-[1050px] w-full text-left text-xs">
-        <thead className="bg-white/[0.04] text-slate-400"><tr>{['Symbol','Last complete week','Weekly O','Weekly H','Weekly L','Weekly C','Weekly Change','4W Breakout','Volume vs 4W avg','Delivery %','Status'].map(h => <th key={h} className="whitespace-nowrap px-3 py-3 font-semibold">{h}</th>)}</tr></thead>
+        <thead className="bg-white/[0.04] text-slate-400"><tr>{['Symbol','Last complete week','Weekly O','Weekly H','Weekly L','Weekly C','Candle Pattern','Weekly Change','4W Breakout','Volume vs 4W avg','Delivery %','Status'].map(h => <th key={h} className="whitespace-nowrap px-3 py-3 font-semibold">{h}</th>)}</tr></thead>
         <tbody className="divide-y divide-white/[0.06]">{visible.map(s => <tr key={s.symbol} className="hover:bg-white/[0.025]">
-          <td className="px-3 py-3 font-bold text-white">{s.symbol}</td><td className="px-3 py-3 text-slate-400">{s.week}</td><td className="px-3 py-3 text-slate-300">{fmt(s.weeklyOpen)}</td><td className="px-3 py-3 text-slate-300">{fmt(s.weeklyHigh)}</td><td className="px-3 py-3 text-slate-300">{fmt(s.weeklyLow)}</td><td className="px-3 py-3 font-semibold text-white">{fmt(s.close)}</td><td className={`px-3 py-3 font-semibold ${(s.weeklyChange ?? 0) >= 0 ? 'text-emerald-300' : 'text-rose-300'}`}>{pct(s.weeklyChange)}</td><td className="px-3 py-3">{s.breakout ? <span className="text-emerald-300">Yes</span> : <span className="text-slate-500">No</span>}</td><td className="px-3 py-3 text-slate-300">{s.volumeRatio === undefined ? '—' : s.volumeRatio.toFixed(2) + 'x'}</td><td className="px-3 py-3 text-slate-300">{s.deliveryPct === undefined ? '—' : s.deliveryPct.toFixed(1) + '%'}</td><td className="px-3 py-3"><span className={`rounded-md border px-2 py-1 text-[10px] font-bold ${badge(s.status)}`}>{s.status}</span></td>
+          <td className="px-3 py-3 font-bold text-white">{s.symbol}</td><td className="px-3 py-3 text-slate-400">{s.week}</td><td className="px-3 py-3 text-slate-300">{fmt(s.weeklyOpen)}</td><td className="px-3 py-3 text-slate-300">{fmt(s.weeklyHigh)}</td><td className="px-3 py-3 text-slate-300">{fmt(s.weeklyLow)}</td><td className="px-3 py-3 font-semibold text-white">{fmt(s.close)}</td><td className={`px-3 py-3 font-semibold ${s.candlePattern === 'DOJI' ? 'text-amber-300' : s.candlePattern === 'SPINNING TOP' ? 'text-sky-300' : 'text-slate-500'}`}>{s.candlePattern}</td><td className={`px-3 py-3 font-semibold ${(s.weeklyChange ?? 0) >= 0 ? 'text-emerald-300' : 'text-rose-300'}`}>{pct(s.weeklyChange)}</td><td className="px-3 py-3">{s.breakout ? <span className="text-emerald-300">Yes</span> : <span className="text-slate-500">No</span>}</td><td className="px-3 py-3 text-slate-300">{s.volumeRatio === undefined ? '—' : s.volumeRatio.toFixed(2) + 'x'}</td><td className="px-3 py-3 text-slate-300">{s.deliveryPct === undefined ? '—' : s.deliveryPct.toFixed(1) + '%'}</td><td className="px-3 py-3"><span className={`rounded-md border px-2 py-1 text-[10px] font-bold ${badge(s.status)}`}>{s.status}</span></td>
         </tr>)}</tbody>
       </table></div>
       {!loading && !error && visible.length === 0 && <div className="p-8 text-center text-sm text-slate-500">या filter साठी weekly stock उपलब्ध नाही. Smart Money Screener मध्ये पुरेसा NSE Bhavcopy history upload झाला आहे का तपासा.</div>}
