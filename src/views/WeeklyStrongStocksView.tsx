@@ -1,7 +1,6 @@
-
 import React, { useEffect, useMemo, useState } from 'react';
 import { loadScannerData } from '../services/cloudScannerStorage';
-import { Activity, RefreshCw, Search, Info } from 'lucide-react';
+import { RefreshCw, Search, Info } from 'lucide-react';
 
 type StockRow = {
   date: string;
@@ -62,11 +61,13 @@ const weekStart = (value: string) => {
 const lastCompletedWeekStart = () => {
   const d = new Date();
   const day = d.getDay();
+
   d.setDate(
     d.getDate() -
       ((day + 6) % 7) +
       (day === 0 || day === 6 ? 7 : 0)
   );
+
   return (
     d.getFullYear() +
     '-' +
@@ -87,7 +88,7 @@ const fmt = (v?: number) =>
 const isEtf = (symbol: string) =>
   /(?:ETF|BEES|LIQUID|GILT|GOLD|SILVER)/i.test(symbol);
 
-// Weekly candle pattern calculation
+// Weekly candle pattern
 const getWeeklyCandle = (
   open?: number,
   high?: number,
@@ -108,7 +109,6 @@ const getWeeklyCandle = (
   const body = Math.abs(close - open);
   const bodyPct = (body / range) * 100;
 
-  // Doji: candle body is 10% or less of total weekly range.
   if (bodyPct <= 10) return 'DOJI';
 
   const upperWick = high - Math.max(open, close);
@@ -134,15 +134,30 @@ const getWeeklyCandle = (
 const candleClass = (pattern: CandlePattern) => {
   switch (pattern) {
     case 'DOJI':
-      return 'bg-yellow-100 text-yellow-800';
+      return 'bg-yellow-300 text-black border border-yellow-400';
     case 'BULLISH':
     case 'HAMMER':
-      return 'bg-green-100 text-green-800';
+      return 'bg-green-100 text-green-900 border border-green-300';
     case 'BEARISH':
     case 'SHOOTING STAR':
-      return 'bg-red-100 text-red-800';
+      return 'bg-red-100 text-red-900 border border-red-300';
     default:
-      return 'bg-gray-100 text-gray-600';
+      return 'bg-gray-700 text-gray-100 border border-gray-600';
+  }
+};
+
+const getRowClass = (pattern: CandlePattern) => {
+  switch (pattern) {
+    case 'DOJI':
+      return 'bg-yellow-400/20 text-yellow-100 hover:bg-yellow-400/30';
+    case 'BULLISH':
+    case 'HAMMER':
+      return 'bg-green-500/10 text-gray-100 hover:bg-green-500/20';
+    case 'BEARISH':
+    case 'SHOOTING STAR':
+      return 'bg-red-500/10 text-gray-100 hover:bg-red-500/20';
+    default:
+      return 'text-gray-100 hover:bg-white/10';
   }
 };
 
@@ -352,7 +367,6 @@ export const WeeklyStrongStocksView: React.FC = () => {
         latest.close
       );
 
-      // Weekly scoring
       let score = 0;
 
       if (weeklyChange !== undefined) {
@@ -362,6 +376,7 @@ export const WeeklyStrongStocksView: React.FC = () => {
       }
 
       if (breakout) score += 2;
+
       if (volumeRatio !== undefined && volumeRatio >= 1.5) {
         score += 2;
       } else if (
@@ -400,7 +415,8 @@ export const WeeklyStrongStocksView: React.FC = () => {
         status,
         score,
         week: latest.week,
-        newStrong: status === 'STRONG' && previous.close <= previousHigh
+        newStrong:
+          status === 'STRONG' && previous.close <= previousHigh
       });
     });
 
@@ -410,6 +426,7 @@ export const WeeklyStrongStocksView: React.FC = () => {
         WATCH: 1,
         AVOID: 2
       };
+
       return (
         order[a.status] - order[b.status] ||
         b.score - a.score
@@ -440,13 +457,13 @@ export const WeeklyStrongStocksView: React.FC = () => {
   );
 
   return (
-    <div className="space-y-5 text-gray-900 dark:text-gray-100">
+    <div className="space-y-5 text-gray-100">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-xl font-bold">
+          <h2 className="text-xl font-bold text-white">
             Weekly Strong Stocks
           </h2>
-          <p className="text-sm text-gray-500">
+          <p className="text-sm text-gray-300">
             फक्त पूर्ण झालेल्या आठवड्यांवर आधारित shortlist.
             Daily signals या विभागात वापरलेले नाहीत.
           </p>
@@ -455,7 +472,7 @@ export const WeeklyStrongStocksView: React.FC = () => {
         <button
           onClick={refresh}
           disabled={loading}
-          className="flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-white disabled:opacity-50"
+          className="flex items-center gap-2 rounded-lg border border-emerald-500/50 bg-emerald-600 px-4 py-2 font-medium text-white hover:bg-emerald-500 disabled:opacity-50"
         >
           <RefreshCw
             size={16}
@@ -474,12 +491,12 @@ export const WeeklyStrongStocksView: React.FC = () => {
         ].map(item => (
           <div
             key={item.label}
-            className="rounded-xl border border-gray-200 bg-white p-4 dark:border-gray-700 dark:bg-gray-800"
+            className="rounded-xl border border-gray-700 bg-gray-900/80 p-4"
           >
-            <p className="text-xs text-gray-500">
+            <p className="text-xs font-medium text-gray-300">
               {item.label}
             </p>
-            <p className="mt-1 text-2xl font-bold">
+            <p className="mt-1 text-2xl font-bold text-white">
               {item.value}
             </p>
           </div>
@@ -487,7 +504,7 @@ export const WeeklyStrongStocksView: React.FC = () => {
       </div>
 
       {error && (
-        <div className="rounded-lg bg-red-50 p-3 text-sm text-red-700">
+        <div className="rounded-lg border border-red-500/40 bg-red-950/50 p-3 text-sm text-red-200">
           {error}
         </div>
       )}
@@ -499,10 +516,10 @@ export const WeeklyStrongStocksView: React.FC = () => {
               <button
                 key={item}
                 onClick={() => setFilter(item)}
-                className={`rounded-lg px-3 py-2 text-sm ${
+                className={`rounded-lg border px-3 py-2 text-sm font-medium ${
                   filter === item
-                    ? 'bg-blue-600 text-white'
-                    : 'bg-gray-100 text-gray-700 dark:bg-gray-700 dark:text-gray-200'
+                    ? 'border-blue-400 bg-blue-600 text-white'
+                    : 'border-gray-600 bg-gray-800 text-gray-200 hover:bg-gray-700'
                 }`}
               >
                 {item === 'ALL' ? 'All Stocks' : item}
@@ -520,91 +537,104 @@ export const WeeklyStrongStocksView: React.FC = () => {
             value={query}
             onChange={e => setQuery(e.target.value)}
             placeholder="Search symbol..."
-            className="w-full rounded-lg border border-gray-300 bg-white py-2 pl-9 pr-3 text-sm dark:border-gray-600 dark:bg-gray-800"
+            className="w-full rounded-lg border border-gray-600 bg-gray-950 py-2 pl-9 pr-3 text-sm text-white placeholder:text-gray-400 focus:border-blue-400 focus:outline-none"
           />
         </div>
       </div>
 
-      <div className="overflow-x-auto rounded-xl border border-gray-200 dark:border-gray-700">
-        <table className="w-full min-w-[1450px] text-left text-sm">
-          <thead className="bg-gray-50 text-xs uppercase text-gray-500 dark:bg-gray-800">
+      <div className="overflow-x-auto rounded-xl border border-gray-700 bg-gray-950/80">
+        <table className="w-full min-w-[1450px] border-collapse text-left text-sm text-gray-100">
+          <thead className="bg-gray-800 text-xs uppercase tracking-wide text-gray-200">
             <tr>
-              <th className="px-3 py-3">Symbol</th>
-              <th className="px-3 py-3">Last complete week</th>
-              <th className="px-3 py-3">Weekly O</th>
-              <th className="px-3 py-3">Weekly H</th>
-              <th className="px-3 py-3">Weekly L</th>
-              <th className="px-3 py-3">Weekly C</th>
-              <th className="px-3 py-3">Weekly Change</th>
-              <th className="px-3 py-3">Weekly Candle</th>
-              <th className="px-3 py-3">4W Breakout</th>
-              <th className="px-3 py-3">Volume vs 4W avg</th>
-              <th className="px-3 py-3">Delivery %</th>
-              <th className="px-3 py-3">Status</th>
+              <th className="border-b border-gray-700 px-3 py-3">Symbol</th>
+              <th className="border-b border-gray-700 px-3 py-3">Last complete week</th>
+              <th className="border-b border-gray-700 px-3 py-3">Weekly O</th>
+              <th className="border-b border-gray-700 px-3 py-3">Weekly H</th>
+              <th className="border-b border-gray-700 px-3 py-3">Weekly L</th>
+              <th className="border-b border-gray-700 px-3 py-3">Weekly C</th>
+              <th className="border-b border-gray-700 px-3 py-3">Weekly Change</th>
+              <th className="border-b border-gray-700 px-3 py-3">Weekly Candle</th>
+              <th className="border-b border-gray-700 px-3 py-3">4W Breakout</th>
+              <th className="border-b border-gray-700 px-3 py-3">Volume vs 4W avg</th>
+              <th className="border-b border-gray-700 px-3 py-3">Delivery %</th>
+              <th className="border-b border-gray-700 px-3 py-3">Status</th>
             </tr>
           </thead>
 
-          <tbody className="divide-y divide-gray-100 dark:divide-gray-700">
+          <tbody className="divide-y divide-gray-800">
             {filteredStocks.map(stock => (
               <tr
                 key={stock.symbol}
-                className="hover:bg-gray-50 dark:hover:bg-gray-800/70"
+                className={getRowClass(stock.weeklyCandle)}
               >
-                <td className="px-3 py-3 font-semibold">
+                <td className="whitespace-nowrap px-3 py-3 font-semibold text-white">
                   {stock.symbol}
                 </td>
-                <td className="px-3 py-3">{stock.week}</td>
-                <td className="px-3 py-3">
+
+                <td className="whitespace-nowrap px-3 py-3 text-gray-200">
+                  {stock.week}
+                </td>
+
+                <td className="whitespace-nowrap px-3 py-3 text-gray-100">
                   {fmt(stock.weeklyOpen)}
                 </td>
-                <td className="px-3 py-3">
+
+                <td className="whitespace-nowrap px-3 py-3 text-gray-100">
                   {fmt(stock.weeklyHigh)}
                 </td>
-                <td className="px-3 py-3">
+
+                <td className="whitespace-nowrap px-3 py-3 text-gray-100">
                   {fmt(stock.weeklyLow)}
                 </td>
-                <td className="px-3 py-3">
+
+                <td className="whitespace-nowrap px-3 py-3 font-medium text-white">
                   {fmt(stock.close)}
                 </td>
+
                 <td
-                  className={`px-3 py-3 font-medium ${
+                  className={`whitespace-nowrap px-3 py-3 font-semibold ${
                     (stock.weeklyChange ?? 0) >= 0
-                      ? 'text-green-600'
-                      : 'text-red-600'
+                      ? 'text-green-400'
+                      : 'text-red-400'
                   }`}
                 >
                   {pct(stock.weeklyChange)}
                 </td>
-                <td className="px-3 py-3">
+
+                <td className="whitespace-nowrap px-3 py-3">
                   <span
-                    className={`inline-flex rounded-full px-2 py-1 text-xs font-semibold ${candleClass(
+                    className={`inline-flex rounded-full px-3 py-1 text-xs font-bold ${candleClass(
                       stock.weeklyCandle
                     )}`}
                   >
                     {stock.weeklyCandle}
                   </span>
                 </td>
-                <td className="px-3 py-3">
+
+                <td className="whitespace-nowrap px-3 py-3 font-medium text-gray-100">
                   {stock.breakout ? 'Yes' : 'No'}
                 </td>
-                <td className="px-3 py-3">
+
+                <td className="whitespace-nowrap px-3 py-3 text-gray-100">
                   {stock.volumeRatio === undefined
                     ? '—'
                     : stock.volumeRatio.toFixed(2) + 'x'}
                 </td>
-                <td className="px-3 py-3">
+
+                <td className="whitespace-nowrap px-3 py-3 font-medium text-gray-100">
                   {stock.deliveryPct === undefined
                     ? '—'
                     : stock.deliveryPct.toFixed(1) + '%'}
                 </td>
-                <td className="px-3 py-3">
+
+                <td className="whitespace-nowrap px-3 py-3">
                   <span
                     className={`rounded-full px-2 py-1 text-xs font-bold ${
                       stock.status === 'STRONG'
-                        ? 'bg-green-100 text-green-800'
+                        ? 'bg-green-100 text-green-900'
                         : stock.status === 'WATCH'
-                          ? 'bg-yellow-100 text-yellow-800'
-                          : 'bg-red-100 text-red-800'
+                          ? 'bg-yellow-100 text-yellow-900'
+                          : 'bg-red-100 text-red-900'
                     }`}
                   >
                     {stock.status}
@@ -617,7 +647,7 @@ export const WeeklyStrongStocksView: React.FC = () => {
               <tr>
                 <td
                   colSpan={12}
-                  className="px-4 py-10 text-center text-gray-500"
+                  className="px-4 py-10 text-center text-gray-300"
                 >
                   No weekly stocks found.
                 </td>
@@ -627,12 +657,12 @@ export const WeeklyStrongStocksView: React.FC = () => {
         </table>
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-gray-500">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-gray-300">
         <span>
           <Info size={13} className="mr-1 inline" />
-          DOJI = Weekly candle body is 10% or less of its
-          high-low range.
+          DOJI = Weekly candle body is 10% or less of its high-low range.
         </span>
+
         <span>
           {updated ? `Last refreshed: ${updated}` : ''}
         </span>
