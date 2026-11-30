@@ -270,6 +270,8 @@ export const NiftyOptionsScannerView: React.FC = () => {
   const [connectionStatus, setConnectionStatus] = useState('FYERS connection status तपासत आहे…');
   const [liveStatus, setLiveStatus] = useState('LIVE REFRESH अजून झालेला नाही · FYERS refresh ची वाट पाहत आहे…');
   const [liveUpdatedAt, setLiveUpdatedAt] = useState<string | null>(null);
+  const [manualRefreshing, setManualRefreshing] = useState(false);
+  const manualLiveRefreshRef = useRef<(() => void) | null>(null);
   const [fyersExpiryDates, setFyersExpiryDates] = useState<string[]>([]);
   const [liveDiagnostics, setLiveDiagnostics] = useState<Record<string, string>>({ chain: 'Waiting for refresh', quote: 'Waiting for refresh', vwap: 'Waiting for refresh', buildup: 'Waiting for refresh' });
   const [indiaVix, setIndiaVix] = useState<{ value: number; updatedAt: string } | null>(null);
@@ -435,7 +437,13 @@ export const NiftyOptionsScannerView: React.FC = () => {
         }
       } finally {
         liveRequestBusy.current = false;
+        setManualRefreshing(false);
       }
+    };
+    manualLiveRefreshRef.current = () => {
+      if (!connected || liveRequestBusy.current) return;
+      setManualRefreshing(true);
+      void refreshLiveChain(`manual-${Date.now()}`);
     };
     const checkHourlyWindow = () => {
       const now = getIndiaTime();
@@ -471,7 +479,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
     };
     void connectAndStart();
     const timer = window.setInterval(() => { void connectAndStart(); checkHourlyWindow(); }, 60_000);
-    return () => { active = false; window.clearInterval(timer); };
+    return () => { active = false; manualLiveRefreshRef.current = null; window.clearInterval(timer); };
   }, []);
 
 
@@ -919,10 +927,10 @@ export const NiftyOptionsScannerView: React.FC = () => {
       <h1 className="mt-3 text-2xl font-black text-white sm:text-3xl">NIFTY Options Positional Scanner</h1>
       <p className="mt-2 max-w-3xl text-sm text-slate-300">Positional Scanner · या आठवड्याची expiry वगळली आहे. पुढील 1, 2, 3 किंवा 4 आठवड्यांतील expiry स्वतंत्रपणे निवडा; त्यापुढील expiry 5+ Weeks मध्ये दिसेल. OI हे positioning data आहे; ते एकटे buy signal नाही.</p>
       <div className="mt-3 rounded-xl border border-cyan-300/20 bg-[#080f1b] px-3 py-2 text-[11px] text-cyan-100">
-        <div className="flex flex-wrap items-center justify-between gap-2"><span className="font-bold">🟢 LIVE DATA · FYERS Auto Refresh · 15 min · 09:15–15:30 IST</span><span className="flex flex-col gap-1"><span className="text-slate-300">{connectionStatus}</span><span>{liveStatus}</span></span></div>
+        <div className="flex flex-wrap items-center justify-between gap-2"><span className="font-bold">🟢 LIVE DATA · FYERS Auto Refresh · 15 min · 09:15–15:30 IST</span><div className="flex flex-wrap items-center gap-2"><span className="flex flex-col gap-1"><span className="text-slate-300">{connectionStatus}</span><span>{liveStatus}</span></span><button type="button" onClick={() => manualLiveRefreshRef.current?.()} disabled={manualRefreshing || connectionStatus !== 'FYERS CONNECTED'} className="rounded-lg border border-cyan-300/40 bg-cyan-300/10 px-3 py-2 text-[10px] font-bold text-cyan-100 hover:bg-cyan-300/20 disabled:cursor-not-allowed disabled:opacity-40">{manualRefreshing ? 'REFRESHING…' : '↻ REFRESH NOW'}</button></div></div>
         {liveUpdatedAt && <p className="mt-1 text-[10px] text-slate-400">Last response: {new Date(liveUpdatedAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })} · Cloud saved</p>}
         <p className="mt-1 text-[10px] text-slate-500">LIVE DATA = प्रत्येक 15 मिनिटांनी refresh होणारा current chain. Scanner tab उघडा असणे आवश्यक; browser बंद / suspended असल्यास refresh थांबतो.</p>
-        <p className={`mt-1 text-[10px] font-bold ${selectedLiveRows.length ? 'text-emerald-300' : 'text-rose-300'}`}>{selectedLiveRows.length ? `LIVE ANALYSIS ACTIVE · ${selectedLiveRows.length} fresh FYERS rows · 20 मिनिटांच्या आत` : 'LIVE DATA STALE / UNAVAILABLE · Live analysis, Radar आणि strike signals थांबवले आहेत. Fresh FYERS refresh ची वाट पाहत आहे.'}</p>
+        <p className={`mt-1 text-[10px] font-bold ${selectedLiveRows.length ? 'text-emerald-300' : 'text-amber-200'}`}>{selectedLiveRows.length ? `LIVE ANALYSIS ACTIVE · ${selectedLiveRows.length} fresh FYERS rows · 20 मिनिटांच्या आत` : 'WAITING FOR LIVE DATA · Fresh FYERS option-chain refresh मिळेपर्यंत Radar, Max Pain आणि strike signals बंद राहतील. Market hours मध्ये auto-refresh होईल; गरज असल्यास REFRESH NOW वापरा.'}</p>
         <p className="mt-1 text-[10px] text-amber-200">🟡 EOD AUTO-ARCHIVE = market close नंतर 15:35–16:00 IST दरम्यान daily snapshot Cloud मध्ये save करण्याचा प्रयत्न. हा data फक्त NIFTY SNAPSHOT module मध्ये वापरला जातो.</p>
         <div className="mt-2 grid gap-1 border-t border-slate-700 pt-2 sm:grid-cols-2">{(['chain', 'quote', 'vwap', 'buildup'] as const).map(key => <p key={key} className="text-[10px] leading-4 text-slate-300">{liveDiagnostics[key]}</p>)}</div>
       </div>
