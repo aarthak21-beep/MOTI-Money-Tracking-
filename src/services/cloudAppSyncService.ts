@@ -9,6 +9,7 @@ let applyingRemote = false;
 let pendingTimer: ReturnType<typeof setTimeout> | null = null;
 let lastLocalSnapshot = '';
 let syncWriteInFlight = false;
+let syncPollInFlight = false;
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const token = await getCloudSessionToken();
@@ -149,7 +150,7 @@ export const CloudAppSyncService = {
     if (pendingTimer) clearTimeout(pendingTimer);
     pendingTimer = setTimeout(async () => {
       pendingTimer = null;
-      if (syncWriteInFlight) {
+      if (syncWriteInFlight || syncPollInFlight) {
         CloudAppSyncService.schedule(userId);
         return;
       }
@@ -192,17 +193,22 @@ export const CloudAppSyncService = {
   },
 
   async poll(userId: string, onRemoteApplied: () => void): Promise<void> {
-    if (!initialized || applyingRemote || pendingTimer || syncWriteInFlight) return;
-    const cloud = await readCloud();
-    if (!cloud.backup || cloud.revision <= revision) return;
-    applyingRemote = true;
+    if (!initialized || applyingRemote || pendingTimer || syncWriteInFlight || syncPollInFlight) return;
+    syncPollInFlight = true;
     try {
-      if (!restoreCloudSnapshot(cloud.backup, userId)) throw new Error('Cloud backup format is invalid; local data was left unchanged.');
-      revision = cloud.revision;
-      lastLocalSnapshot = createCloudSafeSnapshot(userId);
-      onRemoteApplied();
+      const cloud = await readCloud();
+      if (!cloud.backup || cloud.revision <= revision) return;
+      applyingRemote = true;
+      try {
+        if (!restoreCloudSnapshot(cloud.backup, userId)) throw new Error('Cloud backup format is invalid; local data was left unchanged.');
+        revision = cloud.revision;
+        lastLocalSnapshot = createCloudSafeSnapshot(userId);
+        onRemoteApplied();
+      } finally {
+        applyingRemote = false;
+      }
     } finally {
-      applyingRemote = false;
+      syncPollInFlight = false;
     }
   },
 
