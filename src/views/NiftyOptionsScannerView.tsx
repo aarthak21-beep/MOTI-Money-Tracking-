@@ -1093,7 +1093,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
     <section className="rounded-2xl border border-cyan-300/20 bg-[#0d1527] p-4 sm:p-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div><h2 className="text-sm font-bold text-white">Max Pain · ATM PCR · Selected Expiry</h2><p className="mt-1 text-[11px] text-slate-400">संपूर्ण उपलब्ध chain मधील CE/PE OI वापरून expiry payoff estimate. ATM PCR = Spot जवळच्या 5 उपलब्ध strikes मधील PE OI ÷ CE OI.</p></div>
-        <span className={"rounded-md px-2 py-1 text-[10px] font-black " + (maxPainAnalytics.ready ? "bg-emerald-300/15 text-emerald-200" : "bg-amber-300/15 text-amber-200")}>{maxPainAnalytics.ready ? "DATA FRESH" : "DATA INCOMPLETE / STALE"}</span>
+        <span className={"rounded-md px-2 py-1 text-[10px] font-black " + (maxPainAnalytics.fresh ? "bg-emerald-300/15 text-emerald-200" : "bg-amber-300/15 text-amber-200")}>{maxPainAnalytics.fresh ? "LIVE DATA FRESH" : maxPainAnalytics.historical ? "HISTORICAL SNAPSHOT" : "DATA INCOMPLETE / STALE"}</span>
       </div>
       <div className="mt-3 grid gap-3 sm:grid-cols-3">
         <div className="rounded-lg bg-[#080f1b] p-3"><p className="text-[10px] text-slate-400">Estimated Max Pain</p><p className="mt-1 text-xl font-black text-white">{maxPainAnalytics.ready ? "₹" + fmt(maxPainAnalytics.maxPain) : "—"}</p><p className="text-[10px] text-slate-500">{maxPainAnalytics.ready ? (maxPainAnalytics.gap > 0 ? "+" : "") + fmt(maxPainAnalytics.gap) + " points vs Spot" : "Fresh chain + 5 paired strikes आवश्यक"}</p></div>
