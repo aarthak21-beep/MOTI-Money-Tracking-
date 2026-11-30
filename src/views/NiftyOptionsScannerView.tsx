@@ -806,22 +806,6 @@ export const NiftyOptionsScannerView: React.FC = () => {
     const body = paperTrades.map(t => [t.date,t.expiry,t.strike,t.type,t.entry,t.exit ?? '',t.qty,t.status,t.exit !== undefined ? ((t.exit-t.entry)*t.qty).toFixed(2) : ''].join(',')).join('\\n');
     downloadCsv('moti-nifty-paper-trade-journal.csv', header + body);
   };
-  const exportDailyReport = () => {
-    const lines = [
-      'Metric,Value',
-      `Snapshot Date,${localDateKey()}`,
-      `Selected Expiry,${selectedExpiry}`,
-      `NIFTY Spot,${summary.spot}`,
-      `PCR,${summary.pcr.toFixed(3)}`,
-      `Bias,${summary.bias}`,
-      `Highest CE OI Resistance,${maxCe?.strike ?? ''}`,
-      `Highest PE OI Support,${maxPe?.strike ?? ''}`,
-      '',
-      'Strike,CE OI,CE Change OI,CE Volume,PE OI,PE Change OI,PE Volume'
-    ];
-    strikeStats.forEach(x => lines.push([x.strike,x.ceOi,x.ceChange,x.ceVol,x.peOi,x.peChange,x.peVol].join(',')));
-    downloadCsv('moti-nifty-eod-report.csv', lines.join('\\n'));
-  };
   const strategyLegs = useMemo(() => {
     const sorted = [...new Set(rangeRows.map(r => r.strike))].sort((a,b)=>a-b);
     if (!sorted.length) return [];
@@ -851,15 +835,6 @@ export const NiftyOptionsScannerView: React.FC = () => {
     const vega=r.spot*pdf*Math.sqrt(t)/100;
     return {...r,delta,gamma,vega};
   }).filter(r=>r.delta!==null).sort((a,b)=>b.volume-a.volume).slice(0,30),[rangeRows]);
-  const scannerAlerts = useMemo(() => {
-    const alerts:string[]=[];
-    if(summary.pcr>=1.2) alerts.push('PCR 1.20 पेक्षा जास्त: PE OI positioning मजबूत; bullish confirmation स्वतंत्रपणे तपासा.');
-    if(summary.pcr>0&&summary.pcr<=0.8) alerts.push('PCR 0.80 किंवा कमी: CE OI positioning मजबूत; bearish confirmation स्वतंत्रपणे तपासा.');
-    if(maxCe&&Math.abs(maxCe.strike-summary.spot)<=100) alerts.push(`Potential resistance जवळ: ${fmt(maxCe.strike)}`);
-    if(maxPe&&Math.abs(maxPe.strike-summary.spot)<=100) alerts.push(`Potential support जवळ: ${fmt(maxPe.strike)}`);
-    if(momentumAlerts.length) alerts.push(`${momentumAlerts.length} contracts मध्ये मागील live refresh पासून Price + OI momentum बदल दिसतो.`);
-    return alerts;
-  },[summary.pcr,summary.spot,maxCe,maxPe,momentumAlerts]);
   const vwapFresh = Boolean(futuresVwap && Date.now() - (futuresVwap.lastCandleAt + 60) * 1000 >= 0 && Date.now() - (futuresVwap.lastCandleAt + 60) * 1000 <= 180_000);
   const vwapSpotFresh = selectedExpirySource.spotSource === 'FYERS LIVE' && Boolean(selectedExpirySource.updatedAt) && Date.now() - new Date(selectedExpirySource.updatedAt).getTime() >= 0 && Date.now() - new Date(selectedExpirySource.updatedAt).getTime() <= 20 * 60 * 1000;
   const marketContext = useMemo(() => {
