@@ -45,9 +45,9 @@ export const NiftyOptionsSnapshotView: React.FC = () => {
     if (!file) return;
     setUploading(true); setUploadMessage(''); setError('');
     try {
-      if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(uploadDate)) throw new Error('योग्य snapshot date निवडा.');
-      const csvText = (await file.text()).replace(/^\\uFEFF/, '');
-      const lines = csvText.split(/\\r?\\n/).filter(line => line.trim());
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(uploadDate)) throw new Error('योग्य snapshot date निवडा.');
+      const csvText = (await file.text()).replace(/^\uFEFF/, '');
+      const lines = csvText.split(/\r?\n/).filter(line => line.trim());
       if (lines.length < 3) throw new Error('CSV मध्ये option rows नाहीत.');
       const splitCsv = (line: string) => {
         const cells: string[] = [];
@@ -78,7 +78,7 @@ export const NiftyOptionsSnapshotView: React.FC = () => {
       const parsed: SnapshotRow[] = [];
       let spot = 0;
       if (isNseOptionChain) {
-        if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(uploadExpiry)) throw new Error('NSE CSV साठी Expiry Date निवडा.');
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(uploadExpiry)) throw new Error('NSE CSV साठी Expiry Date निवडा.');
         spot = Number(uploadSpot);
         if (!Number.isFinite(spot) || spot <= 0) throw new Error('NIFTY Spot योग्य भरा.');
         for (const line of lines.slice(2)) {
@@ -102,7 +102,7 @@ export const NiftyOptionsSnapshotView: React.FC = () => {
           const rawType = String(cells[ix.type] || '').toUpperCase();
           const type = rawType.includes('CE') || rawType === 'CALL' ? 'CE' : rawType.includes('PE') || rawType === 'PUT' ? 'PE' : null;
           const expiryRaw = String(cells[ix.expiry] || '');
-          const expiry = /^\\d{4}-\\d{2}-\\d{2}$/.test(expiryRaw) ? expiryRaw : '';
+          const expiry = /^\d{4}-\d{2}-\d{2}$/.test(expiryRaw) ? expiryRaw : '';
           const rowSpot = number(cells[ix.spot] || '');
           if (!expiry || !type || number(cells[ix.strike] || '') <= 0 || number(cells[ix.ltp] || '') <= 0 || rowSpot <= 0) continue;
           spot = spot || rowSpot;
