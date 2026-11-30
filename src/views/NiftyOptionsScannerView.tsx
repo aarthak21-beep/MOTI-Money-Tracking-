@@ -577,8 +577,10 @@ export const NiftyOptionsScannerView: React.FC = () => {
     ? expirySnapshots.filter(h => h.date < latestSnapshot.date).sort((a, b) => b.date.localeCompare(a.date))[0] || null
     : null;
   const comparisonSnapshot = expirySnapshots.filter(h => h.date < localDateKey()).sort((a, b) => b.date.localeCompare(a.date))[0] || null;
-  const historyDays = useMemo(() => new Set(history.map(h => h.date)).size, [history]);
-  const historySourceCounts = useMemo(() => ({ live: history.filter(h => h.source === 'FYERS LIVE').length, csv: history.filter(h => h.source === 'CSV IMPORT').length, legacy: history.filter(h => !h.source).length }), [history]);
+  const activeExpirySet = useMemo(() => new Set(expiries), [expiries]);
+  const activeHistory = useMemo(() => history.filter(snapshot => snapshot.rows.some(row => activeExpirySet.has(row.expiry))), [history, activeExpirySet]);
+  const historyDays = useMemo(() => new Set(activeHistory.map(h => h.date)).size, [activeHistory]);
+  const historySourceCounts = useMemo(() => ({ live: activeHistory.filter(h => h.source === 'FYERS LIVE').length, csv: activeHistory.filter(h => h.source === 'CSV IMPORT').length, legacy: activeHistory.filter(h => !h.source).length }), [activeHistory]);
   const intradayComparisonRows = useMemo(() => intradayPreviousRows.filter(r => r.expiry === selectedExpiry), [intradayPreviousRows, selectedExpiry]);
   const priceOiComparisonLabel = intradayComparisonRows.length
     ? 'LIVE REFRESH vs मागील LIVE REFRESH'
@@ -761,7 +763,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
   // Daily-only historical signal evaluation using three consecutive saved snapshot dates (FYERS LIVE or CSV IMPORT).
   const dailyAccuracy = useMemo(() => {
     const byExpiry = new Map<string, DailySnapshot[]>();
-    for (const snapshot of history) for (const expiry of new Set(snapshot.rows.map(r => r.expiry).filter(Boolean))) {
+    for (const snapshot of history) for (const expiry of new Set(snapshot.rows.map(r => r.expiry).filter(expiry => activeExpirySet.has(expiry)))) {
       const list = byExpiry.get(expiry) || [];
       list.push({ ...snapshot, rows: snapshot.rows.filter(r => r.expiry === expiry) });
       byExpiry.set(expiry, list);
@@ -795,7 +797,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
     const total = signals.reduce((n, x) => n + x.total, 0);
     const correct = signals.reduce((n, x) => n + x.correct, 0);
     return { signals, total, correct, accuracy: total ? correct / total * 100 : 0 };
-  }, [history]);
+  }, [history, activeExpirySet]);
 
   const handleUpload = async (file?: File) => {
     if (!file) return;
@@ -837,7 +839,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
       localStorage.setItem(HISTORY_KEY, JSON.stringify(nextHistory));
       localStorage.setItem(STORAGE_KEY, JSON.stringify(mergedRows));
       setExpiryChoice('');
-      setMessage(`${parsed.length} option rows History मध्ये save झाले; ${eligibleParsed.length} eligible rows Main Scanner मध्ये ठेवले. ${suppliedSpot > 0 ? `तुम्ही दिलेला NIFTY Spot ₹${fmt(suppliedSpot)} वापरला.` : 'NIFTY Spot CE-PE premium parity वरून अंदाजे काढला आहे.'} Daily snapshot save झाला.`);
+      setMessage(`${parsed.length} option rows History मध्ये save झाले; ${retainedParsedRows.length} rows nearest 5 expiries मध्ये Main Scanner साठी ठेवले. ${suppliedSpot > 0 ? `तुम्ही दिलेला NIFTY Spot ₹${fmt(suppliedSpot)} वापरला.` : 'NIFTY Spot CE-PE premium parity वरून अंदाजे काढला आहे.'} Daily snapshot save झाला.`);
     } catch (e) { setError(e instanceof Error ? e.message : 'CSV वाचता आला नाही.'); }
     finally { setLoading(false); }
   };
