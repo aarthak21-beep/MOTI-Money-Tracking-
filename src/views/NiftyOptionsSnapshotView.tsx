@@ -27,7 +27,7 @@ export const NiftyOptionsSnapshotView: React.FC = () => {
         .sort((a, b) => a.date.localeCompare(b.date)).slice(-30);
       setHistory(sorted);
       setSelectedDate(current => sorted.some(s => s.date === current) ? current : (sorted[sorted.length - 1]?.date || ''));
-      const expiries = Array.from(new Set(sorted.flatMap(s => s.rows.map(r => r.expiry)))).sort().slice(0, 5);
+      const expiries = Array.from(new Set(sorted.flatMap(s => s.rows.map(r => r.expiry)))).sort();
       setSelectedExpiry(current => expiries.includes(current) ? current : (expiries[0] || ''));
       setLastLoaded(new Date().toISOString());
     } catch (e) {
