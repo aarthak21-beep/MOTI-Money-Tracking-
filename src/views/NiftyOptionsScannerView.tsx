@@ -488,9 +488,8 @@ export const NiftyOptionsScannerView: React.FC = () => {
     const age = liveFreshnessNow - new Date(r.sourceUpdatedAt).getTime();
     return Number.isFinite(age) && age >= 0 && age <= 20 * 60 * 1000;
   }), [rows, liveFreshnessNow]);
-  // Keep eligible expiry choices visible from saved chain rows even when the live feed is stale.
-  // The actual analytics chain below still uses freshLiveRows only, so stale rows never drive signals.
-  const expiries = useMemo(() => Array.from(new Set([...fyersExpiryDates, ...rows.filter(r => isEligiblePositionalExpiry(r.expiry)).map(r => r.expiry), ...history.flatMap(h => h.rows.map(r => r.expiry))].filter(isEligiblePositionalExpiry))).sort().slice(0, 5), [fyersExpiryDates, rows, history, todayKey]);
+  // Live expiry choices are sourced only from FYERS discovery and fresh FYERS rows.
+  const expiries = useMemo(() => Array.from(new Set([...fyersExpiryDates, ...freshLiveRows.map(r => r.expiry)].filter(isEligiblePositionalExpiry))).sort().slice(0, 5), [fyersExpiryDates, freshLiveRows, todayKey]);
   const groupExpiries = useMemo(() => {
     // Classify every expiry by its actual calendar distance, not by its position in the uploaded file.
     return expiries.filter(expiry => getExpiryBucket(expiry) === expiryGroup);
@@ -498,29 +497,9 @@ export const NiftyOptionsScannerView: React.FC = () => {
   const selectedExpiry = groupExpiries.includes(expiryChoice) ? expiryChoice : groupExpiries[0] || '';
   selectedExpiryForLiveRef.current = selectedExpiry;
   const selectedLiveRows = useMemo(() => freshLiveRows.filter(r => r.expiry === selectedExpiry), [freshLiveRows, selectedExpiry]);
-  const selectedHistoricalSnapshot = useMemo(() => history.filter(h => (h.expiry === selectedExpiry || (!h.expiry && h.rows.some(r => r.expiry === selectedExpiry))) && h.rows.some(r => r.expiry === selectedExpiry)).sort((a, b) => (b.updatedAt || b.date).localeCompare(a.updatedAt || a.date))[0] || null, [history, selectedExpiry]);
-  const historicalRows = useMemo(() => selectedHistoricalSnapshot ? selectedHistoricalSnapshot.rows.filter(r => r.expiry === selectedExpiry).map(r => ({ ...r, changeOi: r.changeOi || 0, volume: r.volume || 0, spot: selectedHistoricalSnapshot.spot, source: 'HISTORICAL SNAPSHOT' as const, sourceUpdatedAt: selectedHistoricalSnapshot.updatedAt || selectedHistoricalSnapshot.date, spotSource: 'OLD DATA' as const })) : [], [selectedHistoricalSnapshot, selectedExpiry]);
-  const chain = selectedLiveRows.length ? selectedLiveRows : historicalRows;
-  // Keep the entire analytics dashboard in one data mode for the selected expiry.
-  // If the selected expiry has fresh FYERS rows, use only live rows across all expiries.
-  // Otherwise use only the latest saved snapshot per expiry; never combine live + historical rows.
-  const analyticsRows = useMemo(() => {
-    if (selectedLiveRows.length) return freshLiveRows.filter(row => expiries.includes(row.expiry));
-    if (!historicalRows.length) return [];
-    const latestByExpiry = new Map<string, DailySnapshot>();
-    history.forEach(snapshot => snapshot.rows.forEach(row => {
-      if (!expiries.includes(row.expiry)) return;
-      const current = latestByExpiry.get(row.expiry);
-      if (!current || (snapshot.updatedAt || snapshot.date) > (current.updatedAt || current.date)) latestByExpiry.set(row.expiry, snapshot);
-    }));
-    return Array.from(latestByExpiry.entries()).flatMap(([expiry, snapshot]) =>
-      snapshot.rows.filter(row => row.expiry === expiry).map(row => ({
-        ...row, changeOi: row.changeOi || 0, volume: row.volume || 0, spot: snapshot.spot,
-        source: 'HISTORICAL SNAPSHOT' as const, sourceUpdatedAt: snapshot.updatedAt || snapshot.date,
-        spotSource: 'OLD DATA' as const
-      }))
-    );
-  }, [selectedLiveRows, historicalRows, freshLiveRows, history, expiries]);
+  // Archived daily snapshots are never used as a fallback in NIFTY LIVE.
+  const chain = selectedLiveRows;
+  const analyticsRows = useMemo(() => freshLiveRows.filter(row => expiries.includes(row.expiry)), [freshLiveRows, expiries]);
   const oiIncreaseLeaders = useMemo(() => {
     const grouped = new Map<string, { expiry: string; strike: number; type: 'CE' | 'PE'; oi: number; changeOi: number; volume: number; spot: number; source?: string; updatedAt?: string }>();
     analyticsRows.forEach(row => {
@@ -531,7 +510,6 @@ export const NiftyOptionsScannerView: React.FC = () => {
     });
     return Array.from(grouped.values()).filter(x => x.changeOi > 0).sort((a, b) => b.changeOi - a.changeOi).slice(0, 20);
   }, [analyticsRows]);
-  const usingHistoricalSnapshot = !selectedLiveRows.length && historicalRows.length > 0;
   const selectedExpirySource = useMemo(() => {
     const timestamps = chain.map(r => r.sourceUpdatedAt || '').filter(Boolean).sort();
     const source = chain[0]?.source;
@@ -956,8 +934,8 @@ export const NiftyOptionsScannerView: React.FC = () => {
         <div className="flex flex-wrap items-center justify-between gap-2"><span className="font-bold">🟢 LIVE DATA · FYERS Auto Refresh · 15 min · 09:15–15:30 IST</span><span className="flex flex-col gap-1"><span className="text-slate-300">{connectionStatus}</span><span>{liveStatus}</span></span></div>
         {liveUpdatedAt && <p className="mt-1 text-[10px] text-slate-400">Last response: {new Date(liveUpdatedAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })} · Cloud saved</p>}
         <p className="mt-1 text-[10px] text-slate-500">LIVE DATA = प्रत्येक 15 मिनिटांनी refresh होणारा current chain. Scanner tab उघडा असणे आवश्यक; browser बंद / suspended असल्यास refresh थांबतो.</p>
-        <p className={`mt-1 text-[10px] font-bold ${selectedLiveRows.length ? 'text-emerald-300' : 'text-rose-300'}`}>{selectedLiveRows.length ? `LIVE ANALYSIS ACTIVE · ${selectedLiveRows.length} fresh FYERS rows · 20 मिनिटांच्या आत` : usingHistoricalSnapshot ? `HISTORICAL ANALYSIS ACTIVE · ${historicalRows.length} saved rows · ${selectedHistoricalSnapshot?.date || ''} · Live signals disabled` : 'LIVE DATA STALE / UNAVAILABLE · मुख्य Scanner analysis, Radar आणि strike signals थांबवले आहेत. Fresh FYERS refresh ची वाट पाहत आहे.'}</p>
-        <p className="mt-1 text-[10px] text-amber-200">🟡 DAILY SNAPSHOT = दिवसातून एकदाच, market close नंतर 15:35–16:00 IST दरम्यान save करण्याचा प्रयत्न. हा historical comparison साठी आहे; live feed नाही.</p>
+        <p className={`mt-1 text-[10px] font-bold ${selectedLiveRows.length ? 'text-emerald-300' : 'text-rose-300'}`}>{selectedLiveRows.length ? `LIVE ANALYSIS ACTIVE · ${selectedLiveRows.length} fresh FYERS rows · 20 मिनिटांच्या आत` : 'LIVE DATA STALE / UNAVAILABLE · Live analysis, Radar आणि strike signals थांबवले आहेत. Fresh FYERS refresh ची वाट पाहत आहे.'}</p>
+        <p className="mt-1 text-[10px] text-amber-200">🟡 EOD AUTO-ARCHIVE = market close नंतर 15:35–16:00 IST दरम्यान daily snapshot Cloud मध्ये save करण्याचा प्रयत्न. हा data फक्त NIFTY SNAPSHOT module मध्ये वापरला जातो.</p>
         <div className="mt-2 grid gap-1 border-t border-slate-700 pt-2 sm:grid-cols-2">{(['chain', 'quote', 'vwap', 'buildup'] as const).map(key => <p key={key} className="text-[10px] leading-4 text-slate-300">{liveDiagnostics[key]}</p>)}</div>
       </div>
       <div className="mt-3 rounded-xl border border-slate-700 bg-[#080f1b] p-3">
@@ -1105,29 +1083,8 @@ export const NiftyOptionsScannerView: React.FC = () => {
       <p className="mt-3 text-[10px] text-amber-200/80">Directional read हा OI-आधारित अंदाज आहे. Option buying करण्यापूर्वी price action, liquidity, spread, IV आणि risk तपासा.</p>
     </section>
 
-    <section className="rounded-2xl border border-amber-300/20 bg-[#171827] p-4 sm:p-5">
-      <div className="flex flex-wrap items-center justify-between gap-2"><div><p className="text-[10px] font-bold uppercase tracking-[0.18em] text-amber-200">MOTI PRO · Price + OI Momentum</p><h2 className="mt-1 text-lg font-black text-white">Four OI Build-up / Unwinding Signals · Selected Expiry</h2></div><div className="flex flex-wrap items-center gap-2"><span className="rounded-full border border-amber-300/30 px-3 py-1 text-[10px] font-bold text-amber-100">🟡 DAILY SNAPSHOT</span><span className="rounded-full border border-cyan-300/30 px-3 py-1 text-[10px] font-bold text-cyan-100">{priceOiComparisonLabel}</span></div></div>
-      <p className="mt-2 text-[11px] text-slate-400">🟢 Current LTP/OI: LIVE REFRESH DATA · 🟡 तुलना: मागील DAILY SNAPSHOT. हा intraday live signal नाही; दोन वेगळ्या दिवसांमधील बदल दाखवतो.</p>
-      <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
-        <div className="rounded-lg bg-emerald-300/10 p-3"><p className="text-[10px] text-emerald-200">Long Buildup</p><p className="mt-1 text-xl font-black text-white">{momentumSummary.long}</p><p className="text-[9px] text-slate-400">Price ↑ · OI ↑</p></div>
-        <div className="rounded-lg bg-rose-300/10 p-3"><p className="text-[10px] text-rose-200">Short Buildup</p><p className="mt-1 text-xl font-black text-white">{momentumSummary.short}</p><p className="text-[9px] text-slate-400">Price ↓ · OI ↑</p></div>
-        <div className="rounded-lg bg-cyan-300/10 p-3"><p className="text-[10px] text-cyan-200">Short Covering</p><p className="mt-1 text-xl font-black text-white">{momentumSummary.covering}</p><p className="text-[9px] text-slate-400">Price ↑ · OI ↓</p></div>
-        <div className="rounded-lg bg-amber-300/10 p-3"><p className="text-[10px] text-amber-200">Long Unwinding</p><p className="mt-1 text-xl font-black text-white">{momentumSummary.unwinding}</p><p className="text-[9px] text-slate-400">Price ↓ · OI ↓</p></div>
-      </div>
-      {(() => {
-        const priorDate = comparisonSnapshot?.date || null;
-        const ageDays = priorDate ? Math.max(0, Math.round((new Date(localDateKey() + 'T00:00:00').getTime() - new Date(priorDate + 'T00:00:00').getTime()) / 86400000)) : null;
-        return <div className="mt-3 rounded-lg border border-amber-300/20 bg-[#080f1b] p-3 text-[11px] text-amber-100">
-          {priorDate ? <>🟡 DAILY SNAPSHOT · Comparison date: <strong>{priorDate}</strong> · {ageDays} calendar day(s) old. {ageDays > 1 ? 'STALE HISTORY — हा multi-day comparison आहे; intraday signal समजू नका.' : 'Latest available prior-day snapshot.'} {comparisonSnapshot?.updatedAt ? `Saved at ${new Date(comparisonSnapshot.updatedAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })} IST.` : ''}</> : 'Prior snapshot उपलब्ध नाही. किमान दोन वेगवेगळ्या दिवसांचे snapshots आवश्यक आहेत.'}
-          <span className="block mt-1 text-slate-400">Market close नंतर 15:35 IST ला एक final FYERS EOD refresh करण्याचा प्रयत्न होतो. Browser tab चालू असणे आणि FYERS API ने data देणे आवश्यक आहे.</span>
-        </div>;
-      })()}
-      {!momentumAlerts.length ? <p className="mt-3 rounded-lg bg-[#080f1b] p-3 text-xs text-amber-100">अजून prior-day comparison उपलब्ध नाही किंवा स्पष्ट चारपैकी कोणताही बदल आढळला नाही. किमान दोन वेगवेगळ्या दिवसांचे snapshots आवश्यक आहेत.</p> : <div className="mt-3 overflow-x-auto"><table className="w-full min-w-[760px] text-left text-xs"><thead className="text-[10px] uppercase text-slate-400"><tr>{['Expiry','Strike','Type','Signal','Price Δ %','OI Δ','Prior Date'].map(x=><th key={x} className="px-3 py-2">{x}</th>)}</tr></thead><tbody className="divide-y divide-slate-700">{momentumAlerts.slice(0,30).map(r=><tr key={r.expiry + r.strike + r.type}><td className="px-3 py-2 text-slate-300">{r.expiry}</td><td className="px-3 py-2 font-bold text-white">{fmt(r.strike)}</td><td className="px-3 py-2">{r.type}</td><td className={'px-3 py-2 font-bold '+(r.signalType==='bullish'?'text-emerald-200':'text-rose-200')}>{r.signal}</td><td className="px-3 py-2">{r.priceChangePct>=0?'+':''}{fmt(r.priceChangePct)}%</td><td className="px-3 py-2">{r.oiDelta>=0?'+':''}{fmt(r.oiDelta)}</td><td className="px-3 py-2 text-slate-400">{r.previousDate}</td></tr>)}</tbody></table></div>}
-      <p className="mt-3 text-[10px] text-amber-200/80">Formula: Long Buildup = Price ↑ + OI ↑; Short Buildup = Price ↓ + OI ↑; Short Covering = Price ↑ + OI ↓; Long Unwinding = Price ↓ + OI ↓. हे historical snapshot comparison alerts आहेत, live alerts किंवा BUY/SELL आदेश नाहीत.</p>
-    </section>
-
     <section className="rounded-2xl border border-emerald-300/20 bg-[#0d1820] p-4 sm:p-5">
-      <div className="flex flex-wrap items-center justify-between gap-2"><div><h2 className="text-sm font-bold text-white">Open Interest Increase · कुठे OI वाढत आहे?</h2><p className="mt-1 text-[11px] text-slate-400">Expiry + Strike नुसार सर्वाधिक positive Change in OI. CE आणि PE वेगळे; contracts मध्ये. Historical mode मध्ये हा त्या दिवसाच्या saved snapshot मधील OI change आहे, आजचा live change नाही.</p></div><span className="rounded-lg bg-amber-300/10 px-3 py-2 text-[10px] font-bold text-amber-200">{selectedLiveRows.length ? 'LIVE CHAIN' : 'HISTORICAL SNAPSHOT'}</span></div>
+      <div className="flex flex-wrap items-center justify-between gap-2"><div><h2 className="text-sm font-bold text-white">Open Interest Increase · कुठे OI वाढत आहे?</h2><p className="mt-1 text-[11px] text-slate-400">Expiry + Strike नुसार ताज्या FYERS live chain मधील positive Change in OI. CE आणि PE वेगळे; contracts मध्ये.</p></div><span className="rounded-lg bg-amber-300/10 px-3 py-2 text-[10px] font-bold text-amber-200">LIVE CHAIN ONLY</span></div>
       {!oiIncreaseLeaders.length ? <p className="mt-3 text-xs text-amber-200">Positive OI Change उपलब्ध नाही. नवीन FYERS refresh किंवा daily snapshot आवश्यक.</p> : <div className="mt-3 overflow-x-auto"><table className="w-full min-w-[720px] text-left text-xs"><thead className="text-[10px] uppercase text-slate-400"><tr><th className="px-3 py-2">Expiry</th><th className="px-3 py-2">Strike</th><th className="px-3 py-2">Option</th><th className="px-3 py-2">OI Increase</th><th className="px-3 py-2">Current OI</th><th className="px-3 py-2">Lots (OI Δ)</th><th className="px-3 py-2">Volume</th></tr></thead><tbody className="divide-y divide-[#1e2e3f]">{oiIncreaseLeaders.map(r => <tr key={r.expiry + r.strike + r.type}><td className="px-3 py-2">{r.expiry}</td><td className="px-3 py-2 font-bold text-white">{fmt(r.strike)}</td><td className={'px-3 py-2 font-bold ' + (r.type === 'CE' ? 'text-rose-300' : 'text-emerald-300')}>{r.type}</td><td className="px-3 py-2 font-bold text-emerald-300">+{fmt(r.changeOi)}</td><td className="px-3 py-2">{fmt(r.oi)}</td><td className="px-3 py-2">{fmt(r.changeOi / lotSize)}</td><td className="px-3 py-2">{fmt(r.volume)}</td></tr>)}</tbody></table></div>}
       <p className="mt-2 text-[10px] text-slate-500">CE OI वाढ म्हणजे call-side positioning; PE OI वाढ म्हणजे put-side positioning. फक्त OI वाढ म्हणजे bullish/bearish खात्री किंवा BUY signal नाही. Price + OI, premium, volume आणि liquidity सोबत तपासा.</p>
     </section>
@@ -1253,6 +1210,6 @@ export const NiftyOptionsScannerView: React.FC = () => {
       })() : selectedTradeContract ? <p className="mt-3 text-xs text-rose-300">SL 1–80%, Target 1–200% आणि Lot size 1 पेक्षा जास्त ठेवा.</p> : <div className="mt-4 rounded-xl border border-amber-300/20 bg-amber-300/5 p-4 text-xs text-amber-100">{tradeContracts.length ? 'तुझ्या capital आणि ₹1,500 risk cap मध्ये बसणारा CE किंवा PE contract वर निवडा.' : rows.length ? 'या expiry मध्ये Spot ± ₹600 range मध्ये LTP असलेले contracts उपलब्ध नाहीत. FYERS auto-refresh तपासा, दुसरी expiry निवडा किंवा optional full-chain CSV import करा.' : 'FYERS connect केल्यावर option chain आपोआप load होईल. CSV import फक्त manual fallback आहे.'}</div>}
       <div className="mt-4 flex items-start gap-2 rounded-lg bg-[#080f1b] p-3 text-[11px] leading-5 text-slate-400"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" /> हे फक्त indicative गणित आहे; WAIT म्हणजे directional confirmation नाही. Live premium feed, bid-ask spread, IV/Greeks आणि liquidity तपासल्याशिवाय प्रत्यक्ष ट्रेड करू नका. Option buying मध्ये premium पूर्ण गमावण्याचा धोका असतो.</div>
     </div>
-    <div className="flex items-center justify-between text-[10px] text-slate-500"><span><CalendarClock className="mr-1 inline h-3 w-3" /> Current data cloud + browser · History last 30 daily snapshots saved in Cloudflare D1</span><button onClick={clearData} className="underline hover:text-white">Clear option data</button></div>
+    <div className="flex items-center justify-between text-[10px] text-slate-500"><span><CalendarClock className="mr-1 inline h-3 w-3" /> Live chain cloud + browser · Daily snapshots separately archived for NIFTY SNAPSHOT</span><button onClick={clearData} className="underline hover:text-white">Clear option data</button></div>
   </div>;
 };
