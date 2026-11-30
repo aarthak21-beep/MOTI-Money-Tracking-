@@ -664,7 +664,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
           const strength = !hasPriorSnapshot ? 'UNCONFIRMED' : signal === 'NO CLEAR CHANGE' ? 'NO CLEAR CHANGE' : !thresholdsMet || option.volume <= 0 ? 'WEAK' : strengthScore >= 75 && volumeConfirmed ? 'STRONG' : strengthScore >= 50 ? 'MEDIUM' : 'WEAK';
           const alignedMomentum = signal === 'LONG BUILDUP' || signal === 'SHORT COVERING';
           const liveDataFresh = Boolean(option.sourceUpdatedAt && Date.now() - new Date(option.sourceUpdatedAt).getTime() <= 20 * 60 * 1000);
-          const decision = !liveDataFresh || !hasPriorSnapshot || bias === 'WAIT' || !volumeConfirmed || !spreadValid || !ivValid || !alignedMomentum || score < 75 ? (maxLots <= 0 || (spreadPct !== null && spreadPct > 3) || (option.iv && option.iv > 60) ? 'AVOID' : 'WAIT') : 'BUY';
+          const decision = !liveDataFresh || !hasPriorSnapshot || bias === 'WAIT' || !volumeConfirmed || !spreadValid || !ivValid || !alignedMomentum || score < 75 ? ((spreadPct !== null && spreadPct > 3) || (option.iv && option.iv > 60) ? 'AVOID' : 'WAIT') : 'BUY';
           return { ...option, bias, score, distance, signal, hasPriorSnapshot, priceChangePct, oiChangePct, medianVolume, volumeConfirmed, strength, strengthScore, spreadPct, spreadValid, ivValid, decision, intradayCompared: Boolean(liveOld) };
         }).sort((a, b) => b.score - a.score).slice(0, 3).map(option => ({ ...option, expiry }));
       });
