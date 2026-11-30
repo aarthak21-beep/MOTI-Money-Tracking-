@@ -1100,11 +1100,6 @@ export const NiftyOptionsScannerView: React.FC = () => {
     </section>
 
 
-    <div className="rounded-2xl border border-amber-300/20 bg-[#0d1527] p-4 sm:p-5">
-      <div className="flex flex-wrap items-center justify-between gap-2"><div><h2 className="text-sm font-bold text-white">CSV Smart Alerts · EOD</h2><p className="mt-1 text-[11px] text-slate-400">Current selected live chain मधून तयार झालेले EOD export alerts; live notifications नाहीत.</p></div><button onClick={exportDailyReport} disabled={!chain.length} className="rounded-lg bg-cyan-300 px-3 py-2 text-[11px] font-bold text-slate-950 disabled:opacity-40">Download EOD Report CSV</button></div>
-      {scannerAlerts.length ? <ul className="mt-3 space-y-2">{scannerAlerts.map((a,i)=><li key={i} className="rounded-lg bg-[#080f1b] p-3 text-xs text-amber-100">• {a}</li>)}</ul> : <p className="mt-3 text-xs text-slate-400">सध्या configured thresholds नुसार alert नाही.</p>}
-    </div>
-
     <div className="rounded-2xl border border-violet-300/20 bg-[#0d1527] p-4 sm:p-5">
       <div className="flex flex-wrap items-center justify-between gap-2"><div><h2 className="text-sm font-bold text-white">Options Strategy Builder · Expiry Payoff</h2><p className="mt-1 text-[11px] text-slate-400">Premiums निवडलेल्या chain data मधून; expiry payoff मध्ये charges, slippage आणि early exercise समाविष्ट नाहीत.</p></div><select value={strategyType} onChange={e=>setStrategyType(e.target.value as typeof strategyType)} className="rounded-lg border border-slate-600 bg-[#080f1b] px-3 py-2 text-xs text-white"><option value="BULL_CALL_SPREAD">Bull Call Spread</option><option value="BEAR_PUT_SPREAD">Bear Put Spread</option><option value="IRON_CONDOR">Iron Condor</option></select></div>
       <label className="mt-3 inline-flex items-center gap-2 text-xs text-slate-300">Wing width <input type="number" min="50" step="50" value={strategyWidth} onChange={e=>setStrategyWidth(Math.max(50,Number(e.target.value)||50))} className="w-24 rounded border border-slate-600 bg-[#080f1b] px-2 py-1.5 text-white"/> points</label>
