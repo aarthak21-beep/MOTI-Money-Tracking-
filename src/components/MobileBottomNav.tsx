@@ -10,7 +10,8 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({ currentTab, on
   const tabs = [
     { id: 'dashboard', label: 'Home', icon: LayoutDashboard },
     { id: 'swingScanner', label: 'Scanner', icon: Activity },
-    { id: 'niftyOptions', label: 'NIFTY', icon: CandlestickChart },
+    { id: 'niftyOptions', label: 'NIFTY LIVE', icon: CandlestickChart },
+    { id: 'niftySnapshot', label: 'SNAPSHOT', icon: CalendarDays },
     { id: 'motiTradex', label: 'MOTI TRADEX', icon: TrendingUp },
     { id: 'smartMoney', label: 'Smart Money', icon: Search },
     { id: 'weeklyStrongStocks', label: 'Weekly Strong', icon: ShieldCheck },
