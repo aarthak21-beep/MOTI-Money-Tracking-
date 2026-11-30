@@ -842,8 +842,6 @@ export const NiftyOptionsScannerView: React.FC = () => {
       `Bias,${summary.bias}`,
       `Highest CE OI Resistance,${maxCe?.strike ?? ''}`,
       `Highest PE OI Support,${maxPe?.strike ?? ''}`,
-      `Historical Signal Accuracy,${dailyAccuracy.accuracy.toFixed(2)}%`,
-      `Backtest Samples,${dailyAccuracy.total}`,
       '',
       'Strike,CE OI,CE Change OI,CE Volume,PE OI,PE Change OI,PE Volume'
     ];
@@ -1152,7 +1150,6 @@ export const NiftyOptionsScannerView: React.FC = () => {
     <div className="rounded-2xl border border-amber-300/20 bg-[#0d1527] p-4 sm:p-5">
       <div className="flex flex-wrap items-center justify-between gap-2"><div><h2 className="text-sm font-bold text-white">CSV Smart Alerts · EOD</h2><p className="mt-1 text-[11px] text-slate-400">Uploaded chain आणि saved snapshots मधून तयार झालेले alerts; live notifications नाहीत.</p></div><button onClick={exportDailyReport} disabled={!chain.length} className="rounded-lg bg-cyan-300 px-3 py-2 text-[11px] font-bold text-slate-950 disabled:opacity-40">Download EOD Report CSV</button></div>
       {scannerAlerts.length ? <ul className="mt-3 space-y-2">{scannerAlerts.map((a,i)=><li key={i} className="rounded-lg bg-[#080f1b] p-3 text-xs text-amber-100">• {a}</li>)}</ul> : <p className="mt-3 text-xs text-slate-400">सध्या configured thresholds नुसार alert नाही.</p>}
-      <p className="mt-3 text-[10px] text-slate-500">Backtest (saved daily snapshots): {dailyAccuracy.total} samples · {dailyAccuracy.accuracy.toFixed(1)}% directional accuracy. हा ऐतिहासिक अभ्यास आहे; भविष्यातील accuracy ची हमी नाही.</p>
     </div>
 
     <div className="rounded-2xl border border-violet-300/20 bg-[#0d1527] p-4 sm:p-5">
