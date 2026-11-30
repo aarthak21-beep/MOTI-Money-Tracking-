@@ -154,15 +154,13 @@ export const CloudAppSyncService = {
         return;
       }
       syncWriteInFlight = true;
-      const snapshot = createCloudSafeSnapshot(userId);
-      if (snapshot === lastLocalSnapshot) {
-        syncWriteInFlight = false;
-        return;
-      }
       try {
-        revision = await writeCloud(snapshot, revision);
-        lastLocalSnapshot = snapshot;
-      } catch (error) {
+        const snapshot = createCloudSafeSnapshot(userId);
+        if (snapshot === lastLocalSnapshot) return;
+        try {
+          revision = await writeCloud(snapshot, revision);
+          lastLocalSnapshot = snapshot;
+        } catch (error) {
         // Compare the local edits against the last common snapshot, merge record-level
         // changes, then retry against the newest server revision (compare-and-swap).
         if (String(error).includes('changed on another device') && lastLocalSnapshot) {
@@ -185,7 +183,8 @@ export const CloudAppSyncService = {
             console.error('MOTI cloud sync conflict could not be merged safely.', mergeError);
           }
         }
-        console.error('MOTI cloud sync failed; the newer cloud copy was not blindly overwritten.', error);
+          console.error('MOTI cloud sync failed; the newer cloud copy was not blindly overwritten.', error);
+        }
       } finally {
         syncWriteInFlight = false;
       }
