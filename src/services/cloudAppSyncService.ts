@@ -8,6 +8,7 @@ let initialized = false;
 let applyingRemote = false;
 let pendingTimer: ReturnType<typeof setTimeout> | null = null;
 let lastLocalSnapshot = '';
+let syncWriteInFlight = false;
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const token = await getCloudSessionToken();
@@ -148,8 +149,16 @@ export const CloudAppSyncService = {
     if (pendingTimer) clearTimeout(pendingTimer);
     pendingTimer = setTimeout(async () => {
       pendingTimer = null;
+      if (syncWriteInFlight) {
+        CloudAppSyncService.schedule(userId);
+        return;
+      }
+      syncWriteInFlight = true;
       const snapshot = createCloudSafeSnapshot(userId);
-      if (snapshot === lastLocalSnapshot) return;
+      if (snapshot === lastLocalSnapshot) {
+        syncWriteInFlight = false;
+        return;
+      }
       try {
         revision = await writeCloud(snapshot, revision);
         lastLocalSnapshot = snapshot;
@@ -177,12 +186,14 @@ export const CloudAppSyncService = {
           }
         }
         console.error('MOTI cloud sync failed; the newer cloud copy was not blindly overwritten.', error);
+      } finally {
+        syncWriteInFlight = false;
       }
     }, 500);
   },
 
   async poll(userId: string, onRemoteApplied: () => void): Promise<void> {
-    if (!initialized || applyingRemote || pendingTimer) return;
+    if (!initialized || applyingRemote || pendingTimer || syncWriteInFlight) return;
     const cloud = await readCloud();
     if (!cloud.backup || cloud.revision <= revision) return;
     applyingRemote = true;
