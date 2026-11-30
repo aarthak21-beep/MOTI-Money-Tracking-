@@ -205,12 +205,14 @@ export const NiftyOptionsScannerView: React.FC = () => {
       // Remove expired/near-expiry chain rows from cloud storage (< 7 days left).
       // Historical daily snapshots are intentionally kept separately.
       const eligibleRows = data.filter(row => isEligiblePositionalExpiry(row.expiry));
-      if (eligibleRows.length !== data.length) {
-        await saveScannerData('nifty-options', eligibleRows);
+      const nearestExpiryDates = Array.from(new Set(eligibleRows.map(row => row.expiry))).sort().slice(0, 5);
+      const retainedRows = eligibleRows.filter(row => nearestExpiryDates.includes(row.expiry));
+      if (retainedRows.length !== data.length) {
+        await saveScannerData('nifty-options', retainedRows);
       }
       if (active) {
-        setRows(eligibleRows);
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(eligibleRows));
+        setRows(retainedRows);
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(retainedRows));
       }
     }).catch(e => { if (active) setError(e instanceof Error ? e.message : 'Cloud data load failed.'); });
     loadNiftyOptionsHistory<DailySnapshot>().then(async cloudHistory => {
@@ -243,9 +245,11 @@ export const NiftyOptionsScannerView: React.FC = () => {
       void loadScannerData<OptionRow[]>('nifty-options').then(async data => {
         if (!data) return;
         const eligibleRows = data.filter(row => isEligiblePositionalExpiry(row.expiry));
-        if (eligibleRows.length !== data.length) await saveScannerData('nifty-options', eligibleRows);
-        setRows(eligibleRows);
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(eligibleRows));
+        const nearestExpiryDates = Array.from(new Set(eligibleRows.map(row => row.expiry))).sort().slice(0, 5);
+        const retainedRows = eligibleRows.filter(row => nearestExpiryDates.includes(row.expiry));
+        if (retainedRows.length !== data.length) await saveScannerData('nifty-options', retainedRows);
+        setRows(retainedRows);
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(retainedRows));
       }).catch(e => setError(e instanceof Error ? e.message : 'Cloud data refresh failed.'));
     }, 30_000);
     return () => window.clearInterval(interval);
@@ -327,7 +331,8 @@ export const NiftyOptionsScannerView: React.FC = () => {
         const eligibleExpiries = expiryData
           .map((item: { date?: string; expiry?: string }) => ({ date: parseDate(String(item.date || '')), timestamp: String(item.expiry || '') }))
           .filter((item: { date: string; timestamp: string }) => item.date && item.timestamp && isEligiblePositionalExpiry(item.date))
-          .sort((a: { date: string }, b: { date: string }) => a.date.localeCompare(b.date));
+          .sort((a: { date: string }, b: { date: string }) => a.date.localeCompare(b.date))
+          .slice(0, 5);
         if (active) setFyersExpiryDates(eligibleExpiries.map((item: { date: string }) => item.date));
         const requestedExpiry = selectedExpiryForLiveRef.current;
         const eligibleExpiry = eligibleExpiries.find((item: { date: string }) => item.date === requestedExpiry) || eligibleExpiries[0];
@@ -387,7 +392,8 @@ export const NiftyOptionsScannerView: React.FC = () => {
         localStorage.setItem('moti_nifty_intraday_previous_v1', JSON.stringify(liveRows.filter(row => row.expiry === eligibleExpiry.date)));
         const cloudRows = await loadScannerData<OptionRow[]>('nifty-options');
         const refreshedExpiryDates = new Set(eligibleExpiries.map((item: { date: string }) => item.date));
-        const existing = (cloudRows || rows).filter(row => isEligiblePositionalExpiry(row.expiry) && !refreshedExpiryDates.has(row.expiry));
+        const activeExpiryDates = new Set(eligibleExpiries.map((item: { date: string }) => item.date));
+        const existing = (cloudRows || rows).filter(row => activeExpiryDates.has(row.expiry) && !refreshedExpiryDates.has(row.expiry));
         const merged = [...existing, ...liveRows].sort((a, b) => a.expiry.localeCompare(b.expiry) || a.strike - b.strike || a.type.localeCompare(b.type));
         await saveScannerData('nifty-options', merged);
         if (!active) return;
@@ -484,7 +490,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
   }), [rows, liveFreshnessNow]);
   // Keep eligible expiry choices visible from saved chain rows even when the live feed is stale.
   // The actual analytics chain below still uses freshLiveRows only, so stale rows never drive signals.
-  const expiries = useMemo(() => Array.from(new Set([...fyersExpiryDates, ...rows.filter(r => isEligiblePositionalExpiry(r.expiry)).map(r => r.expiry), ...history.flatMap(h => h.rows.map(r => r.expiry))].filter(isEligiblePositionalExpiry))).sort(), [fyersExpiryDates, rows, history, todayKey]);
+  const expiries = useMemo(() => Array.from(new Set([...fyersExpiryDates, ...rows.filter(r => isEligiblePositionalExpiry(r.expiry)).map(r => r.expiry), ...history.flatMap(h => h.rows.map(r => r.expiry))].filter(isEligiblePositionalExpiry))).sort().slice(0, 5), [fyersExpiryDates, rows, history, todayKey]);
   const groupExpiries = useMemo(() => {
     // Classify every expiry by its actual calendar distance, not by its position in the uploaded file.
     return expiries.filter(expiry => getExpiryBucket(expiry) === expiryGroup);
@@ -805,14 +811,16 @@ export const NiftyOptionsScannerView: React.FC = () => {
       // Keep other expiries already uploaded today; replace only expiries present in this CSV.
       const cloudRows = await loadScannerData<OptionRow[]>('nifty-options');
       const existingRows = (cloudRows || rows).filter(row => isEligiblePositionalExpiry(row.expiry));
-      // Only eligible expiries enter the current chain; all parsed rows still go to Daily History below.
       const eligibleParsed = parsed.filter(row => isEligiblePositionalExpiry(row.expiry));
-      const uploadedExpiries = new Set(eligibleParsed.map(r => r.expiry));
+      const retainedExpiryDates = new Set([...existingRows, ...eligibleParsed].map(row => row.expiry).sort().slice(0, 5));
+      const retainedExistingRows = existingRows.filter(row => retainedExpiryDates.has(row.expiry));
+      const retainedParsedRows = eligibleParsed.filter(row => retainedExpiryDates.has(row.expiry));
+      const uploadedExpiries = new Set(retainedParsedRows.map(r => r.expiry));
       const mergedByContract = new Map<string, OptionRow>();
-      for (const row of existingRows) {
+      for (const row of retainedExistingRows) {
         if (!uploadedExpiries.has(row.expiry)) mergedByContract.set(`${row.expiry}|${row.strike}|${row.type}`, row);
       }
-      for (const row of eligibleParsed) mergedByContract.set(`${row.expiry}|${row.strike}|${row.type}`, row);
+      for (const row of retainedParsedRows) mergedByContract.set(`${row.expiry}|${row.strike}|${row.type}`, row);
       const mergedRows = Array.from(mergedByContract.values()).sort((a, b) =>
         a.expiry.localeCompare(b.expiry) || a.strike - b.strike || a.type.localeCompare(b.type)
       );
@@ -820,7 +828,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
       setRows(mergedRows);
       const now = new Date();
       const snapshotDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
-      const snapshot: DailySnapshot = { date: snapshotDate, spot: parsed[0]?.spot || 0, source: 'CSV IMPORT', rows: parsed.map(r => ({ expiry: r.expiry, strike: r.strike, type: r.type, ltp: r.ltp, oi: r.oi, changeOi: r.changeOi, volume: r.volume, iv: r.iv })) };
+      const snapshot: DailySnapshot = { date: snapshotDate, spot: parsed[0]?.spot || 0, source: 'CSV IMPORT', rows: retainedParsedRows.map(r => ({ expiry: r.expiry, strike: r.strike, type: r.type, ltp: r.ltp, oi: r.oi, changeOi: r.changeOi, volume: r.volume, iv: r.iv })) };
       // Worker stores each expiry independently under (upload date + expiry).
       await saveNiftyOptionsSnapshot(snapshot);
       const cloudHistory = await loadNiftyOptionsHistory<DailySnapshot>();
