@@ -505,11 +505,11 @@ export const NiftyOptionsScannerView: React.FC = () => {
   // If the selected expiry has fresh FYERS rows, use only live rows across all expiries.
   // Otherwise use only the latest saved snapshot per expiry; never combine live + historical rows.
   const analyticsRows = useMemo(() => {
-    if (selectedLiveRows.length) return freshLiveRows;
+    if (selectedLiveRows.length) return freshLiveRows.filter(row => expiries.includes(row.expiry));
     if (!historicalRows.length) return [];
     const latestByExpiry = new Map<string, DailySnapshot>();
     history.forEach(snapshot => snapshot.rows.forEach(row => {
-      if (!isEligiblePositionalExpiry(row.expiry)) return;
+      if (!expiries.includes(row.expiry)) return;
       const current = latestByExpiry.get(row.expiry);
       if (!current || (snapshot.updatedAt || snapshot.date) > (current.updatedAt || current.date)) latestByExpiry.set(row.expiry, snapshot);
     }));
@@ -520,7 +520,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
         spotSource: 'OLD DATA' as const
       }))
     );
-  }, [selectedLiveRows, historicalRows, freshLiveRows, history]);
+  }, [selectedLiveRows, historicalRows, freshLiveRows, history, expiries]);
   const oiIncreaseLeaders = useMemo(() => {
     const grouped = new Map<string, { expiry: string; strike: number; type: 'CE' | 'PE'; oi: number; changeOi: number; volume: number; spot: number; source?: string; updatedAt?: string }>();
     analyticsRows.forEach(row => {
@@ -839,7 +839,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
       localStorage.setItem(HISTORY_KEY, JSON.stringify(nextHistory));
       localStorage.setItem(STORAGE_KEY, JSON.stringify(mergedRows));
       setExpiryChoice('');
-      setMessage(`${parsed.length} option rows History मध्ये save झाले; ${retainedParsedRows.length} rows nearest 5 expiries मध्ये Main Scanner साठी ठेवले. ${suppliedSpot > 0 ? `तुम्ही दिलेला NIFTY Spot ₹${fmt(suppliedSpot)} वापरला.` : 'NIFTY Spot CE-PE premium parity वरून अंदाजे काढला आहे.'} Daily snapshot save झाला.`);
+      setMessage(`${retainedParsedRows.length} option rows nearest 5 expiries मध्ये save केले; Main Scanner update झाला. ${suppliedSpot > 0 ? `तुम्ही दिलेला NIFTY Spot ₹${fmt(suppliedSpot)} वापरला.` : 'NIFTY Spot CE-PE premium parity वरून अंदाजे काढला आहे.'} Daily snapshot save झाला.`);
     } catch (e) { setError(e instanceof Error ? e.message : 'CSV वाचता आला नाही.'); }
     finally { setLoading(false); }
   };
@@ -1237,7 +1237,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
     </section>
 
     <div className="rounded-2xl border border-[#1e2e4f] bg-[#0d1527] p-4 sm:p-5">
-      <div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="text-sm font-bold text-white">Daily Snapshot History · Selected expiry</h2><p className="mt-1 text-[11px] text-slate-400">प्रत्येक Date + Expiry चा snapshot Cloudflare history मध्ये जतन होतो. त्याच दिवशी तीच expiry पुन्हा save केल्यास तोच daily record update होतो.</p><div className="mt-2 flex flex-wrap gap-2 text-[10px]"><span className="rounded-md border border-emerald-400/30 bg-emerald-400/10 px-2 py-1 text-emerald-200">FYERS LIVE · {historySourceCounts.live}</span><span className="rounded-md border border-sky-400/30 bg-sky-400/10 px-2 py-1 text-sky-200">CSV IMPORT · {historySourceCounts.csv}</span>{historySourceCounts.legacy > 0 && <span className="rounded-md border border-slate-500/40 bg-slate-500/10 px-2 py-1 text-slate-300">LEGACY / UNKNOWN · {historySourceCounts.legacy}</span>}</div></div><span className="rounded-lg bg-[#080f1b] px-3 py-2 text-xs text-slate-300">{historyDays} days · {history.length} expiry snapshots</span></div>
+      <div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="text-sm font-bold text-white">Daily Snapshot History · Selected expiry</h2><p className="mt-1 text-[11px] text-slate-400">प्रत्येक Date + Expiry चा snapshot Cloudflare history मध्ये जतन होतो. त्याच दिवशी तीच expiry पुन्हा save केल्यास तोच daily record update होतो.</p><div className="mt-2 flex flex-wrap gap-2 text-[10px]"><span className="rounded-md border border-emerald-400/30 bg-emerald-400/10 px-2 py-1 text-emerald-200">FYERS LIVE · {historySourceCounts.live}</span><span className="rounded-md border border-sky-400/30 bg-sky-400/10 px-2 py-1 text-sky-200">CSV IMPORT · {historySourceCounts.csv}</span>{historySourceCounts.legacy > 0 && <span className="rounded-md border border-slate-500/40 bg-slate-500/10 px-2 py-1 text-slate-300">LEGACY / UNKNOWN · {historySourceCounts.legacy}</span>}</div></div><span className="rounded-lg bg-[#080f1b] px-3 py-2 text-xs text-slate-300">{historyDays} days · {activeHistory.length} expiry snapshots</span></div>
       {latestSnapshot ? <div className="mt-3 grid gap-3 sm:grid-cols-3"><div className="rounded-lg bg-[#080f1b] p-3"><p className="text-[10px] text-slate-400">Latest snapshot date · {latestSnapshot.source || 'Legacy / Unknown'}</p><p className="mt-1 text-sm font-bold text-white">{latestSnapshot.date} · {selectedExpiry}</p></div><div className="rounded-lg bg-[#080f1b] p-3"><p className="text-[10px] text-slate-400">Latest Spot</p><p className="mt-1 text-sm font-bold text-white">₹{fmt(latestSnapshot.spot)}</p></div><div className="rounded-lg bg-[#080f1b] p-3"><p className="text-[10px] text-slate-400">Previous snapshot · {previousSnapshot?.source || 'Legacy / Unknown'}</p><p className="mt-1 text-sm font-bold text-white">{previousSnapshot?.date || 'अजून उपलब्ध नाही'}</p></div></div> : <p className="mt-3 text-xs text-amber-200">FYERS LIVE refresh किंवा optional CSV import झाल्यावर Daily History सुरू होईल.</p>}
       {previousSnapshot && <><p className="mt-3 text-[11px] text-slate-300">Previous snapshot पासून NIFTY Spot बदल: <b className={latestSnapshot!.spot >= previousSnapshot.spot ? 'text-emerald-300' : 'text-rose-300'}>{latestSnapshot!.spot >= previousSnapshot.spot ? '+' : ''}{fmt(latestSnapshot!.spot - previousSnapshot.spot)} points</b>. प्रत्येक CE/PE contract स्वतंत्रपणे मागील snapshot च्या LTP आणि OI शी compare केला आहे. आजचा Change in OI आणि Volume निवडलेल्या source snapshot मधून घेतले आहेत (FYERS LIVE किंवा CSV IMPORT).</p><div className="mt-3 overflow-x-auto"><table className="w-full min-w-[900px] text-left text-xs"><thead className="text-[10px] uppercase text-slate-400"><tr>{['Type','Strike','Price Δ %','OI Δ vs Prior','Today Chg OI','Today Volume','Price + OI Read','Confidence'].map(x => <th key={x} className="px-3 py-2">{x}</th>)}</tr></thead><tbody className="divide-y divide-[#1e2e4f]">{[...priceOiSignals].sort((a, b) => b.volume - a.volume).slice(0, 30).map(r => <tr key={r.expiry + r.strike + r.type}><td className="px-3 py-2 font-bold text-white">{r.type}</td><td className="px-3 py-2">{fmt(r.strike)}</td><td className="px-3 py-2">{r.priceChangePct === undefined ? '—' : (r.priceChangePct >= 0 ? '+' : '') + fmt(r.priceChangePct) + '%'}</td><td className="px-3 py-2">{r.oiDeltaSinceSnapshot === undefined ? '—' : fmt(r.oiDeltaSinceSnapshot)}</td><td className="px-3 py-2">{fmt(r.changeOi)}</td><td className="px-3 py-2">{fmt(r.volume)}</td><td className={'px-3 py-2 font-bold ' + (r.signalType === 'bullish' ? 'text-emerald-300' : r.signalType === 'bearish' ? 'text-rose-300' : 'text-amber-200')}>{r.signal}</td><td className="px-3 py-2 text-amber-200">{r.confidence}</td></tr>)}</tbody></table></div></>}
       {pcrHistory.length > 0 && <div className="mt-3"><p className="mb-2 text-[10px] font-bold uppercase tracking-wide text-amber-200">🟡 DAILY SNAPSHOT · Selected expiry PCR history</p><div className="flex flex-wrap gap-2">{pcrHistory.map(p => <span key={p.date} className="rounded-lg bg-[#080f1b] px-3 py-2 text-[11px] text-slate-300">{p.date}: <b className="text-white">{p.pcr.toFixed(2)}</b></span>)}</div></div>}
