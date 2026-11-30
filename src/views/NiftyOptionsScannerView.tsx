@@ -255,8 +255,6 @@ export const NiftyOptionsScannerView: React.FC = () => {
     return () => window.clearInterval(interval);
   }, [todayKey]);
   const [error, setError] = useState('');
-  const [stopPct, setStopPct] = useState(20);
-  const [targetPct, setTargetPct] = useState(35);
   const [lotSize, setLotSize] = useState(65);
   const [expiryChoice, setExpiryChoice] = useState('');
   const [expiryGroup, setExpiryGroup] = useState<'next' | 'two-weeks' | 'three-weeks' | 'four-weeks' | 'five-plus'>('next');
