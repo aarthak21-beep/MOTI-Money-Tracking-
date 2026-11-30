@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { loadNiftyOptionsHistory } from '../services/cloudScannerStorage';
+import { loadNiftyOptionsHistory, saveNiftyOptionsSnapshot } from '../services/cloudScannerStorage';
 import { CalendarClock, RefreshCw } from 'lucide-react';
 
 type SnapshotRow = { expiry: string; strike: number; type: 'CE' | 'PE'; ltp: number; oi: number; changeOi?: number; volume?: number; iv?: number };
@@ -18,6 +18,9 @@ export const NiftyOptionsSnapshotView: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [lastLoaded, setLastLoaded] = useState<string | null>(null);
+  const [uploadDate, setUploadDate] = useState(new Date().toLocaleDateString('en-CA'));
+  const [uploading, setUploading] = useState(false);
+  const [uploadMessage, setUploadMessage] = useState('');
 
   const refresh = async () => {
     setLoading(true); setError('');
@@ -33,6 +36,52 @@ export const NiftyOptionsSnapshotView: React.FC = () => {
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Snapshot history load failed.');
     } finally { setLoading(false); }
+  };
+
+
+  const handleSnapshotUpload = async (file?: File) => {
+    if (!file) return;
+    setUploading(true); setUploadMessage(''); setError('');
+    try {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(uploadDate)) throw new Error('योग्य snapshot date निवडा.');
+      const text = (await file.text()).replace(/^\uFEFF/, '');
+      const lines = text.split(/\r?\n/).filter(line => line.trim());
+      if (lines.length < 2) throw new Error('CSV मध्ये option rows नाहीत.');
+      const headers = lines[0].split(',').map(x => x.trim().replace(/^"|"$/g, '').toLowerCase().replace(/[ _-]/g, ''));
+      const index = (...names: string[]) => headers.findIndex(h => names.includes(h));
+      const ix = { expiry: index('expiry', 'expirydate'), strike: index('strike', 'strikeprice'), type: index('optiontype', 'type', 'cepe'), ltp: index('ltp', 'lastprice'), oi: index('oi', 'openinterest'), changeOi: index('changeoi', 'changeinopeninterest'), volume: index('volume', 'totaltradedvolume'), iv: index('iv', 'impliedvolatility'), spot: index('underlyingvalue', 'underlying', 'spot', 'indexvalue') };
+      if ([ix.expiry, ix.strike, ix.type, ix.ltp, ix.oi, ix.spot].some(i => i < 0)) throw new Error('CSV columns: Expiry, Strike, OptionType, LTP, OI, UnderlyingValue आवश्यक आहेत. CSV Template वापरा.');
+      const parsed: SnapshotRow[] = [];
+      let spot = 0;
+      for (const line of lines.slice(1)) {
+        const cells = line.split(',').map(x => x.trim().replace(/^"|"$/g, ''));
+        const n = (i: number) => i >= 0 ? Number(String(cells[i] || '0').replace(/,/g, '')) || 0 : 0;
+        const rawType = String(cells[ix.type] || '').toUpperCase();
+        const type = rawType.includes('CE') || rawType === 'CALL' ? 'CE' : rawType.includes('PE') || rawType === 'PUT' ? 'PE' : null;
+        const expiryRaw = String(cells[ix.expiry] || '');
+        const expiry = /^\d{4}-\d{2}-\d{2}$/.test(expiryRaw) ? expiryRaw : '';
+        const rowSpot = n(ix.spot);
+        if (!expiry || !type || n(ix.strike) <= 0 || n(ix.ltp) <= 0 || n(ix.oi) < 0 || rowSpot <= 0) continue;
+        spot = spot || rowSpot;
+        parsed.push({ expiry, strike: n(ix.strike), type, ltp: n(ix.ltp), oi: n(ix.oi), changeOi: n(ix.changeOi), volume: n(ix.volume), ...(ix.iv >= 0 ? { iv: n(ix.iv) } : {}) });
+      }
+      if (!parsed.length) throw new Error('CSV मधून वैध CE/PE rows मिळाले नाहीत. Template मधील format तपासा.');
+      const existing = await loadNiftyOptionsHistory<DailySnapshot>();
+      const sameDate = existing.find(s => s.date === uploadDate);
+      const replaceKeys = new Set(parsed.map(r => r.expiry + '|' + r.strike + '|' + r.type));
+      const mergedRows = [...(sameDate?.rows || []).filter(r => !replaceKeys.has(r.expiry + '|' + r.strike + '|' + r.type)), ...parsed];
+      await saveNiftyOptionsSnapshot({ date: uploadDate, spot, source: 'CSV IMPORT', updatedAt: new Date().toISOString(), rows: mergedRows } satisfies DailySnapshot);
+      setUploadMessage(uploadDate + ' साठी ' + parsed.length + ' contracts upload झाले.');
+      await refresh();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'CSV upload करता आला नाही.');
+    } finally { setUploading(false); }
+  };
+
+  const downloadTemplate = () => {
+    const csv = 'Expiry,Strike,OptionType,LTP,OI,ChangeOI,Volume,IV,UnderlyingValue\n2026-12-03,26000,CE,150,120000,15000,45000,14.2,25950\n2026-12-03,26000,PE,175,145000,22000,51000,14.8,25950';
+    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+    const a = document.createElement('a'); a.href = url; a.download = 'moti-nifty-snapshot-template.csv'; a.click(); URL.revokeObjectURL(url);
   };
 
   useEffect(() => { void refresh(); }, []);
@@ -109,7 +158,16 @@ export const NiftyOptionsSnapshotView: React.FC = () => {
           </select>
         </label>
         <button onClick={() => void refresh()} disabled={loading} className="inline-flex items-center gap-2 rounded-lg border border-amber-300/30 px-3 py-2 text-xs font-bold text-amber-100 disabled:opacity-50"><RefreshCw className={'h-4 w-4 ' + (loading ? 'animate-spin' : '')} /> Refresh history</button>
+        <label className="flex flex-col gap-1 text-[10px] font-bold text-slate-300">Upload date
+          <input type="date" value={uploadDate} onChange={e => setUploadDate(e.target.value)} className="rounded-lg border border-slate-600 bg-[#080f1b] px-3 py-2 text-sm text-white" />
+        </label>
+        <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-emerald-300/30 px-3 py-2 text-xs font-bold text-emerald-100 hover:bg-emerald-300/10">
+          {uploading ? 'Uploading…' : 'UPLOAD DAILY SNAPSHOT CSV'}
+          <input type="file" accept=".csv,text/csv" disabled={uploading} className="hidden" onChange={e => { void handleSnapshotUpload(e.target.files?.[0]); e.currentTarget.value = ''; }} />
+        </label>
+        <button onClick={downloadTemplate} className="rounded-lg border border-slate-600 px-3 py-2 text-xs font-bold text-slate-200">CSV Template</button>
       </div>
+      {uploadMessage && <p className="mt-2 text-xs text-emerald-300">{uploadMessage}</p>}
       <p className="mt-3 text-[10px] text-slate-400">{history.length} saved expiry snapshots · {dates.length} dates · last loaded {lastLoaded ? new Date(lastLoaded).toLocaleTimeString('en-IN') : '—'}</p>
     </div>
     {error && <div className="rounded-xl border border-rose-400/20 bg-rose-400/5 p-3 text-xs text-rose-200">{error}</div>}
