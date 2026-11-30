@@ -514,7 +514,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
         spotSource: 'OLD DATA' as const
       }))
     );
-  }, [selectedLiveRows, freshLiveRows, history]);
+  }, [selectedLiveRows, historicalRows, freshLiveRows, history]);
   const oiIncreaseLeaders = useMemo(() => {
     const grouped = new Map<string, { expiry: string; strike: number; type: 'CE' | 'PE'; oi: number; changeOi: number; volume: number; spot: number; source?: string; updatedAt?: string }>();
     analyticsRows.forEach(row => {
