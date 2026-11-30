@@ -18,7 +18,9 @@ export const NiftyOptionsSnapshotView: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [lastLoaded, setLastLoaded] = useState<string | null>(null);
-  const [uploadDate, setUploadDate] = useState(new Date().toLocaleDateString('en-CA'));
+  const [uploadDate, setUploadDate] = useState(new Date().toISOString().slice(0, 10));
+  const [uploadExpiry, setUploadExpiry] = useState('');
+  const [uploadSpot, setUploadSpot] = useState('');
   const [uploading, setUploading] = useState(false);
   const [uploadMessage, setUploadMessage] = useState('');
 
@@ -43,34 +45,76 @@ export const NiftyOptionsSnapshotView: React.FC = () => {
     if (!file) return;
     setUploading(true); setUploadMessage(''); setError('');
     try {
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(uploadDate)) throw new Error('योग्य snapshot date निवडा.');
-      const text = (await file.text()).replace(/^\uFEFF/, '');
-      const lines = text.split(/\r?\n/).filter(line => line.trim());
-      if (lines.length < 2) throw new Error('CSV मध्ये option rows नाहीत.');
-      const headers = lines[0].split(',').map(x => x.trim().replace(/^"|"$/g, '').toLowerCase().replace(/[ _-]/g, ''));
-      const index = (...names: string[]) => headers.findIndex(h => names.includes(h));
-      const ix = { expiry: index('expiry', 'expirydate'), strike: index('strike', 'strikeprice'), type: index('optiontype', 'type', 'cepe'), ltp: index('ltp', 'lastprice'), oi: index('oi', 'openinterest'), changeOi: index('changeoi', 'changeinopeninterest'), volume: index('volume', 'totaltradedvolume'), iv: index('iv', 'impliedvolatility'), spot: index('underlyingvalue', 'underlying', 'spot', 'indexvalue') };
-      if ([ix.expiry, ix.strike, ix.type, ix.ltp, ix.oi, ix.spot].some(i => i < 0)) throw new Error('CSV columns: Expiry, Strike, OptionType, LTP, OI, UnderlyingValue आवश्यक आहेत. CSV Template वापरा.');
+      if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(uploadDate)) throw new Error('योग्य snapshot date निवडा.');
+      const csvText = (await file.text()).replace(/^\\uFEFF/, '');
+      const lines = csvText.split(/\\r?\\n/).filter(line => line.trim());
+      if (lines.length < 3) throw new Error('CSV मध्ये option rows नाहीत.');
+      const splitCsv = (line: string) => {
+        const cells: string[] = [];
+        let value = '', quoted = false;
+        for (let i = 0; i < line.length; i++) {
+          const ch = line[i];
+          if (ch === '"' && line[i + 1] === '"' && quoted) { value += '"'; i++; }
+          else if (ch === '"') quoted = !quoted;
+          else if (ch === ',' && !quoted) { cells.push(value.trim()); value = ''; }
+          else value += ch;
+        }
+        cells.push(value.trim());
+        return cells;
+      };
+      const clean = (v: string) => String(v || '').replace(/,/g, '').replace(/^"|"$/g, '').trim();
+      const number = (v: string) => {
+        const raw = clean(v);
+        if (!raw || raw === '-' || raw === '—') return 0;
+        const parsed = Number(raw);
+        return Number.isFinite(parsed) ? parsed : 0;
+      };
+      const normalize = (v: string) => v.toLowerCase().replace(/[ _-]/g, '');
+      const firstHeaders = splitCsv(lines[0]).map(normalize);
+      const secondHeaders = splitCsv(lines[1]).map(normalize);
+      const isNseOptionChain = secondHeaders.includes('strike') && secondHeaders.length >= 22
+        && secondHeaders[1] === 'oi' && secondHeaders[5] === 'ltp'
+        && secondHeaders[17] === 'ltp' && secondHeaders[21] === 'oi';
       const parsed: SnapshotRow[] = [];
       let spot = 0;
-      for (const line of lines.slice(1)) {
-        const cells = line.split(',').map(x => x.trim().replace(/^"|"$/g, ''));
-        const n = (i: number) => i >= 0 ? Number(String(cells[i] || '0').replace(/,/g, '')) || 0 : 0;
-        const rawType = String(cells[ix.type] || '').toUpperCase();
-        const type = rawType.includes('CE') || rawType === 'CALL' ? 'CE' : rawType.includes('PE') || rawType === 'PUT' ? 'PE' : null;
-        const expiryRaw = String(cells[ix.expiry] || '');
-        const expiry = /^\d{4}-\d{2}-\d{2}$/.test(expiryRaw) ? expiryRaw : '';
-        const rowSpot = n(ix.spot);
-        if (!expiry || !type || n(ix.strike) <= 0 || n(ix.ltp) <= 0 || n(ix.oi) < 0 || rowSpot <= 0) continue;
-        spot = spot || rowSpot;
-        parsed.push({ expiry, strike: n(ix.strike), type, ltp: n(ix.ltp), oi: n(ix.oi), changeOi: n(ix.changeOi), volume: n(ix.volume), ...(ix.iv >= 0 ? { iv: n(ix.iv) } : {}) });
+      if (isNseOptionChain) {
+        if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(uploadExpiry)) throw new Error('NSE CSV साठी Expiry Date निवडा.');
+        spot = Number(uploadSpot);
+        if (!Number.isFinite(spot) || spot <= 0) throw new Error('NIFTY Spot योग्य भरा.');
+        for (const line of lines.slice(2)) {
+          const cells = splitCsv(line);
+          const strike = number(cells[11] || '');
+          if (strike <= 0) continue;
+          const ceLtp = number(cells[5] || '');
+          const ceOi = number(cells[1] || '');
+          const peLtp = number(cells[17] || '');
+          const peOi = number(cells[21] || '');
+          if (ceLtp > 0) parsed.push({ expiry: uploadExpiry, strike, type: 'CE', ltp: ceLtp, oi: ceOi, changeOi: number(cells[2] || ''), volume: number(cells[3] || ''), iv: number(cells[4] || '') });
+          if (peLtp > 0) parsed.push({ expiry: uploadExpiry, strike, type: 'PE', ltp: peLtp, oi: peOi, changeOi: number(cells[20] || ''), volume: number(cells[19] || ''), iv: number(cells[18] || '') });
+        }
+      } else {
+        const headers = firstHeaders;
+        const index = (...names: string[]) => headers.findIndex(h => names.includes(h));
+        const ix = { expiry: index('expiry', 'expirydate'), strike: index('strike', 'strikeprice'), type: index('optiontype', 'type', 'cepe'), ltp: index('ltp', 'lastprice'), oi: index('oi', 'openinterest'), changeOi: index('changeoi', 'changeinopeninterest'), volume: index('volume', 'totaltradedvolume'), iv: index('iv', 'impliedvolatility'), spot: index('underlyingvalue', 'underlying', 'spot', 'indexvalue') };
+        if ([ix.expiry, ix.strike, ix.type, ix.ltp, ix.oi, ix.spot].some(i => i < 0)) throw new Error('हा CSV format ओळखता आला नाही. MOTI Template किंवा NSE Option Chain CSV वापरा.');
+        for (const line of lines.slice(1)) {
+          const cells = splitCsv(line);
+          const rawType = String(cells[ix.type] || '').toUpperCase();
+          const type = rawType.includes('CE') || rawType === 'CALL' ? 'CE' : rawType.includes('PE') || rawType === 'PUT' ? 'PE' : null;
+          const expiryRaw = String(cells[ix.expiry] || '');
+          const expiry = /^\\d{4}-\\d{2}-\\d{2}$/.test(expiryRaw) ? expiryRaw : '';
+          const rowSpot = number(cells[ix.spot] || '');
+          if (!expiry || !type || number(cells[ix.strike] || '') <= 0 || number(cells[ix.ltp] || '') <= 0 || rowSpot <= 0) continue;
+          spot = spot || rowSpot;
+          parsed.push({ expiry, strike: number(cells[ix.strike] || ''), type, ltp: number(cells[ix.ltp] || ''), oi: number(cells[ix.oi] || ''), changeOi: number(cells[ix.changeOi] || ''), volume: number(cells[ix.volume] || ''), ...(ix.iv >= 0 ? { iv: number(cells[ix.iv] || '') } : {}) });
+        }
       }
-      if (!parsed.length) throw new Error('CSV मधून वैध CE/PE rows मिळाले नाहीत. Template मधील format तपासा.');
+      if (!parsed.length) throw new Error('CSV मधून वैध CE/PE rows मिळाले नाहीत. CSV मधील LTP आणि Strike तपासा.');
       const existing = await loadNiftyOptionsHistory<DailySnapshot>();
       const sameDate = existing.find(s => s.date === uploadDate);
       const replaceKeys = new Set(parsed.map(r => r.expiry + '|' + r.strike + '|' + r.type));
       const mergedRows = [...(sameDate?.rows || []).filter(r => !replaceKeys.has(r.expiry + '|' + r.strike + '|' + r.type)), ...parsed];
-      await saveNiftyOptionsSnapshot({ date: uploadDate, spot, source: 'CSV IMPORT', updatedAt: new Date().toISOString(), rows: mergedRows } satisfies DailySnapshot);
+      await saveNiftyOptionsSnapshot({ date: uploadDate, spot, source: isNseOptionChain ? 'NSE OPTION CHAIN CSV' : 'CSV IMPORT', updatedAt: new Date().toISOString(), rows: mergedRows } satisfies DailySnapshot);
       setUploadMessage(uploadDate + ' साठी ' + parsed.length + ' contracts upload झाले.');
       await refresh();
     } catch (e) {
@@ -158,11 +202,17 @@ export const NiftyOptionsSnapshotView: React.FC = () => {
           </select>
         </label>
         <button onClick={() => void refresh()} disabled={loading} className="inline-flex items-center gap-2 rounded-lg border border-amber-300/30 px-3 py-2 text-xs font-bold text-amber-100 disabled:opacity-50"><RefreshCw className={'h-4 w-4 ' + (loading ? 'animate-spin' : '')} /> Refresh history</button>
-        <label className="flex flex-col gap-1 text-[10px] font-bold text-slate-300">Upload date
+        <label className="flex flex-col gap-1 text-[10px] font-bold text-slate-300">Snapshot date
           <input type="date" value={uploadDate} onChange={e => setUploadDate(e.target.value)} className="rounded-lg border border-slate-600 bg-[#080f1b] px-3 py-2 text-sm text-white" />
         </label>
+        <label className="flex flex-col gap-1 text-[10px] font-bold text-slate-300">NSE CSV Expiry
+          <input type="date" value={uploadExpiry} onChange={e => setUploadExpiry(e.target.value)} className="rounded-lg border border-slate-600 bg-[#080f1b] px-3 py-2 text-sm text-white" />
+        </label>
+        <label className="flex flex-col gap-1 text-[10px] font-bold text-slate-300">NIFTY Spot
+          <input type="number" min="0" step="0.05" value={uploadSpot} onChange={e => setUploadSpot(e.target.value)} placeholder="उदा. 26150" className="w-32 rounded-lg border border-slate-600 bg-[#080f1b] px-3 py-2 text-sm text-white" />
+        </label>
         <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-emerald-300/30 px-3 py-2 text-xs font-bold text-emerald-100 hover:bg-emerald-300/10">
-          {uploading ? 'Uploading…' : 'UPLOAD DAILY SNAPSHOT CSV'}
+          {uploading ? 'Uploading…' : 'UPLOAD NSE / MOTI CSV'}
           <input type="file" accept=".csv,text/csv" disabled={uploading} className="hidden" onChange={e => { void handleSnapshotUpload(e.target.files?.[0]); e.currentTarget.value = ''; }} />
         </label>
         <button onClick={downloadTemplate} className="rounded-lg border border-slate-600 px-3 py-2 text-xs font-bold text-slate-200">CSV Template</button>
