@@ -500,6 +500,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
   // Otherwise use only the latest saved snapshot per expiry; never combine live + historical rows.
   const analyticsRows = useMemo(() => {
     if (selectedLiveRows.length) return freshLiveRows;
+    if (!historicalRows.length) return [];
     const latestByExpiry = new Map<string, DailySnapshot>();
     history.forEach(snapshot => snapshot.rows.forEach(row => {
       if (!isEligiblePositionalExpiry(row.expiry)) return;
