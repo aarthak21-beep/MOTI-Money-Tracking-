@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { loadNiftyOptionsHistory, saveNiftyOptionsSnapshot } from '../services/cloudScannerStorage';
+import { CLOUD_WORKER_URL, getCloudSessionToken } from '../services/pinAuth';
 import { CalendarClock, RefreshCw } from 'lucide-react';
 
 type SnapshotRow = { expiry: string; strike: number; type: 'CE' | 'PE'; ltp: number; oi: number; changeOi?: number; volume?: number; iv?: number };
@@ -23,6 +24,9 @@ export const NiftyOptionsSnapshotView: React.FC = () => {
   const [uploadSpot, setUploadSpot] = useState('');
   const [uploading, setUploading] = useState(false);
   const [uploadMessage, setUploadMessage] = useState('');
+  const [eodStatus, setEodStatus] = useState<any>(null);
+  const [eodStatusError, setEodStatusError] = useState('');
+  const [eodStatusLoading, setEodStatusLoading] = useState(false);
   const refresh = async () => {
     setLoading(true); setError('');
     try {
@@ -39,6 +43,22 @@ export const NiftyOptionsSnapshotView: React.FC = () => {
     } finally { setLoading(false); }
   };
 
+
+  const refreshEodStatus = async () => {
+    setEodStatusLoading(true); setEodStatusError('');
+    try {
+      const jwt = await getCloudSessionToken();
+      const response = await fetch(`${CLOUD_WORKER_URL}/api/nifty-eod-status`, {
+        headers: { authorization: `Bearer ${jwt}`, 'x-finova-feature': 'nifty-options-scanner' },
+        cache: 'no-store'
+      });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.error || 'EOD status unavailable.');
+      setEodStatus(body);
+    } catch (e) {
+      setEodStatusError(e instanceof Error ? e.message : 'EOD status unavailable.');
+    } finally { setEodStatusLoading(false); }
+  };
 
   const handleSnapshotUpload = async (file?: File) => {
     if (!file) return;
@@ -152,6 +172,7 @@ export const NiftyOptionsSnapshotView: React.FC = () => {
   }, []);
 
   useEffect(() => { void refresh(); }, []);
+  useEffect(() => { void refreshEodStatus(); }, []);
 
   const dates = useMemo(() => Array.from(new Set(history.map(s => s.date))).sort(), [history]);
   const expiries = useMemo(() => Array.from(new Set(history.flatMap(s => s.rows.map(r => r.expiry)))).sort().slice(0, 5), [history]);
@@ -244,6 +265,23 @@ export const NiftyOptionsSnapshotView: React.FC = () => {
       <p className="mt-3 text-[10px] text-slate-400">{history.length} saved expiry snapshots · {dates.length} dates · last loaded {lastLoaded ? new Date(lastLoaded).toLocaleTimeString('en-IN') : '—'}</p>
     </div>
     {error && <div className="rounded-xl border border-rose-400/20 bg-rose-400/5 p-3 text-xs text-rose-200">{error}</div>}
+    <section className="rounded-2xl border border-cyan-300/20 bg-[#0d1527] p-4 sm:p-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-sm font-bold text-white">Automatic FYERS EOD Capture · 3:40 PM IST</h2>
+          <p className="mt-1 text-[11px] text-slate-400">Weekdays Cloud Worker job · Snapshot Scanner साठी daily expiry-wise archive.</p>
+        </div>
+        <button onClick={() => void refreshEodStatus()} disabled={eodStatusLoading} className="inline-flex items-center gap-2 rounded-lg border border-cyan-300/30 px-3 py-2 text-xs font-bold text-cyan-100 disabled:opacity-50"><RefreshCw className={'h-3.5 w-3.5 ' + (eodStatusLoading ? 'animate-spin' : '')} /> Refresh EOD status</button>
+      </div>
+      {eodStatusError && <p className="mt-3 text-xs text-rose-300">{eodStatusError}</p>}
+      <div className="mt-3 grid gap-3 sm:grid-cols-3">
+        <div className="rounded-lg bg-[#080f1b] p-3"><p className="text-[10px] text-slate-400">Latest run</p><p className="mt-1 text-sm font-bold text-white">{eodStatus?.latestRun?.snapshotDate || 'Not run yet'}</p><p className="mt-1 text-[10px] text-slate-500">{eodStatus?.latestRun?.ranAt ? new Date(eodStatus.latestRun.ranAt).toLocaleString('en-IN') : '—'}</p></div>
+        <div className="rounded-lg bg-[#080f1b] p-3"><p className="text-[10px] text-slate-400">Run status · expiries</p><p className={'mt-1 text-sm font-bold ' + (eodStatus?.latestRun?.status === 'success' ? 'text-emerald-300' : eodStatus?.latestRun?.status === 'failed' ? 'text-rose-300' : 'text-slate-200')}>{eodStatus?.latestRun?.status?.toUpperCase() || 'PENDING'} · {eodStatus?.latestRun?.summary?.expiriesSaved?.length ?? 0}</p><p className="mt-1 text-[10px] text-slate-500">{eodStatus?.latestRun?.summary?.rowsSaved ?? 0} contracts captured</p></div>
+        <div className="rounded-lg bg-[#080f1b] p-3"><p className="text-[10px] text-slate-400">Latest saved archive</p><p className="mt-1 text-sm font-bold text-white">{eodStatus?.latestSaved?.snapshotDate || 'No saved archive'}</p><p className="mt-1 text-[10px] text-slate-500">{eodStatus?.latestSaved ? eodStatus.latestSaved.expiriesSaved + ' expiries saved' : '—'}</p></div>
+      </div>
+      {(eodStatus?.latestRun?.summary?.errors?.length || eodStatus?.latestRun?.summary?.reason) ? <p className="mt-3 text-xs text-rose-300">{(eodStatus.latestRun.summary.errors || [eodStatus.latestRun.summary.reason]).join(' · ')}</p> : null}
+    </section>
+
     {loading && !history.length && <div className="rounded-xl border border-slate-700 bg-[#0d1527] p-5 text-sm text-slate-300">Saved snapshots load होत आहेत…</div>}
     {!loading && !history.length && <div className="rounded-xl border border-amber-300/20 bg-amber-300/5 p-5 text-sm text-amber-100">अजून cloud मध्ये daily snapshots नाहीत. Live scanner मध्ये FYERS EOD refresh किंवा CSV import झाल्यावर इथे history दिसेल.</div>}
     {history.length > 0 && <>
