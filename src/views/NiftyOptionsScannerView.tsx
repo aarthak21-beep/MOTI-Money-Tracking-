@@ -712,8 +712,8 @@ export const NiftyOptionsScannerView: React.FC = () => {
     const ceOi = ceRows.reduce((v,r)=>v+r.oi,0), peOi = peRows.reduce((v,r)=>v+r.oi,0);
     const ceChange = ceRows.reduce((v,r)=>v+r.changeOi,0), peChange = peRows.reduce((v,r)=>v+r.changeOi,0);
     const pcr = ceOi ? peOi/ceOi : 0;
-    const grouped = new Map<number,{strike:number;ceOi:number;peOi:number}>();
-    expiryRows.filter(r=>r.strike>=spot-600&&r.strike<=spot+600).forEach(r=>{const x=grouped.get(r.strike)||{strike:r.strike,ceOi:0,peOi:0};if(r.type==='CE')x.ceOi+=r.oi;else x.peOi+=r.oi;grouped.set(r.strike,x);});
+    const grouped = new Map<number,{strike:number;ceOi:number;peOi:number;ceChange:number;peChange:number}>();
+    expiryRows.filter(r=>r.strike>=spot-600&&r.strike<=spot+600).forEach(r=>{const x=grouped.get(r.strike)||{strike:r.strike,ceOi:0,peOi:0,ceChange:0,peChange:0};if(r.type==='CE'){x.ceOi+=r.oi;x.ceChange+=r.changeOi;}else{x.peOi+=r.oi;x.peChange+=r.changeOi;}grouped.set(r.strike,x);});
     const strikes=Array.from(grouped.values()), resistance=strikes.slice().sort((a,b)=>b.ceOi-a.ceOi)[0], support=strikes.slice().sort((a,b)=>b.peOi-a.peOi)[0];
     const previousRows=intradayPreviousRows.filter(r=>r.expiry===expiry);
     const oldMap=new Map(previousRows.map(r=>[`${r.strike}-${r.type}`,r]));
@@ -723,7 +723,8 @@ export const NiftyOptionsScannerView: React.FC = () => {
     const previousPcr=oldCe?oldPe/oldCe:0,pcrTrend=previousPcr?(pcr>previousPcr?'UP':pcr<previousPcr?'DOWN':'FLAT'):'NO PRIOR LIVE REFRESH';
     const bias=pcr>=1.1&&peChange>ceChange?'BULLISH':pcr<=0.9&&ceChange>peChange?'BEARISH':'NEUTRAL';
     const heatmap=strikes.filter(x=>x.ceOi>0||x.peOi>0).sort((a,b)=>(b.ceOi+b.peOi)-(a.ceOi+a.peOi)).slice(0,12).sort((a,b)=>a.strike-b.strike);
-    return {expiry,spot,ceOi,peOi,ceChange,peChange,pcr,previousPcr,pcrTrend,resistance,support,buildup,hasPrevious:Boolean(previousRows.length),rowCount:expiryRows.length,bias,heatmap};
+    const changeHeatmap=strikes.filter(x=>x.ceChange!==0||x.peChange!==0).sort((a,b)=>(Math.abs(b.ceChange)+Math.abs(b.peChange))-(Math.abs(a.ceChange)+Math.abs(a.peChange))).slice(0,12).sort((a,b)=>a.strike-b.strike);
+    return {expiry,spot,ceOi,peOi,ceChange,peChange,pcr,previousPcr,pcrTrend,resistance,support,buildup,hasPrevious:Boolean(previousRows.length),rowCount:expiryRows.length,bias,heatmap,changeHeatmap};
   }).filter(x=>x.rowCount>0),[expiries,analyticsRows,intradayPreviousRows]);
   // Market Pulse uses only the five nearest eligible expiries; distant contracts
   // with negligible OI must not distort the combined PCR / directional read.
@@ -1094,6 +1095,9 @@ export const NiftyOptionsScannerView: React.FC = () => {
           <div className="relative flex h-7 items-center overflow-hidden rounded bg-emerald-400/5 px-2"><div className="absolute inset-y-0 left-0 rounded bg-emerald-500/35" style={{width:(level.peOi/maxOi*100)+'%'}}/><span className="relative text-[10px] font-semibold text-emerald-100">{fmt(level.peOi)}</span></div>
         </div>)}</div>}
       </div>})}</div>}
+      <div className="mt-5 border-t border-slate-700 pt-4"><h3 className="text-xs font-bold text-white">Change in OI Heatmap · Positional Build-up</h3><p className="mt-1 text-[10px] text-slate-400">आजच्या उपलब्ध Change in OI वर आधारित; positive म्हणजे OI वाढ, negative म्हणजे unwinding. सर्वाधिक बदल असलेले 12 strikes.</p>
+        {!allExpiryAnalytics.some(item=>item.changeHeatmap.length)?<p className="mt-3 text-xs text-amber-200">Change in OI उपलब्ध नाही.</p>:<div className="mt-3 grid gap-3 xl:grid-cols-2">{allExpiryAnalytics.filter(item=>item.changeHeatmap.length).map(item=>{const maxChange=Math.max(1,...item.changeHeatmap.flatMap(x=>[Math.abs(x.ceChange),Math.abs(x.peChange)]));return <div key={'change-'+item.expiry} className="rounded-xl border border-slate-700 bg-[#080f1b] p-3"><div className="mb-2 flex items-center justify-between"><h4 className="text-xs font-black text-white">{item.expiry}</h4><span className="text-[10px] text-slate-500">CE ΔOI / PE ΔOI</span></div><div className="space-y-1">{item.changeHeatmap.map(level=><div key={level.strike} className="grid grid-cols-[1fr_58px_1fr] items-center gap-2"><div className="text-right"><span className={'text-[10px] font-semibold '+(level.ceChange>0?'text-rose-200':level.ceChange<0?'text-emerald-200':'text-slate-400')}>{level.ceChange>0?'+':''}{fmt(level.ceChange)}</span><div className="mt-1 ml-auto h-1.5 rounded bg-slate-800" style={{width:'100%'}}><div className={'ml-auto h-1.5 rounded '+(level.ceChange>=0?'bg-rose-400/70':'bg-emerald-400/70')} style={{width:(Math.abs(level.ceChange)/maxChange*100)+'%'}}/></div></div><div className="rounded bg-slate-800 px-1 py-1 text-center text-[10px] font-black text-slate-200">{fmt(level.strike)}</div><div><span className={'text-[10px] font-semibold '+(level.peChange>0?'text-emerald-200':level.peChange<0?'text-rose-200':'text-slate-400')}>{level.peChange>0?'+':''}{fmt(level.peChange)}</span><div className="mt-1 h-1.5 rounded bg-slate-800"><div className={'h-1.5 rounded '+(level.peChange>=0?'bg-emerald-400/70':'bg-rose-400/70')} style={{width:(Math.abs(level.peChange)/maxChange*100)+'%'}}/></div></div></div>)}</div></div>})}</div>}
+      </div>
       <p className="mt-3 text-[10px] text-amber-200/80">हे OI concentration view आहे; जास्त CE/PE OI म्हणजे guaranteed resistance/support नाही. Heatmap फक्त spot ±600 मधील उपलब्ध strikes वापरतो.</p>
     </section>
 
