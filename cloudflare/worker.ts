@@ -1240,8 +1240,9 @@ export default {
       const authorizedUserId = await authorizeFinovaUser(request, env);
       if (!authorizedUserId) return response({ error: 'Sign in with an approved MOTI Finova account to continue.' }, 401, origin);
       const instruments = [
-        ['India','NIFTY 50','^NSEI'],['India','GIFT NIFTY',null],['India','SENSEX','^BSESN'],['India','NIFTY BANK','^NSEBANK'],['India','NIFTY IT','^CNXIT'],['India','NIFTY MIDCAP 100','NIFTY_MIDCAP_100.NS'],
+        ['India','NIFTY 50','^NSEI'],['India','GIFT NIFTY',null],['India','SENSEX','^BSESN'],['India','NIFTY BANK','^NSEBANK'],['India','NIFTY IT','^CNXIT'],['India','NIFTY MIDCAP 100','NIFTY_MIDCAP_100.NS'],['India','INDIA VIX','^INDIAVIX'],
         ['USA','S&P 500','^GSPC'],['USA','NASDAQ 100','^NDX'],['USA','Dow Jones','^DJI'],['USA','Russell 2000','^RUT'],['USA','VIX','^VIX'],
+        ['Macro','USD/INR','INR=X'],['Macro','WTI Crude Oil','CL=F'],
         ['Europe','FTSE 100','^FTSE'],['Europe','DAX 40','^GDAXI'],['Europe','CAC 40','^FCHI'],['Europe','EURO STOXX 50','^STOXX50E'],
         ['China','Shanghai Composite','000001.SS'],['China','CSI 300','000300.SS'],['China','Shenzhen Composite','399001.SZ'],
         ['Hong Kong','Hang Seng','^HSI'],['Japan','Nikkei 225','^N225'],
