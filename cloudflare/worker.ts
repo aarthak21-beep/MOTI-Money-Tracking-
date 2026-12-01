@@ -6,6 +6,7 @@ const NSE_FO_HOLIDAYS_2026 = new Set(['2026-01-26','2026-03-03','2026-03-26','20
 function indiaTradingDateParts(date = new Date()) { const parts = new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit',weekday:'short',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(date); const get=k=>parts.find(x=>x.type===k)?.value||''; return {date:get('year')+'-'+get('month')+'-'+get('day'),weekday:get('weekday'),hour:Number(get('hour')),minute:Number(get('minute'))}; }
 function isNseFoTradingDay(date = new Date(), env = {}) { const p=indiaTradingDateParts(date); const extra=String(env.NSE_FO_HOLIDAYS||'').split(',').map(x=>x.trim()).filter(Boolean); return ['Mon','Tue','Wed','Thu','Fri'].includes(p.weekday) && !NSE_FO_HOLIDAYS_2026.has(p.date) && !extra.includes(p.date); }
 function isNseFoMarketOpen(date = new Date(), env = {}) { const p=indiaTradingDateParts(date); const m=p.hour*60+p.minute; return isNseFoTradingDay(date,env) && m>=555 && m<930; }
+function fyersEpochSeconds(value) { const n=Number(value||0); if(!Number.isFinite(n)||n<=0)return 0; return Math.floor(n>1e12?n/1000:n); }
 
 // FYERS Symbol Master is the authoritative source for the current NIFTY F&O lot size.
 // Keep it in the Worker isolate for 12 hours to avoid downloading the large master on every refresh.
@@ -1272,9 +1273,11 @@ export default {
             continue;
           }
           const v = item.v;
+          const lastTradeAt = fyersEpochSeconds(v.tt ?? v.exch_feed_time ?? v.last_traded_time ?? v.ltt);
           quotes[symbol] = {
             symbol,
             ltp: v.lp ?? null,
+            lastTradeAt: lastTradeAt || null,
             change: v.ch ?? null,
             changePercent: v.chp ?? null,
             open: v.open_price ?? null,
@@ -1297,9 +1300,11 @@ export default {
           if (!futuresResponse.ok || futuresBody.s !== 'ok' || !contract) {
             niftyFutureError = String(futuresBody.message || 'Active NIFTY futures quote unavailable.');
           } else {
+            const futureLastTradeAt = fyersEpochSeconds(contract.tt ?? contract.exch_feed_time ?? contract.last_traded_time ?? contract.ltt);
             niftyFuture = {
               symbol: contract.symbol,
               ltp: contract.lp ?? null,
+              lastTradeAt: futureLastTradeAt || null,
               change: contract.ch ?? null,
               changePercent: contract.chp ?? null,
               expiry: contract.expiry ? new Date(Number(contract.expiry) * 1000).toISOString().slice(0, 10) : null
@@ -1309,6 +1314,10 @@ export default {
           niftyFutureError = String(futureError?.message || 'NIFTY futures quote unavailable.');
         }
         const cashLtp=Number(quotes['NSE:NIFTY50-INDEX']?.ltp||0), futureLtp=Number(niftyFuture?.ltp||0);
+        const nowSeconds=Math.floor(Date.now()/1000);
+        const timestampAges=[quotes['NSE:NIFTY50-INDEX']?.lastTradeAt,niftyFuture?.lastTradeAt].filter(value=>Number(value)>0).map(value=>nowSeconds-Number(value));
+        const staleTimestampAge=timestampAges.find(age=>age<0||age>180);
+        if(staleTimestampAge!==undefined) return response({error:'FYERS Cash/Futures quote timestamp stale ('+staleTimestampAge+' seconds); cached live quote was not overwritten.',stale:true,ageSeconds:staleTimestampAge,maxAgeSeconds:180},409,origin);
         const basis=cashLtp>0&&futureLtp>0?futureLtp-cashLtp:null; let basisChange=null;
         if (basis!==null) {
           await env.MOTI_DB.prepare(`CREATE TABLE IF NOT EXISTS nifty_market_basis_history (id INTEGER PRIMARY KEY AUTOINCREMENT, session_date TEXT NOT NULL, basis REAL NOT NULL, cash_ltp REAL NOT NULL, future_ltp REAL NOT NULL, captured_at TEXT NOT NULL)`).run();
@@ -1608,6 +1617,7 @@ export default {
           data: chainBody.data,
           lotSize,
           updatedAt,
+          sourceTimestamp: chainBody.data?.timestamp || chainBody.data?.updatedAt || chainBody.data?.updated_at || null,
           connectedAt: row.connected_at
         }, 200, origin);
       } catch (error) {
