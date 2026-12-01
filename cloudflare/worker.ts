@@ -491,9 +491,6 @@ async function runNiftyEodSnapshot(env) {
   const part = key => indiaParts.find(item => item.type === key)?.value || '';
   const snapshotDate = part('year') + '-' + part('month') + '-' + part('day');
   if (!env.MOTI_DB) throw new Error('MOTI_DB binding is missing.');
-  if (!env.FYERS_APP_ID || !env.FYERS_TOKEN_ENCRYPTION_KEY) {
-    throw new Error('NIFTY EOD capture requires MOTI_DB, FYERS_APP_ID and FYERS_TOKEN_ENCRYPTION_KEY.');
-  }
   await env.MOTI_DB.prepare(`CREATE TABLE IF NOT EXISTS nifty_options_history_by_expiry (
     snapshot_date TEXT NOT NULL, expiry_date TEXT NOT NULL, spot REAL NOT NULL,
     data_json TEXT NOT NULL, updated_at TEXT NOT NULL, source TEXT,
@@ -514,6 +511,7 @@ async function runNiftyEodSnapshot(env) {
     await env.MOTI_DB.prepare('INSERT INTO nifty_options_eod_runs (snapshot_date, ran_at, status, summary_json) VALUES (?1, ?2, ?3, ?4)').bind(snapshotDate, ranAt, 'skipped', JSON.stringify(summary)).run();
     return summary;
   }
+  if (!env.FYERS_APP_ID || !env.FYERS_TOKEN_ENCRYPTION_KEY) throw new Error('NIFTY EOD capture requires FYERS_APP_ID and FYERS_TOKEN_ENCRYPTION_KEY.');
   // Persist RUNNING before calling FYERS so interrupted executions remain visible.
   await env.MOTI_DB.prepare('INSERT INTO nifty_options_eod_runs (snapshot_date, ran_at, status, summary_json) VALUES (?1, ?2, ?3, ?4)').bind(snapshotDate, ranAt, 'running', JSON.stringify(summary)).run();
 
