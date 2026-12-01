@@ -432,17 +432,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
         if (!active) return;
         setRows(merged);
         localStorage.setItem(STORAGE_KEY, JSON.stringify(merged));
-        const now = new Date();
-        const dateParts = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
-        // Intraday refresh updates the live chain only. Persist one Daily Snapshot
-        // per expiry only during the dedicated post-market EOD refresh.
-        const isEodRefresh = hourKey.endsWith('-EOD');
-        if (isEodRefresh) {
-          await Promise.all(expiryChains.map(item => saveNiftyOptionsSnapshot({
-            date: dateParts, expiry: item.expiry, spot: item.spot, source: 'FYERS LIVE', updatedAt: liveTimestamp,
-            rows: item.rows.map(r => ({ expiry: r.expiry, strike: r.strike, type: r.type, ltp: r.ltp, oi: r.oi, changeOi: r.changeOi, volume: r.volume, iv: r.iv }))
-          })));
-        }
+        // Live refresh updates only Live state; scheduled Cloud Worker owns EOD archive capture.
         const cloudHistory = await loadNiftyOptionsHistory<DailySnapshot>();
         const nextHistory = [...cloudHistory].sort((a, b) => a.date.localeCompare(b.date) || String(a.expiry || '').localeCompare(String(b.expiry || ''))).slice(-30);
         if (active) {
