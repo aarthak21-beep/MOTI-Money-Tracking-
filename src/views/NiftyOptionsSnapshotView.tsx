@@ -262,9 +262,21 @@ export const NiftyOptionsSnapshotView: React.FC = () => {
       'LONG BUILDUP': { total: 0, correct: 0, moveSum: 0 }, 'SHORT BUILDUP': { total: 0, correct: 0, moveSum: 0 },
       'SHORT COVERING': { total: 0, correct: 0, moveSum: 0 }, 'LONG UNWINDING': { total: 0, correct: 0, moveSum: 0 },
     };
+    let skippedDateGaps = 0;
+    const calendarDaysBetween = (a: string, b: string) => {
+      const start = new Date(a + 'T00:00:00Z').getTime();
+      const end = new Date(b + 'T00:00:00Z').getTime();
+      return Math.round((end - start) / 86_400_000);
+    };
     for (const snapshots of byExpiry.values()) {
       const ordered = [...snapshots].sort((a, b) => a.date.localeCompare(b.date));
       for (let i = 1; i < ordered.length - 1; i++) {
+        // Allow normal weekends/short market holidays, but do not treat long data gaps as the next trading day.
+        if (calendarDaysBetween(ordered[i - 1].date, ordered[i].date) > 4 ||
+            calendarDaysBetween(ordered[i].date, ordered[i + 1].date) > 4) {
+          skippedDateGaps++;
+          continue;
+        }
         const prev = new Map(ordered[i - 1].rows.map(r => [String(r.strike) + '|' + r.type, r]));
         const next = new Map(ordered[i + 1].rows.map(r => [String(r.strike) + '|' + r.type, r]));
         for (const current of ordered[i].rows) {
@@ -286,7 +298,7 @@ export const NiftyOptionsSnapshotView: React.FC = () => {
     const signals = Object.entries(stats).map(([signal, v]) => ({ signal, ...v, accuracy: v.total ? v.correct / v.total * 100 : 0, avgMove: v.total ? v.moveSum / v.total : 0 }));
     const total = signals.reduce((n, x) => n + x.total, 0);
     const correct = signals.reduce((n, x) => n + x.correct, 0);
-    return { signals, total, correct, accuracy: total ? correct / total * 100 : 0 };
+    return { signals, total, correct, skippedDateGaps, accuracy: total ? correct / total * 100 : 0 };
   }, [history, activeExpirySet]);
 
   return <div className="space-y-5">
@@ -373,14 +385,15 @@ export const NiftyOptionsSnapshotView: React.FC = () => {
 
     <div className="rounded-2xl border border-[#1e2e4f] bg-[#0d1527] p-4 sm:p-5">
       <h2 className="text-sm font-bold text-white">Daily Signal Accuracy · Saved Snapshot History</h2>
-      <p className="mt-1 text-[11px] text-slate-400">मागील daily snapshot मधील OI + Premium signal नंतर पुढील trading-day snapshot मध्ये त्याच contract चा premium कोणत्या दिशेने बदलला ते मोजले आहे. FYERS LIVE आणि CSV snapshots दोन्ही वापरले जाऊ शकतात; हा intraday backtest नाही.</p>
+      <p className="mt-1 text-[11px] text-slate-400">मागील daily snapshot मधील OI + Premium signal नंतर पुढील जवळच्या trading-day snapshot मध्ये त्याच contract चा premium कोणत्या दिशेने बदलला ते मोजले आहे. 4 calendar days पेक्षा मोठा gap असलेले comparisons वगळले जातात. FYERS LIVE आणि CSV snapshots दोन्ही वापरले जाऊ शकतात; हा intraday backtest नाही.</p>
       <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3">
         <div className="rounded-lg bg-[#080f1b] p-3"><p className="text-[10px] text-slate-400">Historical Accuracy</p><p className="mt-1 text-xl font-black text-white">{dailyAccuracy.total ? dailyAccuracy.accuracy.toFixed(1) + '%' : '—'}</p></div>
         <div className="rounded-lg bg-[#080f1b] p-3"><p className="text-[10px] text-slate-400">Correct Outcomes</p><p className="mt-1 text-xl font-black text-emerald-300">{dailyAccuracy.correct} / {dailyAccuracy.total}</p></div>
-        <div className="col-span-2 rounded-lg bg-[#080f1b] p-3 sm:col-span-1"><p className="text-[10px] text-slate-400">History Requirement</p><p className="mt-1 text-sm font-bold text-white">3 daily snapshots</p></div>
+        <div className="col-span-2 rounded-lg bg-[#080f1b] p-3 sm:col-span-1"><p className="text-[10px] text-slate-400">History Requirement</p><p className="mt-1 text-sm font-bold text-white">3 snapshots · max 4-day gaps</p></div>
       </div>
+      <p className="mt-2 text-[10px] text-amber-200">मोठ्या date gaps मुळे वगळलेले comparisons: {dailyAccuracy.skippedDateGaps}</p>
       <div className="mt-3 overflow-x-auto"><table className="w-full min-w-[650px] text-left text-xs"><thead className="text-[10px] uppercase text-slate-400"><tr>{['Signal','Evaluated','Correct','Accuracy','Next-day Avg Premium Δ'].map(x => <th key={x} className="px-3 py-2">{x}</th>)}</tr></thead><tbody className="divide-y divide-[#1e2e4f]">{dailyAccuracy.signals.map(x => <tr key={x.signal}><td className="px-3 py-2 font-bold text-white">{x.signal}</td><td className="px-3 py-2">{x.total}</td><td className="px-3 py-2 text-emerald-300">{x.correct}</td><td className="px-3 py-2">{x.total ? x.accuracy.toFixed(1) + '%' : '—'}</td><td className={'px-3 py-2 ' + (x.avgMove > 0 ? 'text-emerald-300' : x.avgMove < 0 ? 'text-rose-300' : 'text-slate-300')}>{x.total ? (x.avgMove > 0 ? '+' : '') + x.avgMove.toFixed(2) + '%' : '—'}</td></tr>)}</tbody></table></div>
-      <p className="mt-2 text-[10px] leading-5 text-slate-500">Accuracy म्हणजे पुढील saved snapshot मध्ये premium signal च्या दिशेने हलला का. हा historical descriptive score आहे; profitable trades किंवा future returns ची हमी नाही. प्रत्येक expiry साठी सलग 3 daily snapshots लागतात.</p>
+      <p className="mt-2 text-[10px] leading-5 text-slate-500">Accuracy म्हणजे पुढील saved snapshot मध्ये premium signal च्या दिशेने हलला का. हा historical descriptive score आहे; profitable trades किंवा future returns ची हमी नाही. प्रत्येक expiry साठी 3 जवळचे daily snapshots लागतात; weekend/short holiday साठी 4 calendar days पर्यंत gap मान्य आहे. मोठे gaps वगळले जातात.</p>
     </div>
             <section className="rounded-2xl border border-[#1e2e4f] bg-[#0d1527] p-4 sm:p-5">
         <h2 className="text-sm font-bold text-white">Historical snapshot comparison</h2>
