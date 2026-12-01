@@ -449,7 +449,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
           setHistory(nextHistory);
           localStorage.setItem(HISTORY_KEY, JSON.stringify(nextHistory));
           setLiveUpdatedAt(new Date().toISOString());
-          setLiveStatus(`LIVE REFRESH यशस्वी · ${eligibleExpiries.length} expiries · ${liveRows.length} rows · पुढील refresh 1 मिनिटात · ${isEodRefresh ? 'आजचा DAILY SNAPSHOT save केला' : 'Daily Snapshot फक्त 15:35 नंतर save होईल'}`);
+          setLiveStatus(`LIVE REFRESH यशस्वी · ${eligibleExpiries.length} expiries · ${liveRows.length} rows · पुढील refresh 1 मिनिटात · EOD archive Cloud Worker कडून 15:40 IST ला स्वतंत्रपणे save होतो`);
           setMessage('NIFTY Scanner cloud data FYERS वरून update झाला.');
         }
       } catch (e) {
@@ -482,16 +482,12 @@ export const NiftyOptionsScannerView: React.FC = () => {
       const minuteOfDay = now.hour * 60 + now.minute;
       const marketOpen = 9 * 60 + 15;
       const marketClose = 15 * 60 + 30;
-      // During market hours refresh every minute. After the close, make
-      // one final EOD refresh (15:35 IST) so tomorrow's study has a closing snapshot.
+      // Live chain refresh runs only during regular market hours. EOD capture is handled by the scheduled Cloud Worker.
       if (minuteOfDay >= marketOpen && minuteOfDay < marketClose) {
         const refreshMinute = minuteOfDay;
         const slotKey = `${now.date}-${String(refreshMinute).padStart(4, '0')}`;
         void refreshLiveChain(slotKey);
         return;
-      }
-      if (minuteOfDay >= 15 * 60 + 35 && minuteOfDay < 16 * 60) {
-        void refreshLiveChain(`${now.date}-EOD`);
       }
     };
     const connectAndStart = async () => {
@@ -929,8 +925,8 @@ export const NiftyOptionsScannerView: React.FC = () => {
         <div className="flex flex-wrap items-center justify-between gap-2"><span className="font-bold">🟢 LIVE DATA · FYERS Auto Refresh · 1 min · 09:15–15:30 IST</span><div className="flex flex-wrap items-center gap-2"><span className="flex flex-col gap-1"><span className="text-slate-300">{connectionStatus}</span><span>{liveStatus}</span></span><button type="button" onClick={() => manualLiveRefreshRef.current?.()} disabled={manualRefreshing || connectionStatus !== 'FYERS CONNECTED'} className="rounded-lg border border-cyan-300/40 bg-cyan-300/10 px-3 py-2 text-[10px] font-bold text-cyan-100 hover:bg-cyan-300/20 disabled:cursor-not-allowed disabled:opacity-40">{manualRefreshing ? 'REFRESHING…' : '↻ REFRESH NOW'}</button></div></div>
         {liveUpdatedAt && <p className="mt-1 text-[10px] text-slate-400">Last response: {new Date(liveUpdatedAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })} · Cloud saved</p>}
         <p className="mt-1 text-[10px] text-slate-500">LIVE DATA = प्रत्येक 1 मिनिटाला refresh होणारा current chain. Scanner tab उघडा असणे आवश्यक; browser बंद / suspended असल्यास refresh थांबतो.</p>
-        <p className={`mt-1 text-[10px] font-bold ${selectedLiveRows.length ? 'text-emerald-300' : 'text-amber-200'}`}>{selectedLiveRows.length ? `LIVE ANALYSIS ACTIVE · ${selectedLiveRows.length} fresh FYERS rows · 20 मिनिटांच्या आत` : 'WAITING FOR LIVE DATA · Fresh FYERS option-chain refresh मिळेपर्यंत Radar, Max Pain आणि strike signals बंद राहतील. Market hours मध्ये auto-refresh होईल; गरज असल्यास REFRESH NOW वापरा.'}</p>
-        <p className="mt-1 text-[10px] text-amber-200">🟡 EOD AUTO-ARCHIVE = market close नंतर 15:35–16:00 IST दरम्यान daily snapshot Cloud मध्ये save करण्याचा प्रयत्न. हा data फक्त NIFTY SNAPSHOT module मध्ये वापरला जातो.</p>
+        <p className={`mt-1 text-[10px] font-bold ${selectedLiveRows.length ? 'text-emerald-300' : 'text-amber-200'}`}>{selectedLiveRows.length ? `LIVE ANALYSIS ACTIVE · ${selectedLiveRows.length} fresh FYERS rows · 3 मिनिटांच्या आत` : 'WAITING FOR LIVE DATA · Fresh FYERS option-chain refresh मिळेपर्यंत Radar, Max Pain आणि strike signals बंद राहतील. Market hours मध्ये auto-refresh होईल; गरज असल्यास REFRESH NOW वापरा.'}</p>
+        <p className="mt-1 text-[10px] text-amber-200">🟡 EOD AUTO-ARCHIVE = Cloud Worker दररोज trading day ला 15:40 IST ला FYERS data स्वतंत्रपणे capture करतो. यासाठी NIFTY LIVE tab उघडा ठेवण्याची गरज नाही; हा data फक्त NIFTY SNAPSHOT module मध्ये वापरला जातो.</p>
         <div className="mt-2 grid gap-1 border-t border-slate-700 pt-2 sm:grid-cols-2">{(['chain', 'quote', 'vwap', 'buildup'] as const).map(key => <p key={key} className="text-[10px] leading-4 text-slate-300">{liveDiagnostics[key]}</p>)}</div>
       </div>
       <div className="mt-3 rounded-xl border border-slate-700 bg-[#080f1b] p-3">
