@@ -551,8 +551,27 @@ export const NiftyOptionsScannerView: React.FC = () => {
     const age = liveFreshnessNow - new Date(r.sourceUpdatedAt).getTime();
     return Number.isFinite(age) && age >= 0 && age <= LIVE_DATA_MAX_AGE_MS;
   }), [rows, liveFreshnessNow]);
-  // Live expiry choices are sourced only from FYERS discovery and fresh FYERS rows.
-  const expiries = useMemo(() => Array.from(new Set([...fyersExpiryDates, ...freshLiveRows.map(r => r.expiry)].filter(isEligiblePositionalExpiry))).sort().slice(0, 5), [fyersExpiryDates, freshLiveRows, todayKey]);
+  // Use the latest Cloud EOD archive as the after-hours fallback. Never relabel it as live.
+  const archivedRows = useMemo(() => {
+    const latestByExpiry = new Map<string, DailySnapshot>();
+    for (const snapshot of [...history].filter(item => item.date <= todayKey).sort((a, b) => a.date.localeCompare(b.date))) {
+      const snapshotExpiries = Array.from(new Set((snapshot.rows || []).map(row => row.expiry || snapshot.expiry || '').filter(Boolean)));
+      for (const expiry of snapshotExpiries) {
+        if (!isEligiblePositionalExpiry(expiry)) continue;
+        const previous = latestByExpiry.get(expiry);
+        if (!previous || snapshot.date >= previous.date) latestByExpiry.set(expiry, snapshot);
+      }
+    }
+    return Array.from(latestByExpiry.entries()).flatMap(([expiry, snapshot]) => {
+      const updatedAt = snapshot.updatedAt || new Date(snapshot.date + 'T15:40:00+05:30').toISOString();
+      return (snapshot.rows || []).filter(row => (row.expiry || snapshot.expiry) === expiry).map(row => ({
+        ...row, expiry, spot: Number(snapshot.spot || 0), source: 'HISTORICAL SNAPSHOT' as const,
+        sourceUpdatedAt: updatedAt, spotSource: 'OLD DATA' as const
+      }));
+    });
+  }, [history, todayKey]);
+  // Expiry choices remain available after market close from the latest saved EOD chain.
+  const expiries = useMemo(() => Array.from(new Set([...fyersExpiryDates, ...freshLiveRows.map(r => r.expiry), ...archivedRows.map(r => r.expiry)].filter(isEligiblePositionalExpiry))).sort().slice(0, 5), [fyersExpiryDates, freshLiveRows, archivedRows, todayKey]);
   const groupExpiries = useMemo(() => {
     // Classify every expiry by its actual calendar distance, not by its position in the uploaded file.
     return expiries.filter(expiry => getExpiryBucket(expiry) === expiryGroup);
@@ -560,9 +579,16 @@ export const NiftyOptionsScannerView: React.FC = () => {
   const selectedExpiry = groupExpiries.includes(expiryChoice) ? expiryChoice : groupExpiries[0] || '';
   selectedExpiryForLiveRef.current = selectedExpiry;
   const selectedLiveRows = useMemo(() => freshLiveRows.filter(r => r.expiry === selectedExpiry), [freshLiveRows, selectedExpiry]);
-  // Archived daily snapshots are never used as a fallback in NIFTY LIVE.
-  const chain = selectedLiveRows;
-  const analyticsRows = useMemo(() => freshLiveRows.filter(row => expiries.includes(row.expiry)), [freshLiveRows, expiries]);
+  const selectedArchivedRows = useMemo(() => archivedRows.filter(r => r.expiry === selectedExpiry), [archivedRows, selectedExpiry]);
+  // Prefer fresh FYERS rows; otherwise show the latest archived EOD rows with their original timestamp/source.
+  const chain = selectedLiveRows.length ? selectedLiveRows : selectedArchivedRows;
+  const analyticsRows = useMemo(() => {
+    const liveExpirySet = new Set(freshLiveRows.map(row => row.expiry));
+    return [
+      ...freshLiveRows.filter(row => expiries.includes(row.expiry)),
+      ...archivedRows.filter(row => expiries.includes(row.expiry) && !liveExpirySet.has(row.expiry))
+    ];
+  }, [freshLiveRows, archivedRows, expiries]);
   const oiIncreaseLeaders = useMemo(() => {
     const grouped = new Map<string, { expiry: string; strike: number; type: 'CE' | 'PE'; oi: number; changeOi: number; volume: number; spot: number; source?: string; updatedAt?: string }>();
     analyticsRows.forEach(row => {
@@ -993,9 +1019,9 @@ export const NiftyOptionsScannerView: React.FC = () => {
       <div className="mt-3 rounded-xl border border-cyan-300/20 bg-[#080f1b] px-3 py-2 text-[11px] text-cyan-100">
         <div className="flex flex-wrap items-center justify-between gap-2"><span className="font-bold">🟢 LIVE DATA · FYERS Auto Refresh · 1 min · 09:15–15:30 IST</span><div className="flex flex-wrap items-center gap-2"><span className="flex flex-col gap-1"><span className="text-slate-300">{connectionStatus}</span><span>{liveStatus}</span></span><button type="button" onClick={() => manualLiveRefreshRef.current?.()} disabled={manualRefreshing || connectionStatus !== 'FYERS CONNECTED'} className="rounded-lg border border-cyan-300/40 bg-cyan-300/10 px-3 py-2 text-[10px] font-bold text-cyan-100 hover:bg-cyan-300/20 disabled:cursor-not-allowed disabled:opacity-40">{manualRefreshing ? 'REFRESHING…' : '↻ REFRESH NOW'}</button></div></div>
         {liveUpdatedAt && <p className="mt-1 text-[10px] text-slate-400">Last response: {new Date(liveUpdatedAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })} · Cloud saved</p>}
-        <p className="mt-1 text-[10px] text-slate-500">LIVE DATA = प्रत्येक 1 मिनिटाला refresh होणारा current chain. Scanner tab उघडा असणे आवश्यक; browser बंद / suspended असल्यास refresh थांबतो.</p>
-        <p className={`mt-1 text-[10px] font-bold ${selectedLiveRows.length ? 'text-emerald-300' : 'text-amber-200'}`}>{selectedLiveRows.length ? `LIVE ANALYSIS ACTIVE · ${selectedLiveRows.length} fresh FYERS rows · 3 मिनिटांच्या आत` : 'WAITING FOR LIVE DATA · Fresh FYERS option-chain refresh मिळेपर्यंत Radar, Max Pain आणि strike signals बंद राहतील. Market hours मध्ये auto-refresh होईल; गरज असल्यास REFRESH NOW वापरा.'}</p>
-        <p className="mt-1 text-[10px] text-amber-200">🟡 EOD AUTO-ARCHIVE = Cloud Worker दररोज trading day ला 15:40 IST ला FYERS data स्वतंत्रपणे capture करतो. यासाठी NIFTY LIVE tab उघडा ठेवण्याची गरज नाही; हा data फक्त NIFTY SNAPSHOT module मध्ये वापरला जातो.</p>
+        <p className="mt-1 text-[10px] text-slate-500">LIVE DATA = market hours मधील current FYERS chain. Market बंद असताना खालील EOD archive fallback वापरला जातो; तो LIVE म्हणून दाखवला जात नाही.</p>
+        <p className={`mt-1 text-[10px] font-bold ${selectedLiveRows.length ? 'text-emerald-300' : chain.length ? 'text-cyan-200' : 'text-amber-200'}`}>{selectedLiveRows.length ? `LIVE ANALYSIS ACTIVE · ${selectedLiveRows.length} fresh FYERS rows · 3 मिनिटांच्या आत` : chain.length ? `LAST SAVED EOD DATA · ${chain.length} rows · ${selectedExpirySource.updatedAt ? new Date(selectedExpirySource.updatedAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) : 'timestamp unavailable'} · historical context only` : 'NO SAVED CHAIN AVAILABLE · EOD archive किंवा नवीन FYERS refresh मिळेपर्यंत analytics उपलब्ध नाही.'}</p>
+        <p className="mt-1 text-[10px] text-amber-200">🟡 EOD AUTO-ARCHIVE = Cloud Worker trading day ला 15:40 IST ला FYERS chain capture करतो. हाच शेवटचा पूर्ण archive market बंद असताना positional तयारीसाठी इथे वापरला जाईल; NIFTY SNAPSHOT मधील history स्वतंत्र राहते.</p>
         <div className="mt-2 grid gap-1 border-t border-slate-700 pt-2 sm:grid-cols-2">{(['chain', 'quote', 'vwap', 'buildup'] as const).map(key => <p key={key} className="text-[10px] leading-4 text-slate-300">{liveDiagnostics[key]}</p>)}</div>
       </div>
       <div className="mt-3 rounded-xl border border-slate-700 bg-[#080f1b] p-3">
