@@ -502,6 +502,11 @@ async function runNiftyEodSnapshot(env) {
     id INTEGER PRIMARY KEY AUTOINCREMENT, snapshot_date TEXT NOT NULL,
     ran_at TEXT NOT NULL, status TEXT NOT NULL, summary_json TEXT NOT NULL
   )`).run();
+  // Persist a RUNNING row before calling FYERS so the dashboard can distinguish
+  // a started job from a missing schedule, even if execution is interrupted.
+  await env.MOTI_DB.prepare(
+    'INSERT INTO nifty_options_eod_runs (snapshot_date, ran_at, status, summary_json) VALUES (?1, ?2, ?3, ?4)'
+  ).bind(snapshotDate, ranAt, 'running', JSON.stringify(summary)).run();
 
   const credentials = await env.MOTI_DB.prepare(
     'SELECT token_iv, token_ciphertext FROM fyers_credentials WHERE id = ?1'
@@ -585,8 +590,8 @@ async function runNiftyEodSnapshot(env) {
   }
   summary.status = summary.expiriesSaved.length ? (summary.errors.length ? 'partial' : 'success') : 'failed';
   await env.MOTI_DB.prepare(
-    'INSERT INTO nifty_options_eod_runs (snapshot_date, ran_at, status, summary_json) VALUES (?1, ?2, ?3, ?4)'
-  ).bind(snapshotDate, ranAt, summary.status, JSON.stringify(summary)).run();
+    'UPDATE nifty_options_eod_runs SET status = ?1, summary_json = ?2 WHERE snapshot_date = ?3 AND ran_at = ?4'
+  ).bind(summary.status, JSON.stringify(summary), snapshotDate, ranAt).run();
   return summary;
 }
 
@@ -605,9 +610,14 @@ export default {
             const ranAt = new Date().toISOString();
             const date = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
             const summary = { ranAt, status: 'failed', errors: [String(error?.message || error)] };
-            await env.MOTI_DB.prepare(
-              'INSERT INTO nifty_options_eod_runs (snapshot_date, ran_at, status, summary_json) VALUES (?1, ?2, ?3, ?4)'
-            ).bind(date, ranAt, 'failed', JSON.stringify(summary)).run();
+            const update = await env.MOTI_DB.prepare(
+              "UPDATE nifty_options_eod_runs SET status = 'failed', summary_json = ?1 WHERE id = (SELECT id FROM nifty_options_eod_runs WHERE snapshot_date = ?2 AND status = 'running' ORDER BY id DESC LIMIT 1)"
+            ).bind(JSON.stringify(summary), date).run();
+            if (!(update.meta?.changes > 0)) {
+              await env.MOTI_DB.prepare(
+                'INSERT INTO nifty_options_eod_runs (snapshot_date, ran_at, status, summary_json) VALUES (?1, ?2, ?3, ?4)'
+              ).bind(date, ranAt, 'failed', JSON.stringify(summary)).run();
+            }
           } catch (logError) { console.error('NIFTY EOD failure logging failed:', logError); }
           console.error('NIFTY EOD snapshot failed:', error);
         }
