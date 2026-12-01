@@ -130,9 +130,12 @@ export const NiftyOptionsSnapshotView: React.FC = () => {
       }
       if (!parsed.length) throw new Error('CSV मधून वैध CE/PE rows मिळाले नाहीत. CSV मधील LTP आणि Strike तपासा.');
       const existing = await loadNiftyOptionsHistory<DailySnapshot>();
-      const sameDate = existing.find(s => s.date === uploadDate);
+      // The API returns one snapshot record per date AND expiry. Merge every expiry
+      // already saved for this date; selecting only the first date match could silently
+      // drop contracts when a partial CSV is uploaded for another expiry.
+      const sameDateRows = existing.filter(s => s.date === uploadDate).flatMap(s => s.rows || []);
       const replaceKeys = new Set(parsed.map(r => r.expiry + '|' + r.strike + '|' + r.type));
-      const mergedRows = [...(sameDate?.rows || []).filter(r => !replaceKeys.has(r.expiry + '|' + r.strike + '|' + r.type)), ...parsed];
+      const mergedRows = [...sameDateRows.filter(r => !replaceKeys.has(r.expiry + '|' + r.strike + '|' + r.type)), ...parsed];
       await saveNiftyOptionsSnapshot({ date: uploadDate, spot, source: isNseOptionChain ? 'NSE OPTION CHAIN CSV' : 'CSV IMPORT', updatedAt: new Date().toISOString(), rows: mergedRows } satisfies DailySnapshot);
       setUploadMessage(uploadDate + ' साठी ' + parsed.length + ' contracts upload झाले.');
       await refresh();
