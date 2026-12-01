@@ -1263,18 +1263,20 @@ export default {
             if(!result) throw new Error(body?.chart?.error?.description || 'No quote data');
             const meta=result.meta||{};
             const quote=result.indicators?.quote?.[0]||{};
-            const closes=(quote.close||[]).filter(v=>v!==null&&v!==undefined&&Number.isFinite(Number(v)));
+            const timestamps=result.timestamp||[];
+            const candleRows=timestamps.map((time,index)=>({time,close:quote.close?.[index]}))
+              .filter(row=>Number.isFinite(Number(row.close))&&Number(row.close)>0&&Number.isFinite(Number(row.time)));
+            const latest=candleRows[candleRows.length-1];
+            const previousRow=candleRows.length>1?candleRows[candleRows.length-2]:null;
+            const price=latest?Number(latest.close):NaN;
+            const previous=previousRow?Number(previousRow.close):NaN;
+            if(!(price>0)) throw new Error('No valid daily candle close');
+            if(!(previous>0)) throw new Error('Previous trading-day close unavailable; refusing to calculate an unreliable change');
             const marketState=String(meta.marketState||'').toUpperCase();
-            const isRegular=marketState==='REGULAR';
-            const livePrice=Number(meta.regularMarketPrice);
-            const lastClose=Number(closes[closes.length-1]);
-            const price=isRegular&&livePrice>0?livePrice:lastClose;
-            const previous=Number(meta.chartPreviousClose ?? meta.previousClose ?? closes[closes.length-2]);
-            if(!(price>0)) throw new Error('No valid last price');
-            const status=isRegular?'DELAYED':'LAST CLOSE';
-            const change=Number.isFinite(previous)&&previous>0?price-previous:null;
-            const quoteEpoch=isRegular?Number(meta.regularMarketTime):Number(result.timestamp?.[result.timestamp.length-1]||0);
-            return {region,name,symbol,price,previousClose:Number.isFinite(previous)&&previous>0?previous:null,change,changePercent:change!==null?change/previous*100:null,currency:meta.currency||'',status,marketState,quoteTime:quoteEpoch>0?new Date(quoteEpoch*1000).toISOString():null};
+            const status=marketState==='REGULAR'?'DELAYED':'LAST CLOSE';
+            const change=price-previous;
+            const quoteEpoch=Number(latest.time);
+            return {region,name,symbol,price,previousClose:previous,change,changePercent:change/previous*100,currency:meta.currency||'',status,marketState,quoteTime:quoteEpoch>0?new Date(quoteEpoch*1000).toISOString():null};
           } catch(error) { return {region,name,symbol,price:null,status:'UNAVAILABLE',error:String(error?.message||error)}; }
         }));
         const payload={quotes,provider:'Yahoo Finance chart data',updatedAt:new Date().toISOString(),note:'Indicative market data; may be delayed. LAST CLOSE means latest completed daily close.'};
