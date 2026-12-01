@@ -180,6 +180,14 @@ const getExpiryBucket = (expiry: string): 'next' | 'two-weeks' | 'three-weeks' |
   return 'five-plus';
 };
 const isEligiblePositionalExpiry = (expiry: string) => Boolean(getExpiryBucket(expiry));
+const sourceTimestampIso = (value: unknown, fallback: string) => {
+  if (value == null || value === '') return fallback;
+  const numeric = Number(value);
+  const parsed = Number.isFinite(numeric) && numeric > 0
+    ? new Date(numeric > 1e12 ? numeric : numeric * 1000)
+    : new Date(String(value));
+  return Number.isFinite(parsed.getTime()) ? parsed.toISOString() : fallback;
+};
 
 const normalCdf = (x: number) => {
   const ax = Math.abs(x), t = 1 / (1 + 0.2316419 * ax);
@@ -393,13 +401,13 @@ export const NiftyOptionsScannerView: React.FC = () => {
         const eligibleExpiry = eligibleExpiries.find((item: { date: string }) => item.date === requestedExpiry) || eligibleExpiries[0];
         if (!eligibleExpiry) throw new Error('FYERS कडून eligible NIFTY expiry मिळाली नाही.');
         const firstExpiry = expiryData[0] ? parseDate(String(expiryData[0].date || '')) : '';
-        const liveTimestamp = String(firstBody.updatedAt || new Date().toISOString());
+        const liveTimestamp = sourceTimestampIso(firstBody.sourceTimestamp, String(firstBody.updatedAt || new Date().toISOString()));
         const expiryChains: { expiry: string; spot: number; rows: OptionRow[] }[] = [];
         for (let expiryIndex = 0; expiryIndex < eligibleExpiries.length; expiryIndex += 1) {
           const expiry = eligibleExpiries[expiryIndex];
           if (expiryIndex > 0) await new Promise(resolve => window.setTimeout(resolve, 450));
           let chainData = firstBody.data;
-          let chainFetchedAt = String(firstBody.updatedAt || liveTimestamp);
+          let chainFetchedAt = expiryIndex === 0 ? liveTimestamp : String(firstBody.updatedAt || liveTimestamp);
           let chainLotSize = Number(firstBody.lotSize || 0);
           if (firstExpiry !== expiry.date) {
             const params = new URLSearchParams({ index: 'NIFTY', strikecount: '50', timestamp: expiry.timestamp });
@@ -407,7 +415,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
             const body = await response.json();
             if (!response.ok) throw new Error(body.error || `NIFTY ${expiry.date} expiry request failed.`);
             chainData = body.data;
-            chainFetchedAt = String(body.updatedAt || new Date().toISOString());
+            chainFetchedAt = sourceTimestampIso(body.sourceTimestamp, String(body.updatedAt || new Date().toISOString()));
             chainLotSize = Number(body.lotSize || 0);
           }
           // FYERS OI and volume are quantities; normalize to lots using this expiry's actual lot size.
