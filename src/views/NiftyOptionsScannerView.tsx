@@ -605,9 +605,15 @@ export const NiftyOptionsScannerView: React.FC = () => {
   const priorByContract = useMemo(() => new Map(intradayComparisonRows.map(r => [`${r.strike}-${r.type}`, r])), [intradayComparisonRows]);
   const priceOiSignals = useMemo(() => chain.map(r => {
     const old = priorByContract.get(`${r.strike}-${r.type}`);
-    const peerVolumes = chain.filter(x => x.type === r.type && x.volume > 0).map(x => x.volume).sort((a, b) => a - b);
+    // FYERS volume is cumulative for the session. Compare consecutive refreshes to measure fresh traded lots.
+    const volumeDelta = old ? Math.max(0, r.volume - old.volume) : 0;
+    const peerVolumes = chain.map(x => {
+      if (x.type !== r.type) return 0;
+      const previous = priorByContract.get(`${x.strike}-${x.type}`);
+      return previous ? Math.max(0, x.volume - previous.volume) : 0;
+    }).filter(v => v > 0).sort((a, b) => a - b);
     const medianVolume = peerVolumes.length ? peerVolumes[Math.floor(peerVolumes.length / 2)] : 0;
-    const volumeConfirmed = r.volume > 0 && medianVolume > 0 && r.volume >= medianVolume;
+    const volumeConfirmed = volumeDelta > 0 && medianVolume > 0 && volumeDelta >= medianVolume;
     if (!old) return { ...r, signal: 'NO PRIOR LIVE REFRESH', signalType: 'neutral', oldLtp: undefined as number | undefined, oldOi: undefined as number | undefined, priceChangePct: undefined as number | undefined, oiDeltaSinceSnapshot: undefined as number | undefined, oiChangePct: undefined as number | undefined, strength: 'UNCONFIRMED', strengthScore: 0, volumeConfirmed: false, medianVolume, confidence: 'NO PRIOR DATA' };
     const priceUp = r.ltp > old.ltp; const priceDown = r.ltp < old.ltp;
     const oiUp = r.oi > old.oi; const oiDown = r.oi < old.oi;
@@ -618,12 +624,12 @@ export const NiftyOptionsScannerView: React.FC = () => {
     const oiChangePct = old.oi > 0 ? oiDeltaSinceSnapshot / old.oi * 100 : 0;
     const priceScore = Math.min(35, Math.abs(priceChangePct) / 1 * 35);
     const oiScore = Math.min(35, Math.abs(oiChangePct) / 5 * 35);
-    const volumeScore = medianVolume > 0 ? Math.min(30, r.volume / medianVolume * 30) : 0;
+    const volumeScore = medianVolume > 0 ? Math.min(30, volumeDelta / medianVolume * 30) : 0;
     const strengthScore = Math.round(priceScore + oiScore + volumeScore);
     const thresholdsMet = Math.abs(priceChangePct) >= 0.25 && Math.abs(oiChangePct) >= 1;
-    const strength = signal === 'NO CLEAR CHANGE' ? 'NO CLEAR CHANGE' : !thresholdsMet || r.volume <= 0 ? 'WEAK' : strengthScore >= 75 && volumeConfirmed ? 'STRONG' : strengthScore >= 50 ? 'MEDIUM' : 'WEAK';
-    const confidence = volumeConfirmed ? 'VOLUME CONFIRMED' : r.volume > 0 ? 'BELOW MEDIAN VOLUME' : 'NO VOLUME';
-    return { ...r, signal, signalType, oldLtp: old.ltp, oldOi: old.oi, priceChangePct, oiDeltaSinceSnapshot, oiChangePct, strength, strengthScore, volumeConfirmed, medianVolume, confidence };
+    const strength = signal === 'NO CLEAR CHANGE' ? 'NO CLEAR CHANGE' : !thresholdsMet || volumeDelta <= 0 ? 'WEAK' : strengthScore >= 75 && volumeConfirmed ? 'STRONG' : strengthScore >= 50 ? 'MEDIUM' : 'WEAK';
+    const confidence = volumeConfirmed ? 'VOLUME CONFIRMED' : volumeDelta > 0 ? 'BELOW MEDIAN INCREMENTAL VOLUME' : 'NO NEW VOLUME';
+    return { ...r, signal, signalType, oldLtp: old.ltp, oldOi: old.oi, priceChangePct, oiDeltaSinceSnapshot, oiChangePct, strength, strengthScore, volumeConfirmed, volumeDelta, medianVolume, confidence };
   }), [chain, priorByContract]);
   const pcrHistory = useMemo(() => [...history].sort((a, b) => a.date.localeCompare(b.date)).map(h => { const ce = h.rows.filter(r => r.expiry === selectedExpiry && r.type === 'CE').reduce((s, r) => s + r.oi, 0); const pe = h.rows.filter(r => r.expiry === selectedExpiry && r.type === 'PE').reduce((s, r) => s + r.oi, 0); return { date: h.date, pcr: ce ? pe / ce : 0 }; }).filter(x => x.pcr > 0).slice(-7), [history, selectedExpiry]);
   const strikeStats = useMemo(() => {
@@ -664,14 +670,18 @@ export const NiftyOptionsScannerView: React.FC = () => {
       const types: ('CE' | 'PE')[] = bias === 'BULLISH' ? ['CE'] : bias === 'BEARISH' ? ['PE'] : ['CE', 'PE'];
       return types.flatMap(type => {
         const eligibleOptions = expiryRangeRows.filter(r => r.type === type && r.ltp > 0 && r.ltp * lotSize <= 10000);
-        const maxVolume = Math.max(1, ...eligibleOptions.map(r => r.volume));
+        const incrementalVolumes = eligibleOptions.map(r => {
+          const previous = intradayByContract.get(`${r.strike}-${r.type}`);
+          return previous ? Math.max(0, r.volume - previous.volume) : 0;
+        });
+        const maxVolume = Math.max(1, ...incrementalVolumes);
         const supportiveOi = type === 'CE' ? peChg > 0 && ceChg <= 0 : ceChg > 0 && peChg <= 0;
         return eligibleOptions.map(option => {
           const distance = Math.abs(option.strike - spot) / spot * 100;
           const nearAtmScore = Math.max(0, 10 - distance * 8);
           const pcrScore = type === 'CE' ? (pcr >= 1.2 ? 15 : pcr >= 1.05 ? 10 : 0) : (pcr <= 0.8 ? 15 : pcr <= 0.95 ? 10 : 0);
           const oiScore = supportiveOi ? 20 : 0;
-          const volumeScore = Math.min(15, option.volume / maxVolume * 15);
+          const volumeScore = Math.min(15, (old ? Math.max(0, option.volume - old.volume) : 0) / maxVolume * 15);
           const liveOld = intradayByContract.get(`${option.strike}-${option.type}`);
           const old = liveOld;
           const priceUp = Boolean(old && option.ltp > old.ltp);
@@ -685,22 +695,26 @@ export const NiftyOptionsScannerView: React.FC = () => {
           const spreadPct = mid > 0 && option.ask! >= option.bid! ? ((option.ask! - option.bid!) / mid) * 100 : null;
           const ivValid = Number(option.iv) >= 5 && Number(option.iv) <= 50;
           const spreadValid = spreadPct !== null && spreadPct <= 2;
-          const typeVolumes = expiryChain.filter(r => r.type === option.type && r.volume > 0).map(r => r.volume).sort((a, b) => a - b);
+          const typeVolumes = expiryChain.filter(r => r.type === option.type).map(r => {
+            const previous = intradayByContract.get(`${r.strike}-${r.type}`);
+            return previous ? Math.max(0, r.volume - previous.volume) : 0;
+          }).filter(v => v > 0).sort((a, b) => a - b);
           const medianVolume = typeVolumes.length ? typeVolumes[Math.floor(typeVolumes.length / 2)] : 0;
-          const volumeConfirmed = option.volume > 0 && medianVolume > 0 && option.volume >= medianVolume;
+          const volumeDelta = old ? Math.max(0, option.volume - old.volume) : 0;
+          const volumeConfirmed = volumeDelta > 0 && medianVolume > 0 && volumeDelta >= medianVolume;
           const momentumScore = signal === 'LONG BUILDUP' || signal === 'SHORT COVERING' ? 20 : 0;
           const biasScore = bias === 'WAIT' ? 0 : 20;
           const rawScore = Math.round(nearAtmScore + pcrScore + oiScore + volumeScore + momentumScore + biasScore);
           const hasPriorSnapshot = Boolean(old);
           const score = hasPriorSnapshot ? Math.min(100, rawScore) : Math.min(60, rawScore);
-          const strengthScore = Math.round(Math.min(35, Math.abs(priceChangePct) / 1 * 35) + Math.min(35, Math.abs(oiChangePct) / 5 * 35) + (medianVolume > 0 ? Math.min(30, option.volume / medianVolume * 30) : 0));
+          const strengthScore = Math.round(Math.min(35, Math.abs(priceChangePct) / 1 * 35) + Math.min(35, Math.abs(oiChangePct) / 5 * 35) + (medianVolume > 0 ? Math.min(30, volumeDelta / medianVolume * 30) : 0));
           const thresholdsMet = Math.abs(priceChangePct) >= 0.25 && Math.abs(oiChangePct) >= 1;
-          const strength = !hasPriorSnapshot ? 'UNCONFIRMED' : signal === 'NO CLEAR CHANGE' ? 'NO CLEAR CHANGE' : !thresholdsMet || option.volume <= 0 ? 'WEAK' : strengthScore >= 75 && volumeConfirmed ? 'STRONG' : strengthScore >= 50 ? 'MEDIUM' : 'WEAK';
+          const strength = !hasPriorSnapshot ? 'UNCONFIRMED' : signal === 'NO CLEAR CHANGE' ? 'NO CLEAR CHANGE' : !thresholdsMet || volumeDelta <= 0 ? 'WEAK' : strengthScore >= 75 && volumeConfirmed ? 'STRONG' : strengthScore >= 50 ? 'MEDIUM' : 'WEAK';
           const alignedMomentum = signal === 'LONG BUILDUP' || signal === 'SHORT COVERING';
           const optionAge = option.sourceUpdatedAt ? liveFreshnessNow - new Date(option.sourceUpdatedAt).getTime() : Number.POSITIVE_INFINITY;
           const liveDataFresh = optionAge >= 0 && optionAge <= LIVE_DATA_MAX_AGE_MS;
           const decision = !liveDataFresh || !hasPriorSnapshot || bias === 'WAIT' || !volumeConfirmed || !spreadValid || !ivValid || !alignedMomentum || score < 75 ? ((spreadPct !== null && spreadPct > 3) || (option.iv && option.iv > 60) ? 'AVOID' : 'WAIT') : 'BUY';
-          return { ...option, bias, score, distance, signal, hasPriorSnapshot, priceChangePct, oiChangePct, medianVolume, volumeConfirmed, strength, strengthScore, spreadPct, spreadValid, ivValid, decision, intradayCompared: Boolean(liveOld) };
+          return { ...option, bias, score, distance, signal, hasPriorSnapshot, priceChangePct, oiChangePct, medianVolume, volumeDelta, volumeConfirmed, strength, strengthScore, spreadPct, spreadValid, ivValid, decision, intradayCompared: Boolean(liveOld) };
         }).sort((a, b) => b.score - a.score).slice(0, 3).map(option => ({ ...option, expiry }));
       });
     });
