@@ -472,6 +472,122 @@ async function runWeeklyNseImport(env, options = {}) {
   return summary;
 }
 
+
+async function runNiftyEodSnapshot(env) {
+  const ranAt = new Date().toISOString();
+  const summary = { ranAt, status: 'started', expiriesSaved: [], rowsSaved: 0, errors: [] };
+  const indiaParts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit',
+    weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
+  }).formatToParts(new Date());
+  const part = key => indiaParts.find(item => item.type === key)?.value || '';
+  const snapshotDate = part('year') + '-' + part('month') + '-' + part('day');
+  if (!['Mon', 'Tue', 'Wed', 'Thu', 'Fri'].includes(part('weekday'))) {
+    return { ...summary, status: 'skipped', reason: 'Weekend; no NSE trading session.' };
+  }
+  if (!env.MOTI_DB || !env.FYERS_APP_ID || !env.FYERS_TOKEN_ENCRYPTION_KEY) {
+    throw new Error('NIFTY EOD capture requires MOTI_DB, FYERS_APP_ID and FYERS_TOKEN_ENCRYPTION_KEY.');
+  }
+  await env.MOTI_DB.prepare(`CREATE TABLE IF NOT EXISTS nifty_options_history_by_expiry (
+    snapshot_date TEXT NOT NULL, expiry_date TEXT NOT NULL, spot REAL NOT NULL,
+    data_json TEXT NOT NULL, updated_at TEXT NOT NULL, source TEXT,
+    PRIMARY KEY (snapshot_date, expiry_date)
+  )`).run();
+  try {
+    await env.MOTI_DB.prepare('ALTER TABLE nifty_options_history_by_expiry ADD COLUMN source TEXT').run();
+  } catch (error) {
+    if (!String(error?.message || error).toLowerCase().includes('duplicate column')) throw error;
+  }
+  await env.MOTI_DB.prepare(`CREATE TABLE IF NOT EXISTS nifty_options_eod_runs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, snapshot_date TEXT NOT NULL,
+    ran_at TEXT NOT NULL, status TEXT NOT NULL, summary_json TEXT NOT NULL
+  )`).run();
+
+  const credentials = await env.MOTI_DB.prepare(
+    'SELECT token_iv, token_ciphertext FROM fyers_credentials WHERE id = ?1'
+  ).bind('primary').first();
+  if (!credentials) throw new Error('FYERS is not connected; scheduled EOD capture skipped.');
+  const accessToken = await decryptFyersToken(credentials.token_iv, credentials.token_ciphertext, env.FYERS_TOKEN_ENCRYPTION_KEY);
+  const authHeaders = { Authorization: env.FYERS_APP_ID + ':' + accessToken };
+
+  const baseUrl = new URL('https://api-t1.fyers.in/data/options-chain-v3');
+  baseUrl.searchParams.set('symbol', 'NSE:NIFTY50-INDEX');
+  baseUrl.searchParams.set('strikecount', '50');
+  baseUrl.searchParams.set('greeks', '1');
+  const discoveryResponse = await fyersRequest(env, baseUrl, authHeaders, 0, 'nifty-options-scanner');
+  const discoveryBody = await discoveryResponse.json();
+  if (!discoveryResponse.ok || discoveryBody.s !== 'ok' || !Array.isArray(discoveryBody.data?.expiryData)) {
+    throw new Error(String(discoveryBody.message || 'FYERS expiry list unavailable for EOD capture.'));
+  }
+  const todayUtc = new Date(snapshotDate + 'T00:00:00Z');
+  const expiryList = discoveryBody.data.expiryData.map(item => ({
+    date: normalizeSwingDate(item.date),
+    timestamp: String(item.expiry || '')
+  })).filter(item => {
+    if (!item.date || !/^\d{9,12}$/.test(item.timestamp)) return false;
+    const expiryUtc = new Date(item.date + 'T00:00:00Z');
+    const days = Math.round((expiryUtc.getTime() - todayUtc.getTime()) / 86400000);
+    return days >= 7;
+  }).sort((a, b) => a.date.localeCompare(b.date)).slice(0, 5);
+  if (!expiryList.length) throw new Error('FYERS returned no eligible NIFTY expiries (minimum 7 days to expiry).');
+
+  let spot = 0;
+  try {
+    const quoteUrl = new URL('https://api-t1.fyers.in/data/quotes');
+    quoteUrl.searchParams.set('symbols', 'NSE:NIFTY50-INDEX');
+    const quoteResponse = await fyersRequest(env, quoteUrl, authHeaders, 0, 'nifty-options-scanner');
+    const quoteBody = await quoteResponse.json();
+    const quote = (quoteBody.d || []).find(item => item.n === 'NSE:NIFTY50-INDEX' || item.v?.symbol === 'NSE:NIFTY50-INDEX');
+    spot = Number(quote?.v?.lp || 0);
+  } catch (error) {
+    summary.errors.push('Spot quote: ' + String(error?.message || error));
+  }
+
+  for (const expiry of expiryList) {
+    try {
+      const chainUrl = new URL(baseUrl.toString());
+      chainUrl.searchParams.set('timestamp', expiry.timestamp);
+      const chainResponse = await fyersRequest(env, chainUrl, authHeaders, 0, 'nifty-options-scanner');
+      const chainBody = await chainResponse.json();
+      if (!chainResponse.ok || chainBody.s !== 'ok' || !Array.isArray(chainBody.data?.optionsChain)) {
+        throw new Error(String(chainBody.message || 'Option-chain response incomplete.'));
+      }
+      const chainSpot = Number(chainBody.data.underlyingValue || 0);
+      const expirySpot = spot > 0 ? spot : chainSpot;
+      if (!(expirySpot > 0)) throw new Error('Valid NIFTY spot value unavailable.');
+      const lotSize = await getNiftyOptionLotSize(expiry.date);
+      if (!(lotSize > 0)) throw new Error('FYERS Symbol Master lot size unavailable; refusing incorrect OI/volume conversion.');
+      const rows = chainBody.data.optionsChain.flatMap(item => {
+        const type = String(item.option_type || '').toUpperCase();
+        const strike = Number(item.strike_price || 0);
+        const ltp = Number(item.ltp || 0);
+        if (!['CE', 'PE'].includes(type) || !(strike > 0) || !(ltp > 0)) return [];
+        return [{
+          expiry: expiry.date, strike, type, ltp,
+          oi: Math.round(Number(item.oi || 0) / lotSize),
+          changeOi: Math.round(Number(item.oich || 0) / lotSize),
+          volume: Math.round(Number(item.volume || 0) / lotSize),
+          iv: Number(item.greeks?.iv || item.iv || 0) || undefined
+        }];
+      });
+      if (!rows.length) throw new Error('No valid CE/PE option rows returned.');
+      const updatedAt = new Date().toISOString();
+      await env.MOTI_DB.prepare(
+        'INSERT INTO nifty_options_history_by_expiry (snapshot_date, expiry_date, spot, data_json, updated_at, source) VALUES (?1, ?2, ?3, ?4, ?5, ?6) ON CONFLICT(snapshot_date, expiry_date) DO UPDATE SET spot = excluded.spot, data_json = excluded.data_json, updated_at = excluded.updated_at, source = excluded.source'
+      ).bind(snapshotDate, expiry.date, expirySpot, JSON.stringify(rows), updatedAt, 'FYERS LIVE').run();
+      summary.expiriesSaved.push(expiry.date);
+      summary.rowsSaved += rows.length;
+    } catch (error) {
+      summary.errors.push(expiry.date + ': ' + String(error?.message || error));
+    }
+  }
+  summary.status = summary.expiriesSaved.length ? (summary.errors.length ? 'partial' : 'success') : 'failed';
+  await env.MOTI_DB.prepare(
+    'INSERT INTO nifty_options_eod_runs (snapshot_date, ran_at, status, summary_json) VALUES (?1, ?2, ?3, ?4)'
+  ).bind(snapshotDate, ranAt, summary.status, JSON.stringify(summary)).run();
+  return summary;
+}
+
 export default {
   async scheduled(controller, env, ctx) {
     ctx.waitUntil((async () => {
