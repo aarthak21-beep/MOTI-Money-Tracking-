@@ -617,7 +617,8 @@ export const NiftyOptionsScannerView: React.FC = () => {
     const confidence = volumeConfirmed ? 'VOLUME CONFIRMED' : volumeDelta > 0 ? 'BELOW MEDIAN INCREMENTAL VOLUME' : 'NO NEW VOLUME';
     return { ...r, signal, signalType, oldLtp: old.ltp, oldOi: old.oi, priceChangePct, oiDeltaSinceSnapshot, oiChangePct, strength, strengthScore, volumeConfirmed, volumeDelta, medianVolume, confidence };
   }), [chain, priorByContract]);
-  const pcrHistory = useMemo(() => [...history].sort((a, b) => a.date.localeCompare(b.date)).map(h => { const ce = h.rows.filter(r => r.expiry === selectedExpiry && r.type === 'CE').reduce((s, r) => s + r.oi, 0); const pe = h.rows.filter(r => r.expiry === selectedExpiry && r.type === 'PE').reduce((s, r) => s + r.oi, 0); return { date: h.date, pcr: ce ? pe / ce : 0 }; }).filter(x => x.pcr > 0).slice(-7), [history, selectedExpiry]);
+  const pcrHistory = useMemo(() => [...history].sort((a, b) => a.date.localeCompare(b.date)).map(h => { const expiryRows = h.rows.filter(r => r.expiry === selectedExpiry); const ce = expiryRows.filter(r => r.type === 'CE').reduce((s, r) => s + r.oi, 0); const pe = expiryRows.filter(r => r.type === 'PE').reduce((s, r) => s + r.oi, 0); return { date: h.date, pcr: ce ? pe / ce : 0, spot: h.spot || expiryRows[0]?.spot || 0, ceOi: ce, peOi: pe }; }).filter(x => x.pcr > 0).slice(-7), [history, selectedExpiry]);
+  const pcrTrendSummary = useMemo(() => { const first = pcrHistory[0], last = pcrHistory[pcrHistory.length - 1]; if (!first || !last) return null; const delta = last.pcr - first.pcr; return { first, last, delta, direction: delta > 0.03 ? 'RISING' : delta < -0.03 ? 'FALLING' : 'STABLE', observations: pcrHistory.length }; }, [pcrHistory]);
   const strikeStats = useMemo(() => {
     const grouped = new Map<number, { strike: number; ceOi: number; peOi: number; ceChange: number; peChange: number; ceVol: number; peVol: number }>();
     for (const r of rangeRows) {
@@ -1063,6 +1064,21 @@ export const NiftyOptionsScannerView: React.FC = () => {
       <div className="rounded-xl border border-[#1e2e4f] bg-[#0d1527] p-4"><p className="text-xs text-slate-400">Put / Call OI Ratio</p><p className="mt-1 text-xl font-black text-white">{summary.pcr ? summary.pcr.toFixed(2) : '—'}</p></div>
       <div className="rounded-xl border border-[#1e2e4f] bg-[#0d1527] p-4"><p className="text-xs text-slate-400">Directional read (OI only)</p><p className={'mt-1 text-xl font-black ' + (summary.bias === 'BULLISH' ? 'text-emerald-300' : summary.bias === 'BEARISH' ? 'text-rose-300' : 'text-amber-300')}>{summary.bias}</p></div>
     </div>
+
+    <section className="rounded-2xl border border-sky-300/20 bg-[#0d1527] p-4 sm:p-5">
+      <div className="flex flex-wrap items-center justify-between gap-2"><div><p className="text-[10px] font-bold uppercase tracking-wider text-sky-300">Positional history · Selected expiry</p><h2 className="mt-1 text-base font-black text-white">Multi-day PCR & OI Trend</h2></div><span className="rounded-lg bg-[#080f1b] px-3 py-2 text-[10px] font-bold text-sky-200">{pcrTrendSummary ? pcrTrendSummary.direction : 'WAITING FOR HISTORY'}</span></div>
+      <p className="mt-1 text-[10px] text-slate-400">Cloud मध्ये save झालेल्या daily snapshots मधील selected expiry चा PCR आणि CE/PE OI. Intraday refresh यात मिसळले जात नाहीत.</p>
+      {!pcrTrendSummary ? <p className="mt-3 text-xs text-amber-200">या expiry साठी historical snapshots उपलब्ध नाहीत. वेगवेगळ्या trading days चे snapshots save झाल्यावर trend दिसेल.</p> : <>
+        <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+          <div className="rounded-lg bg-[#080f1b] p-3"><p className="text-[10px] text-slate-400">Latest PCR</p><p className="mt-1 text-lg font-black text-white">{pcrTrendSummary.last.pcr.toFixed(2)}</p></div>
+          <div className="rounded-lg bg-[#080f1b] p-3"><p className="text-[10px] text-slate-400">PCR change · range</p><p className={'mt-1 text-lg font-black '+(pcrTrendSummary.delta>0?'text-emerald-200':pcrTrendSummary.delta<0?'text-rose-200':'text-white')}>{pcrTrendSummary.delta>0?'+':''}{pcrTrendSummary.delta.toFixed(2)}</p></div>
+          <div className="rounded-lg bg-[#080f1b] p-3"><p className="text-[10px] text-slate-400">Latest CE OI</p><p className="mt-1 text-sm font-bold text-rose-200">{fmt(pcrTrendSummary.last.ceOi)}</p></div>
+          <div className="rounded-lg bg-[#080f1b] p-3"><p className="text-[10px] text-slate-400">Latest PE OI</p><p className="mt-1 text-sm font-bold text-emerald-200">{fmt(pcrTrendSummary.last.peOi)}</p></div>
+        </div>
+        <div className="mt-3 space-y-2">{pcrHistory.map((item,index)=>{const previous=pcrHistory[index-1];const change=previous?item.pcr-previous.pcr:0;return <div key={item.date} className="grid grid-cols-[82px_1fr_1fr_1fr] items-center gap-2 rounded-lg bg-[#080f1b] px-3 py-2"><span className="text-[10px] font-semibold text-slate-400">{item.date}</span><span className="text-xs font-bold text-white">PCR {item.pcr.toFixed(2)}</span><span className="text-[10px] text-rose-200">CE {fmt(item.ceOi)}</span><span className={'text-[10px] text-right '+(change>0?'text-emerald-200':change<0?'text-rose-200':'text-slate-400')}>{previous?(change>0?'+':'')+change.toFixed(2):'Baseline'}</span></div>})}</div>
+      </>}
+      <p className="mt-2 text-[10px] text-slate-500">PCR वाढणे म्हणजे PE OI तुलनेने वाढले; ते स्वतःहून bullish confirmation नाही. Spot trend आणि price action सोबतच अर्थ लावा.</p>
+    </section>
 
     <section className="rounded-2xl border border-violet-300/20 bg-gradient-to-br from-[#21183b] via-[#101a2d] to-[#0d1527] p-4 sm:p-5">
       <div className="flex flex-wrap items-center justify-between gap-2"><div><p className="text-[10px] font-bold uppercase tracking-[0.18em] text-violet-300">MOTI PRO · Market Pulse</p><h2 className="mt-1 text-lg font-black text-white">Overall Market Direction · Nearest 5 Expiries</h2></div><span className={'rounded-full border px-3 py-1 text-xs font-black '+(overallMarketDirection.bias==='BULLISH'?'border-emerald-300/30 text-emerald-200':overallMarketDirection.bias==='BEARISH'?'border-rose-300/30 text-rose-200':'border-amber-300/30 text-amber-200')}>{overallMarketDirection.bias}</span></div>
