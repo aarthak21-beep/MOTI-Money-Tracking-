@@ -10,6 +10,7 @@ type OptionRow = {
 };
 const STORAGE_KEY = 'moti_nifty_options_chain_v1';
 const HISTORY_KEY = 'moti_nifty_options_history_v1';
+const LIVE_DATA_MAX_AGE_MS = 3 * 60 * 1000; // Live scanner refreshes every minute; reject data older than three minutes.
 type DailySnapshot = { date: string; expiry?: string; spot: number; updatedAt?: string | null; source?: 'FYERS LIVE' | 'CSV IMPORT'; rows: Array<{ expiry: string; strike: number; type: 'CE' | 'PE'; ltp: number; oi: number; changeOi?: number; volume?: number; iv?: number }> };
 const normalize = (v: string) => v.toLowerCase().replace(/[^a-z0-9]/g, '');
 const number = (v?: string) => {
@@ -277,11 +278,13 @@ export const NiftyOptionsScannerView: React.FC = () => {
   const [futuresBuildup, setFuturesBuildup] = useState<{ symbol: string; ltp: number; priceChange: number; priceChangePct: number; oi: number; previousOi: number; oiChange: number; oiChangePct: number; classification: string; label: string; lastTradeAt: number } | null>(null);
   const [intradayPreviousRows, setIntradayPreviousRows] = useState<OptionRow[]>(() => { try { return JSON.parse(localStorage.getItem('moti_nifty_intraday_previous_v1') || '[]') as OptionRow[]; } catch { return []; } });
   const liveRequestBusy = useRef(false);
+  const marketQuoteRequestBusy = useRef(false);
   const lastLiveRequestKey = useRef('');
   const selectedExpiryForLiveRef = useRef('');
 
   const refreshMarketQuotes = async () => {
-    if (marketQuoteBusy) return;
+    if (marketQuoteRequestBusy.current) return;
+    marketQuoteRequestBusy.current = true;
     setMarketQuoteBusy(true);
     try {
       const jwt = await getCloudSessionToken();
@@ -295,7 +298,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
       setMarketQuoteError(body.niftyFutureError || '');
     } catch (e) {
       setMarketQuoteError(e instanceof Error ? e.message : 'Market index quotes unavailable.');
-    } finally { setMarketQuoteBusy(false); }
+    } finally { marketQuoteRequestBusy.current = false; setMarketQuoteBusy(false); }
   };
 
   useEffect(() => {
@@ -516,7 +519,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
   const freshLiveRows = useMemo(() => rows.filter(r => {
     if (r.source !== 'FYERS LIVE' || !r.sourceUpdatedAt) return false;
     const age = liveFreshnessNow - new Date(r.sourceUpdatedAt).getTime();
-    return Number.isFinite(age) && age >= 0 && age <= 20 * 60 * 1000;
+    return Number.isFinite(age) && age >= 0 && age <= LIVE_DATA_MAX_AGE_MS;
   }), [rows, liveFreshnessNow]);
   // Live expiry choices are sourced only from FYERS discovery and fresh FYERS rows.
   const expiries = useMemo(() => Array.from(new Set([...fyersExpiryDates, ...freshLiveRows.map(r => r.expiry)].filter(isEligiblePositionalExpiry))).sort().slice(0, 5), [fyersExpiryDates, freshLiveRows, todayKey]);
@@ -548,7 +551,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
     const storedSpotSource = chain[0]?.spotSource;
     const spotSource = source === 'HISTORICAL SNAPSHOT' ? 'OLD DATA' : ageMs > 20 * 60 * 1000 ? 'OLD DATA' : storedSpotSource || (source === 'CSV IMPORT' ? 'CSV IMPORT' : source === 'FYERS LIVE' ? 'FYERS LIVE' : 'OLD DATA');
     return { source: source || 'LEGACY / UNKNOWN', updatedAt, spotSource };
-  }, [chain]);
+  }, [chain, liveFreshnessNow]);
   const summary = useMemo(() => {
     const ce = chain.filter(r => r.type === 'CE');
     const pe = chain.filter(r => r.type === 'PE');
@@ -578,7 +581,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
     const historical = chain[0]?.source === 'HISTORICAL SNAPSHOT';
     const ready = (fresh || historical) && paired.length >= 5 && candidates.length >= 5;
     return { maxPain: ready ? candidates[0]?.strike || 0 : 0, gap: ready ? (candidates[0]?.strike || 0) - summary.spot : 0, pairedStrikes: paired.length, atmPcr: atmCeOi > 0 ? atmPeOi / atmCeOi : 0, atmCeOi, atmPeOi, nearestStrikes: nearest.sort((a, b) => a - b), fresh, historical, ready, updatedAt };
-  }, [chain, summary.spot]);
+  }, [chain, summary.spot, liveFreshnessNow]);
   const expirySnapshots = useMemo(() => history.filter(h => h.expiry === selectedExpiry || (!h.expiry && h.rows.some(r => r.expiry === selectedExpiry))), [history, selectedExpiry]);
   const latestSnapshot = expirySnapshots.slice().sort((a, b) => b.date.localeCompare(a.date))[0] || null;
   const previousSnapshot = latestSnapshot
@@ -694,7 +697,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
         }).sort((a, b) => b.score - a.score).slice(0, 3).map(option => ({ ...option, expiry }));
       });
     });
-  }, [expiries, analyticsRows, lotSize, intradayPreviousRows, liveUpdatedAt]);
+  }, [expiries, analyticsRows, lotSize, intradayPreviousRows, liveUpdatedAt, liveFreshnessNow]);
   const allExpiryAnalytics = useMemo(() => expiries.map(expiry => {
     const expiryRows = analyticsRows.filter(r => r.expiry === expiry);
     const spot = expiryRows[0]?.spot || 0;
