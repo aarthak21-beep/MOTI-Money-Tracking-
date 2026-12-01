@@ -277,7 +277,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
   const lastLiveRequestKey = useRef('');
   const selectedExpiryForLiveRef = useRef('');
 
-  // NIFTY Options Scanner: cloud-backed FYERS refresh every 15 minutes during NSE market hours.
+  // NIFTY Options Scanner: cloud-backed FYERS refresh every minute during NSE market hours.
   // Browser timers can pause when the tab is suspended; the next eligible check catches up.
   useEffect(() => {
     let active = true;
@@ -294,11 +294,11 @@ export const NiftyOptionsScannerView: React.FC = () => {
     const refreshLiveChain = async (hourKey: string) => {
       if (!active || !connected || liveRequestBusy.current) return;
       // Always allow one refresh after this component mounts, even if a previous
-      // tab session stored the same 15-minute slot in localStorage.
+      // tab session stored the same one-minute slot in localStorage.
       if (lastLiveRequestKey.current === hourKey) return;
       liveRequestBusy.current = true;
       lastLiveRequestKey.current = hourKey;
-      localStorage.setItem('moti_nifty_live_15m_request_v1', hourKey);
+      localStorage.setItem('moti_nifty_live_1m_request_v1', hourKey);
       setLiveStatus('FYERS कडून NIFTY option chain घेत आहे…');
       try {
         const jwt = await getCloudSessionToken();
@@ -413,7 +413,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
           setHistory(nextHistory);
           localStorage.setItem(HISTORY_KEY, JSON.stringify(nextHistory));
           setLiveUpdatedAt(new Date().toISOString());
-          setLiveStatus(`LIVE REFRESH यशस्वी · ${eligibleExpiries.length} expiries · ${liveRows.length} rows · पुढील refresh 15 मिनिटांत · ${isEodRefresh ? 'आजचा DAILY SNAPSHOT save केला' : 'Daily Snapshot फक्त 15:35 नंतर save होईल'}`);
+          setLiveStatus(`LIVE REFRESH यशस्वी · ${eligibleExpiries.length} expiries · ${liveRows.length} rows · पुढील refresh 1 मिनिटात · ${isEodRefresh ? 'आजचा DAILY SNAPSHOT save केला' : 'Daily Snapshot फक्त 15:35 नंतर save होईल'}`);
           setMessage('NIFTY Scanner cloud data FYERS वरून update झाला.');
         }
       } catch (e) {
@@ -446,10 +446,10 @@ export const NiftyOptionsScannerView: React.FC = () => {
       const minuteOfDay = now.hour * 60 + now.minute;
       const marketOpen = 9 * 60 + 15;
       const marketClose = 15 * 60 + 30;
-      // During market hours refresh every 15 minutes. After the close, make
+      // During market hours refresh every minute. After the close, make
       // one final EOD refresh (15:35 IST) so tomorrow's study has a closing snapshot.
       if (minuteOfDay >= marketOpen && minuteOfDay < marketClose) {
-        const refreshMinute = Math.floor(minuteOfDay / 15) * 15;
+        const refreshMinute = minuteOfDay;
         const slotKey = `${now.date}-${String(refreshMinute).padStart(4, '0')}`;
         void refreshLiveChain(slotKey);
         return;
@@ -850,9 +850,9 @@ export const NiftyOptionsScannerView: React.FC = () => {
       <h1 className="mt-3 text-2xl font-black text-white sm:text-3xl">NIFTY Options Positional Scanner</h1>
       <p className="mt-2 max-w-3xl text-sm text-slate-300">Positional Scanner · या आठवड्याची expiry वगळली आहे. पुढील 1, 2, 3 किंवा 4 आठवड्यांतील expiry स्वतंत्रपणे निवडा; त्यापुढील expiry 5+ Weeks मध्ये दिसेल. OI हे positioning data आहे; ते एकटे buy signal नाही.</p>
       <div className="mt-3 rounded-xl border border-cyan-300/20 bg-[#080f1b] px-3 py-2 text-[11px] text-cyan-100">
-        <div className="flex flex-wrap items-center justify-between gap-2"><span className="font-bold">🟢 LIVE DATA · FYERS Auto Refresh · 15 min · 09:15–15:30 IST</span><div className="flex flex-wrap items-center gap-2"><span className="flex flex-col gap-1"><span className="text-slate-300">{connectionStatus}</span><span>{liveStatus}</span></span><button type="button" onClick={() => manualLiveRefreshRef.current?.()} disabled={manualRefreshing || connectionStatus !== 'FYERS CONNECTED'} className="rounded-lg border border-cyan-300/40 bg-cyan-300/10 px-3 py-2 text-[10px] font-bold text-cyan-100 hover:bg-cyan-300/20 disabled:cursor-not-allowed disabled:opacity-40">{manualRefreshing ? 'REFRESHING…' : '↻ REFRESH NOW'}</button></div></div>
+        <div className="flex flex-wrap items-center justify-between gap-2"><span className="font-bold">🟢 LIVE DATA · FYERS Auto Refresh · 1 min · 09:15–15:30 IST</span><div className="flex flex-wrap items-center gap-2"><span className="flex flex-col gap-1"><span className="text-slate-300">{connectionStatus}</span><span>{liveStatus}</span></span><button type="button" onClick={() => manualLiveRefreshRef.current?.()} disabled={manualRefreshing || connectionStatus !== 'FYERS CONNECTED'} className="rounded-lg border border-cyan-300/40 bg-cyan-300/10 px-3 py-2 text-[10px] font-bold text-cyan-100 hover:bg-cyan-300/20 disabled:cursor-not-allowed disabled:opacity-40">{manualRefreshing ? 'REFRESHING…' : '↻ REFRESH NOW'}</button></div></div>
         {liveUpdatedAt && <p className="mt-1 text-[10px] text-slate-400">Last response: {new Date(liveUpdatedAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })} · Cloud saved</p>}
-        <p className="mt-1 text-[10px] text-slate-500">LIVE DATA = प्रत्येक 15 मिनिटांनी refresh होणारा current chain. Scanner tab उघडा असणे आवश्यक; browser बंद / suspended असल्यास refresh थांबतो.</p>
+        <p className="mt-1 text-[10px] text-slate-500">LIVE DATA = प्रत्येक 1 मिनिटाला refresh होणारा current chain. Scanner tab उघडा असणे आवश्यक; browser बंद / suspended असल्यास refresh थांबतो.</p>
         <p className={`mt-1 text-[10px] font-bold ${selectedLiveRows.length ? 'text-emerald-300' : 'text-amber-200'}`}>{selectedLiveRows.length ? `LIVE ANALYSIS ACTIVE · ${selectedLiveRows.length} fresh FYERS rows · 20 मिनिटांच्या आत` : 'WAITING FOR LIVE DATA · Fresh FYERS option-chain refresh मिळेपर्यंत Radar, Max Pain आणि strike signals बंद राहतील. Market hours मध्ये auto-refresh होईल; गरज असल्यास REFRESH NOW वापरा.'}</p>
         <p className="mt-1 text-[10px] text-amber-200">🟡 EOD AUTO-ARCHIVE = market close नंतर 15:35–16:00 IST दरम्यान daily snapshot Cloud मध्ये save करण्याचा प्रयत्न. हा data फक्त NIFTY SNAPSHOT module मध्ये वापरला जातो.</p>
         <div className="mt-2 grid gap-1 border-t border-slate-700 pt-2 sm:grid-cols-2">{(['chain', 'quote', 'vwap', 'buildup'] as const).map(key => <p key={key} className="text-[10px] leading-4 text-slate-300">{liveDiagnostics[key]}</p>)}</div>
