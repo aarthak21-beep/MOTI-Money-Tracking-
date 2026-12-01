@@ -211,6 +211,19 @@ export const NiftyOptionsSnapshotView: React.FC = () => {
       ceShift: first && latest && first.ceStrike !== null && latest.ceStrike !== null ? latest.ceStrike - first.ceStrike : null,
       peShift: first && latest && first.peStrike !== null && latest.peStrike !== null ? latest.peStrike - first.peStrike : null };
   }, [history, selectedExpiry]);
+  const spotPcrContext = useMemo(() => {
+    const window = metrics.filter(item => item.spot > 0 && item.pcr > 0).slice(-7);
+    const first = window[0], latest = window[window.length - 1];
+    if (!first || !latest) return { window, first, latest, spotChange: null as number | null, pcrChange: null as number | null, context: 'INSUFFICIENT DATA' };
+    const spotChange = first.spot > 0 ? (latest.spot - first.spot) / first.spot * 100 : null;
+    const pcrChange = latest.pcr - first.pcr;
+    const context = spotChange === null || window.length < 2 ? 'INSUFFICIENT DATA'
+      : spotChange >= 0.15 && pcrChange > 0.03 ? 'SPOT UP · PCR UP'
+      : spotChange <= -0.15 && pcrChange < -0.03 ? 'SPOT DOWN · PCR DOWN'
+      : (spotChange >= 0.15 && pcrChange < -0.03) || (spotChange <= -0.15 && pcrChange > 0.03) ? 'DIVERGENCE'
+      : 'MIXED / FLAT';
+    return { window, first, latest, spotChange, pcrChange, context };
+  }, [metrics]);
   const activeExpirySet = useMemo(() => new Set(expiries), [expiries]);
   // Daily-only historical signal evaluation using three consecutive saved snapshot dates (FYERS LIVE or CSV IMPORT).
   const dailyAccuracy = useMemo(() => {
@@ -352,6 +365,17 @@ export const NiftyOptionsSnapshotView: React.FC = () => {
           })}</tbody>
         </table></div>
         <p className="mt-2 text-[10px] text-slate-500">Previous snapshot: {previousSnapshot?.date || 'उपलब्ध नाही'} · Source: {selectedSnapshot?.source || 'Legacy / Unknown'} · ही historical comparison आहे; live quote नाही.</p>
+      </section>
+      <section className="rounded-2xl border border-[#1e2e4f] bg-[#0d1527] p-4 sm:p-5">
+        <h2 className="text-sm font-bold text-white">Multi-day Spot vs PCR Context · Positional</h2>
+        <p className="mt-1 text-[11px] text-slate-400">Selected expiry चे शेवटचे 7 उपलब्ध daily snapshots. Spot return आणि PCR मधील बदल एकत्र दाखवले आहेत.</p>
+        <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <div className="rounded-lg bg-[#080f1b] p-3"><p className="text-[10px] text-slate-400">Observation window</p><p className="mt-1 text-sm font-bold text-white">{spotPcrContext.window.length} days</p></div>
+          <div className="rounded-lg bg-[#080f1b] p-3"><p className="text-[10px] text-slate-400">Spot change</p><p className={'mt-1 text-sm font-bold ' + ((spotPcrContext.spotChange || 0) > 0 ? 'text-emerald-300' : (spotPcrContext.spotChange || 0) < 0 ? 'text-rose-300' : 'text-white')}>{spotPcrContext.spotChange === null ? '—' : (spotPcrContext.spotChange > 0 ? '+' : '') + spotPcrContext.spotChange.toFixed(2) + '%'}</p></div>
+          <div className="rounded-lg bg-[#080f1b] p-3"><p className="text-[10px] text-slate-400">PCR change</p><p className="mt-1 text-sm font-bold text-white">{spotPcrContext.pcrChange === null ? '—' : (spotPcrContext.pcrChange > 0 ? '+' : '') + spotPcrContext.pcrChange.toFixed(2)}</p></div>
+          <div className="rounded-lg bg-[#080f1b] p-3"><p className="text-[10px] text-slate-400">Context</p><p className="mt-1 text-sm font-bold text-cyan-200">{spotPcrContext.context}</p></div>
+        </div>
+        <p className="mt-2 text-[10px] text-slate-500">तुलना {spotPcrContext.first?.date || '—'} ते {spotPcrContext.latest?.date || '—'}. PCR वाढ म्हणजे PE OI चे CE OI च्या तुलनेतील प्रमाण वाढले; ते स्वतंत्र bullish/bearish signal नाही. कमी history किंवा flat movement असल्यास निष्कर्ष काढू नका.</p>
       </section>
       <section className="rounded-2xl border border-[#1e2e4f] bg-[#0d1527] p-4 sm:p-5">
         <h2 className="text-sm font-bold text-white">Daily PCR & Spot History</h2>
