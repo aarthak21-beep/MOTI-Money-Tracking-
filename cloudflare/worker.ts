@@ -12,7 +12,7 @@ async function getNiftyOptionLotSize(expiryDate) {
     niftyFoMasterCache = { fetchedAt: now, records: master };
   }
   const targetDay = String(expiryDate || '').slice(0, 10);
-  if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(targetDay)) return 0;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(targetDay)) return 0;
   const records = Object.values(niftyFoMasterCache.records || {});
   const match = records.find(item => {
     const underlying = String(item.underSym || item.underlying || '').toUpperCase();
