@@ -380,7 +380,10 @@ export const NiftyOptionsScannerView: React.FC = () => {
             chainData = body.data;
             chainLotSize = Number(body.lotSize || 0);
           }
-          if (expiry.date === (requestedExpiry || eligibleExpiries[0]?.date) && chainLotSize > 0) setLotSize(chainLotSize);
+          // FYERS OI and volume are quantities; normalize to lots using this expiry's actual lot size.
+          // Keep 65 only as a compatibility fallback if the Symbol Master lookup is temporarily unavailable.
+          const conversionLotSize = chainLotSize > 0 ? chainLotSize : 65;
+          if (expiry.date === (requestedExpiry || eligibleExpiries[0]?.date)) setLotSize(conversionLotSize);
           const spotQuote = Number(quoteBody.quotes?.['NSE:NIFTY50-INDEX']?.ltp || 0);
           const chainUnderlyingSpot = Number(chainData?.underlyingValue || 0);
           const rawOptions = Array.isArray(chainData?.optionsChain) ? chainData.optionsChain : [];
@@ -392,9 +395,9 @@ export const NiftyOptionsScannerView: React.FC = () => {
             // FYERS returns OI/volume in quantity units; scanner's NSE CSV values are lot counts.
             return [{
               expiry: expiry.date, strike, type: optionType as 'CE' | 'PE', ltp,
-              oi: Math.round(Number(item.oi || 0) / 65),
-              changeOi: Math.round(Number(item.oich || 0) / 65),
-              volume: Math.round(Number(item.volume || 0) / 65),
+              oi: Math.round(Number(item.oi || 0) / conversionLotSize),
+              changeOi: Math.round(Number(item.oich || 0) / conversionLotSize),
+              volume: Math.round(Number(item.volume || 0) / conversionLotSize),
               iv: Number(item.greeks?.iv || item.iv || 0) || undefined,
               bid: Number(item.bid ?? item.bid_price ?? item.bidPrice ?? 0) || undefined,
               ask: Number(item.ask ?? item.ask_price ?? item.askPrice ?? 0) || undefined,
