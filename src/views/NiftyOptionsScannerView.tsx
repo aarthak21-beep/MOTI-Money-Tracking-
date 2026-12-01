@@ -575,12 +575,22 @@ export const NiftyOptionsScannerView: React.FC = () => {
   }, [history, todayKey]);
   // Expiry choices remain available after market close from the latest saved EOD chain.
   const expiries = useMemo(() => {
-    const all = Array.from(new Set([...fyersExpiryDates, ...freshLiveRows.map(r => r.expiry), ...archivedRows.map(r => r.expiry)].filter(isEligiblePositionalExpiry))).sort();
-    // One nearest expiry per bucket keeps Next Week through 5+ Weeks selectable.
+    // Build the selector from every independent source. History rows are included
+    // directly so a partially populated latest archive cannot hide older expiry dates.
+    const historyExpiryDates = history.flatMap(snapshot =>
+      (snapshot.rows || []).map(row => row.expiry || snapshot.expiry || '')
+    );
+    const all = Array.from(new Set([
+      ...fyersExpiryDates,
+      ...freshLiveRows.map(r => r.expiry),
+      ...archivedRows.map(r => r.expiry),
+      ...historyExpiryDates
+    ].filter(isEligiblePositionalExpiry))).sort();
+    // Keep the nearest actual expiry in each positional distance bucket.
     return all.filter((expiry, index) =>
       all.findIndex(candidate => getExpiryBucket(candidate) === getExpiryBucket(expiry)) === index
     );
-  }, [fyersExpiryDates, freshLiveRows, archivedRows, todayKey]);
+  }, [fyersExpiryDates, freshLiveRows, archivedRows, history, todayKey]);
   const groupExpiries = useMemo(() => {
     // Classify every expiry by its actual calendar distance, not by its position in the uploaded file.
     return expiries.filter(expiry => getExpiryBucket(expiry) === expiryGroup);
