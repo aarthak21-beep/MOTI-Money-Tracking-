@@ -292,7 +292,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
 
   const refreshMarketQuotes = async () => {
     // Keep the last successful market snapshot visible after NSE hours; do not replace it with an empty/stale response.
-    if (!isNseMarketHoursNow() || marketQuoteRequestBusy.current) return;
+    if ((!isNseMarketHoursNow() && marketQuotes) || marketQuoteRequestBusy.current) return;
     marketQuoteRequestBusy.current = true;
     setMarketQuoteBusy(true);
     try {
@@ -325,7 +325,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
   };
 
   useEffect(() => {
-    if (isNseMarketHoursNow()) void refreshMarketQuotes();
+    void refreshMarketQuotes();
     const timer = window.setInterval(() => { if (isNseMarketHoursNow()) void refreshMarketQuotes(); }, 60_000);
     return () => window.clearInterval(timer);
   }, []);
