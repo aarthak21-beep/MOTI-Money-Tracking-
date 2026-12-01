@@ -136,7 +136,8 @@ export const NiftyOptionsSnapshotView: React.FC = () => {
       const sameDateRows = existing.filter(s => s.date === uploadDate).flatMap(s => s.rows || []);
       const replaceKeys = new Set(parsed.map(r => r.expiry + '|' + r.strike + '|' + r.type));
       const mergedRows = [...sameDateRows.filter(r => !replaceKeys.has(r.expiry + '|' + r.strike + '|' + r.type)), ...parsed];
-      await saveNiftyOptionsSnapshot({ date: uploadDate, spot, source: isNseOptionChain ? 'NSE OPTION CHAIN CSV' : 'CSV IMPORT', updatedAt: new Date().toISOString(), rows: mergedRows } satisfies DailySnapshot);
+      // The Worker recognizes only FYERS LIVE and CSV IMPORT as verified source labels.
+      await saveNiftyOptionsSnapshot({ date: uploadDate, spot, source: 'CSV IMPORT', updatedAt: new Date().toISOString(), rows: mergedRows } satisfies DailySnapshot);
       setUploadMessage(uploadDate + ' साठी ' + parsed.length + ' contracts upload झाले.');
       await refresh();
     } catch (e) {
@@ -196,10 +197,14 @@ export const NiftyOptionsSnapshotView: React.FC = () => {
   // Daily-only historical signal evaluation using three consecutive saved snapshot dates (FYERS LIVE or CSV IMPORT).
   const dailyAccuracy = useMemo(() => {
     const byExpiry = new Map<string, DailySnapshot[]>();
-    for (const snapshot of history) for (const expiry of new Set(snapshot.rows.map(r => r.expiry).filter(expiry => activeExpirySet.has(expiry)))) {
+    for (const snapshot of history) {
+      // Unknown legacy provenance must not be included in measured signal accuracy.
+      if (snapshot.source !== 'FYERS LIVE' && snapshot.source !== 'CSV IMPORT') continue;
+      for (const expiry of new Set(snapshot.rows.map(r => r.expiry).filter(expiry => activeExpirySet.has(expiry)))) {
       const list = byExpiry.get(expiry) || [];
       list.push({ ...snapshot, rows: snapshot.rows.filter(r => r.expiry === expiry) });
       byExpiry.set(expiry, list);
+      }
     }
     const stats: Record<string, { total: number; correct: number; moveSum: number }> = {
       'LONG BUILDUP': { total: 0, correct: 0, moveSum: 0 }, 'SHORT BUILDUP': { total: 0, correct: 0, moveSum: 0 },
