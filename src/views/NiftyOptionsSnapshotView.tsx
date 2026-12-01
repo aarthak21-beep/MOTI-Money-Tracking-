@@ -1,6 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { loadNiftyOptionsHistory, saveNiftyOptionsSnapshot } from '../services/cloudScannerStorage';
-import { CLOUD_WORKER_URL, getCloudSessionToken } from '../services/pinAuth';
 import { CalendarClock, RefreshCw } from 'lucide-react';
 
 type SnapshotRow = { expiry: string; strike: number; type: 'CE' | 'PE'; ltp: number; oi: number; changeOi?: number; volume?: number; iv?: number };
@@ -24,10 +23,6 @@ export const NiftyOptionsSnapshotView: React.FC = () => {
   const [uploadSpot, setUploadSpot] = useState('');
   const [uploading, setUploading] = useState(false);
   const [uploadMessage, setUploadMessage] = useState('');
-  const [marketQuotes, setMarketQuotes] = useState<any>(null);
-  const [marketQuoteError, setMarketQuoteError] = useState('');
-  const [marketQuoteBusy, setMarketQuoteBusy] = useState(false);
-
   const refresh = async () => {
     setLoading(true); setError('');
     try {
@@ -218,30 +213,6 @@ export const NiftyOptionsSnapshotView: React.FC = () => {
       <div className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-[0.2em] text-amber-200"><CalendarClock className="h-4 w-4" /> MOTI · Historical Data Module</div>
       <h1 className="mt-3 text-2xl font-black text-white sm:text-3xl">NIFTY Snapshot Scanner</h1>
       <p className="mt-2 max-w-3xl text-sm text-slate-300">इथे फक्त Cloud मध्ये जतन केलेले daily snapshots दिसतात. Live FYERS refresh किंवा live trading signals या module मध्ये चालत नाहीत.</p>
-      <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
-        {[
-          { label: 'NIFTY 50', quote: marketQuotes?.['NSE:NIFTY50-INDEX'] },
-          { label: 'NIFTY FUT · Near Month', quote: marketQuotes?.niftyFuture }
-        ].map(item => {
-          const q = item.quote;
-          const change = Number(q?.change || 0);
-          const positive = change >= 0;
-          return <div key={item.label} className="rounded-xl border border-white/10 bg-[#080f1b] p-3">
-            <div className="flex items-center justify-between gap-2">
-              <p className="text-xs font-bold text-cyan-300">{item.label}</p>
-              <span className={'text-[10px] font-bold ' + (q ? (positive ? 'text-emerald-300' : 'text-rose-300') : 'text-slate-500')}>{q ? (positive ? '+' : '') + change.toFixed(2) + ' (' + (Number(q.changePercent || 0) >= 0 ? '+' : '') + Number(q.changePercent || 0).toFixed(2) + '%)' : '—'}</span>
-            </div>
-            <p className="mt-1 text-xl font-black text-white">{q?.ltp != null ? '₹' + fmt(Number(q.ltp)) : 'Waiting for FYERS'}</p>
-            {item.label.includes('FUT') && q?.expiry && <p className="mt-1 text-[10px] text-slate-400">Expiry: {q.expiry}</p>}
-          </div>;
-        })}
-      </div>
-      <div className="mt-2 flex flex-wrap items-center gap-2 text-[10px] text-slate-400">
-        <span>{marketQuoteBusy ? 'Updating market quotes…' : marketQuotes?.updatedAt ? 'Last updated: ' + new Date(marketQuotes.updatedAt).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata' }) : 'Market quotes not loaded'}</span>
-        <button type="button" onClick={() => void refreshMarketQuotes()} disabled={marketQuoteBusy} className="rounded border border-cyan-300/30 px-2 py-1 font-bold text-cyan-200 disabled:opacity-50">↻ Refresh indices</button>
-        {marketQuoteError && <span className="text-amber-300">{marketQuoteError}</span>}
-        <span>· Auto refresh every 1 min during page open</span>
-      </div>
       <div className="mt-4 flex flex-wrap items-end gap-3">
         <label className="flex flex-col gap-1 text-[10px] font-bold text-slate-300">Snapshot date
           <select value={selectedDate} onChange={e => setSelectedDate(e.target.value)} className="min-w-40 rounded-lg border border-slate-600 bg-[#080f1b] px-3 py-2 text-sm text-white">
