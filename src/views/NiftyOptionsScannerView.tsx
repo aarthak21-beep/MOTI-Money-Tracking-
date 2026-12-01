@@ -12,12 +12,18 @@ const STORAGE_KEY = 'moti_nifty_options_chain_v1';
 const HISTORY_KEY = 'moti_nifty_options_history_v1';
 const LIVE_DATA_MAX_AGE_MS = 3 * 60 * 1000; // Live scanner refreshes every minute; reject data older than three minutes.
 const MARKET_QUOTES_STORAGE_KEY = 'moti_nifty_last_market_quotes_v1';
+// NSE F&O holidays 2026 (NSE circular NSE/FAOP/71777). Update when the next
+// official calendar is published; Worker also accepts NSE_FO_HOLIDAYS override.
+const NSE_FO_HOLIDAYS_2026 = new Set(['2026-01-26','2026-03-03','2026-03-26','2026-03-31','2026-04-03','2026-04-14','2026-05-01','2026-05-28','2026-06-26','2026-09-14','2026-10-02','2026-10-20','2026-11-10','2026-11-24','2026-12-25']);
+const indiaDateKey = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
 const isNseMarketHoursNow = () => {
   const parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date());
   const get = (key: string) => parts.find(part => part.type === key)?.value || '';
   const weekday = get('weekday');
   const minute = Number(get('hour')) * 60 + Number(get('minute'));
-  return ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'].includes(weekday) && minute >= 9 * 60 + 15 && minute < 15 * 60 + 30;
+  return ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'].includes(weekday)
+    && !NSE_FO_HOLIDAYS_2026.has(indiaDateKey())
+    && minute >= 9 * 60 + 15 && minute < 15 * 60 + 30;
 };
 type DailySnapshot = { date: string; expiry?: string; spot: number; updatedAt?: string | null; source?: 'FYERS LIVE' | 'CSV IMPORT'; rows: Array<{ expiry: string; strike: number; type: 'CE' | 'PE'; ltp: number; oi: number; changeOi?: number; volume?: number; iv?: number }> };
 const normalize = (v: string) => v.toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -156,12 +162,12 @@ const parseCsv = (text: string, filename = '', fallbackSpot = 0): OptionRow[] =>
 };
 const csvTemplate = 'Expiry,Strike,OptionType,LTP,OI,ChangeOI,Volume,IV,UnderlyingValue\n2026-12-03,26000,CE,150,120000,15000,45000,14.2,25950\n2026-12-03,26000,PE,175,145000,22000,51000,14.8,25950';
 const fmt = (v: number) => v.toLocaleString('en-IN', { maximumFractionDigits: 2 });
-const localDateKey = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
-const today = () => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), d.getDate()); };
+const localDateKey = () => indiaDateKey();
+const today = () => { const [year, month, day] = localDateKey().split('-').map(Number); return new Date(Date.UTC(year, month - 1, day)); };
 const expiryDaysAway = (expiry: string) => {
   const [year, month, day] = expiry.split('-').map(Number);
   if (!year || !month || !day) return Number.NaN;
-  const expiryDate = new Date(year, month - 1, day);
+  const expiryDate = new Date(Date.UTC(year, month - 1, day));
   return Math.round((expiryDate.getTime() - today().getTime()) / 86400000);
 };
 const getExpiryBucket = (expiry: string): 'next' | 'two-weeks' | 'three-weeks' | 'four-weeks' | 'five-plus' | '' => {
@@ -287,6 +293,8 @@ export const NiftyOptionsScannerView: React.FC = () => {
   const [intradayPreviousRows, setIntradayPreviousRows] = useState<OptionRow[]>(() => { try { return JSON.parse(localStorage.getItem('moti_nifty_intraday_previous_v1') || '[]') as OptionRow[]; } catch { return []; } });
   const liveRequestBusy = useRef(false);
   const marketQuoteRequestBusy = useRef(false);
+  const marketQuotesRef = useRef(marketQuotes);
+  marketQuotesRef.current = marketQuotes;
   const lastLiveRequestKey = useRef('');
   const selectedExpiryForLiveRef = useRef('');
 
@@ -303,7 +311,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
       });
       const body = await response.json();
       if (!response.ok) throw new Error(body.error || 'Market index quotes unavailable.');
-      const nextQuotes: any = { ...(body.quotes || {}), niftyFuture: body.niftyFuture || null, updatedAt: body.updatedAt || new Date().toISOString() };
+      const nextQuotes: any = { ...(body.quotes || {}), niftyFuture: body.niftyFuture || null, basisChange: body.basisChange ?? null, updatedAt: body.updatedAt || new Date().toISOString() };
       try {
         const previous = JSON.parse(localStorage.getItem(MARKET_QUOTES_STORAGE_KEY) || 'null');
         const previousCash = Number(previous?.['NSE:NIFTY50-INDEX']?.ltp || 0);
@@ -312,11 +320,14 @@ export const NiftyOptionsScannerView: React.FC = () => {
         const currentFuture = Number(nextQuotes.niftyFuture?.ltp || 0);
         const previousDate = previous?.updatedAt ? new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date(previous.updatedAt)) : '';
         const currentDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date(nextQuotes.updatedAt));
-        if (previousDate === currentDate && previousCash > 0 && previousFuture > 0 && currentCash > 0 && currentFuture > 0) {
+        if (nextQuotes.basisChange == null && previousDate === currentDate && previousCash > 0 && previousFuture > 0 && currentCash > 0 && currentFuture > 0) {
           nextQuotes.basisChange = (currentFuture - currentCash) - (previousFuture - previousCash);
         }
       } catch { /* Ignore malformed prior cache; current quotes remain usable. */ }
+      marketQuotesRef.current = nextQuotes;
       setMarketQuotes(nextQuotes);
+      const vixValue = Number(nextQuotes['NSE:INDIAVIX-INDEX']?.ltp || 0);
+      setIndiaVix(vixValue > 0 ? { value: vixValue, updatedAt: String(nextQuotes.updatedAt) } : null);
       localStorage.setItem(MARKET_QUOTES_STORAGE_KEY, JSON.stringify(nextQuotes));
       setMarketQuoteError(body.niftyFutureError || '');
     } catch (e) {
@@ -356,9 +367,8 @@ export const NiftyOptionsScannerView: React.FC = () => {
       try {
         const jwt = await getCloudSessionToken();
         const headers = { authorization: `Bearer ${jwt}`, 'x-finova-feature': 'nifty-options-scanner' };
-        const [chainResponse, quoteResponse, vwapResponse, buildupResponse] = await Promise.all([
+        const [chainResponse, vwapResponse, buildupResponse] = await Promise.all([
           fetch(`${workerUrl}/api/fyers/option-chain?index=NIFTY&strikecount=50`, { headers, cache: 'no-store' }).catch(() => null),
-          fetch(`${workerUrl}/api/fyers/quote`, { headers, cache: 'no-store' }).catch(() => null),
           fetch(`${workerUrl}/api/fyers/vwap`, { headers, cache: 'no-store' }).catch(() => null),
           fetch(`${workerUrl}/api/fyers/futures-buildup`, { headers, cache: 'no-store' }).catch(() => null)
         ]);
@@ -368,15 +378,10 @@ export const NiftyOptionsScannerView: React.FC = () => {
         const buildupBody = buildupResponse ? await buildupResponse.json().catch(() => ({})) : {};
         setFuturesBuildup(buildupResponse?.ok && Number(buildupBody.ltp) > 0 && Number(buildupBody.lastTradeAt) > 0 ? { symbol: String(buildupBody.symbol || ''), ltp: Number(buildupBody.ltp), priceChange: Number(buildupBody.priceChange || 0), priceChangePct: Number(buildupBody.priceChangePct || 0), oi: Number(buildupBody.oi || 0), previousOi: Number(buildupBody.previousOi || 0), oiChange: Number(buildupBody.oiChange || 0), oiChangePct: Number(buildupBody.oiChangePct || 0), classification: String(buildupBody.classification || 'NEUTRAL'), label: String(buildupBody.label || 'Neutral / mixed'), lastTradeAt: Number(buildupBody.lastTradeAt) } : null);
         const firstBody = chainResponse ? await chainResponse.json().catch(() => ({})) : {};
-        const quoteBody = quoteResponse ? await quoteResponse.json().catch(() => ({})) : {};
         const diagnostic = (response: Response | null, body: any, label: string) => !response ? `${label}: NETWORK ERROR / no response` : response.ok ? `${label}: HTTP ${response.status} · OK` : `${label}: HTTP ${response.status} · ${String(body?.error || body?.message || response.statusText || 'Request failed')}`;
-        setLiveDiagnostics({ chain: diagnostic(chainResponse, firstBody, 'Option chain'), quote: diagnostic(quoteResponse, quoteBody, 'Spot / VIX'), vwap: diagnostic(vwapResponse, vwapBody, 'VWAP'), buildup: diagnostic(buildupResponse, buildupBody, 'Futures OI') });
-        const vixValue = Number(quoteBody.quotes?.['NSE:INDIAVIX-INDEX']?.ltp || 0);
-        setIndiaVix(vixValue > 0 ? { value: vixValue, updatedAt: String(quoteBody.updatedAt || new Date().toISOString()) } : null);
+        setLiveDiagnostics({ chain: diagnostic(chainResponse, firstBody, 'Option chain'), quote: 'Spot / VIX: shared index quote cache', vwap: diagnostic(vwapResponse, vwapBody, 'VWAP'), buildup: diagnostic(buildupResponse, buildupBody, 'Futures OI') });
         if (!chainResponse) throw new Error('Option chain: network error / no response.');
-        if (!quoteResponse) throw new Error('Spot / VIX: network error / no response.');
         if (!chainResponse.ok) throw new Error(firstBody.error || 'FYERS NIFTY option-chain request failed.');
-        if (!quoteResponse.ok) throw new Error(quoteBody.error || 'FYERS NIFTY spot quote request failed.');
         const expiryData = Array.isArray(firstBody.data?.expiryData) ? firstBody.data.expiryData : [];
         const eligibleExpiries = expiryData
           .map((item: { date?: string; expiry?: string }) => ({ date: parseDate(String(item.date || '')), timestamp: String(item.expiry || '') }))
@@ -388,12 +393,13 @@ export const NiftyOptionsScannerView: React.FC = () => {
         const eligibleExpiry = eligibleExpiries.find((item: { date: string }) => item.date === requestedExpiry) || eligibleExpiries[0];
         if (!eligibleExpiry) throw new Error('FYERS कडून eligible NIFTY expiry मिळाली नाही.');
         const firstExpiry = expiryData[0] ? parseDate(String(expiryData[0].date || '')) : '';
-        const liveTimestamp = new Date().toISOString();
+        const liveTimestamp = String(firstBody.updatedAt || new Date().toISOString());
         const expiryChains: { expiry: string; spot: number; rows: OptionRow[] }[] = [];
         for (let expiryIndex = 0; expiryIndex < eligibleExpiries.length; expiryIndex += 1) {
           const expiry = eligibleExpiries[expiryIndex];
           if (expiryIndex > 0) await new Promise(resolve => window.setTimeout(resolve, 450));
           let chainData = firstBody.data;
+          let chainFetchedAt = String(firstBody.updatedAt || liveTimestamp);
           let chainLotSize = Number(firstBody.lotSize || 0);
           if (firstExpiry !== expiry.date) {
             const params = new URLSearchParams({ index: 'NIFTY', strikecount: '50', timestamp: expiry.timestamp });
@@ -401,13 +407,14 @@ export const NiftyOptionsScannerView: React.FC = () => {
             const body = await response.json();
             if (!response.ok) throw new Error(body.error || `NIFTY ${expiry.date} expiry request failed.`);
             chainData = body.data;
+            chainFetchedAt = String(body.updatedAt || new Date().toISOString());
             chainLotSize = Number(body.lotSize || 0);
           }
           // FYERS OI and volume are quantities; normalize to lots using this expiry's actual lot size.
           // Keep 65 only as a compatibility fallback if the Symbol Master lookup is temporarily unavailable.
           const conversionLotSize = chainLotSize > 0 ? chainLotSize : 65;
           if (expiry.date === (requestedExpiry || eligibleExpiries[0]?.date)) setLotSize(conversionLotSize);
-          const spotQuote = Number(quoteBody.quotes?.['NSE:NIFTY50-INDEX']?.ltp || 0);
+          const spotQuote = Number(marketQuotesRef.current?.['NSE:NIFTY50-INDEX']?.ltp || 0);
           const chainUnderlyingSpot = Number(chainData?.underlyingValue || 0);
           const rawOptions = Array.isArray(chainData?.optionsChain) ? chainData.optionsChain : [];
           const converted: OptionRow[] = rawOptions.flatMap((item: any) => {
@@ -435,7 +442,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
           const spotSource: OptionRow['spotSource'] = spotQuote > 0 ? 'FYERS LIVE' : chainUnderlyingSpot > 0 ? 'CHAIN UNDERLYING' : 'ESTIMATED';
           const estimatedSpot = spotQuote > 0 ? spotQuote : chainUnderlyingSpot > 0 ? chainUnderlyingSpot : parityEstimatedSpot;
           if (!(estimatedSpot > 0) || !converted.length) throw new Error(`FYERS ${expiry.date} expiry मध्ये वैध option rows मिळाले नाहीत.`);
-          const liveRows = converted.map(row => ({ ...row, spot: estimatedSpot, source: 'FYERS LIVE' as const, sourceUpdatedAt: liveTimestamp, spotSource }));
+          const liveRows = converted.map(row => ({ ...row, spot: estimatedSpot, source: 'FYERS LIVE' as const, sourceUpdatedAt: chainFetchedAt, spotSource }));
           expiryChains.push({ expiry: expiry.date, spot: estimatedSpot, rows: liveRows });
         }
         const liveRows = expiryChains.flatMap(item => item.rows);
@@ -491,7 +498,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
     };
     const checkHourlyWindow = () => {
       const now = getIndiaTime();
-      if (!['Mon', 'Tue', 'Wed', 'Thu', 'Fri'].includes(now.weekday)) return;
+      if (!['Mon', 'Tue', 'Wed', 'Thu', 'Fri'].includes(now.weekday) || NSE_FO_HOLIDAYS_2026.has(now.date)) return;
       const minuteOfDay = now.hour * 60 + now.minute;
       const marketOpen = 9 * 60 + 15;
       const marketClose = 15 * 60 + 30;
@@ -953,7 +960,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
         const marketOpen = isNseMarketHoursNow();
         const marketLabel = marketOpen ? 'LIVE MARKET · AUTO REFRESH 1 MIN' : 'MARKET CLOSED · LAST DATA';
         const basisLabel = basis === null ? 'Basis unavailable' : (basis >= 0 ? '+' : '') + fmt(basis) + ' pts (' + (basisPct! >= 0 ? '+' : '') + basisPct!.toFixed(2) + '%)';
-        const basisDelta = Number(marketQuotes?.basisChange);
+        const basisDelta = marketQuotes?.basisChange == null ? Number.NaN : Number(marketQuotes.basisChange);
         const basisTrend = Number.isFinite(basisDelta) ? Math.abs(basisDelta) < 0.5 ? 'STABLE' : Math.abs(basis) > Math.abs(basis - basisDelta) ? 'WIDENING' : 'NARROWING' : 'TREND WAITING';
         return <div className="mt-2 space-y-2">
           <div className="flex flex-wrap items-center gap-2 text-[10px] text-slate-400">
