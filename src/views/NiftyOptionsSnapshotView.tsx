@@ -6,6 +6,15 @@ import { CalendarClock, RefreshCw } from 'lucide-react';
 type SnapshotRow = { expiry: string; strike: number; type: 'CE' | 'PE'; ltp: number; oi: number; changeOi?: number; volume?: number; iv?: number };
 type DailySnapshot = { date: string; expiry?: string; spot: number; updatedAt?: string | null; source?: string; rows: SnapshotRow[] };
 const fmt = (v: number) => Number(v || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 });
+const NSE_FO_HOLIDAYS_2026 = new Set(['2026-01-26','2026-03-03','2026-03-26','2026-03-31','2026-04-03','2026-04-14','2026-05-01','2026-05-28','2026-06-26','2026-09-14','2026-10-02','2026-10-20','2026-11-10','2026-11-24','2026-12-25']);
+const isNseMarketHoursNow = () => {
+  const parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date());
+  const get = (key: string) => parts.find(part => part.type === key)?.value || '';
+  const date = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+  const minute = Number(get('hour')) * 60 + Number(get('minute'));
+  return ['Mon','Tue','Wed','Thu','Fri'].includes(get('weekday')) && !NSE_FO_HOLIDAYS_2026.has(date) && minute >= 555 && minute < 930;
+};
+const indiaTodayKey = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
 const pcrOf = (rows: SnapshotRow[]) => {
   const ce = rows.filter(r => r.type === 'CE').reduce((s, r) => s + r.oi, 0);
   const pe = rows.filter(r => r.type === 'PE').reduce((s, r) => s + r.oi, 0);
@@ -19,7 +28,7 @@ export const NiftyOptionsSnapshotView: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [lastLoaded, setLastLoaded] = useState<string | null>(null);
-  const [uploadDate, setUploadDate] = useState(new Date().toISOString().slice(0, 10));
+  const [uploadDate, setUploadDate] = useState(indiaTodayKey());
   const [uploadExpiry, setUploadExpiry] = useState('');
   const [uploadSpot, setUploadSpot] = useState('');
   const [uploading, setUploading] = useState(false);
@@ -174,7 +183,7 @@ export const NiftyOptionsSnapshotView: React.FC = () => {
 
   useEffect(() => {
     void refreshMarketQuotes();
-    const timer = window.setInterval(() => { void refreshMarketQuotes(); }, 60_000);
+    const timer = window.setInterval(() => { if (isNseMarketHoursNow()) void refreshMarketQuotes(); }, 60_000);
     return () => window.clearInterval(timer);
   }, []);
 
