@@ -655,6 +655,40 @@ export default {
       return await authenticatePin(request, env, origin);
     }
 
+    if (url.pathname === '/api/nifty-eod-status' && request.method === 'GET') {
+      const authorizedUserId = await authorizeFinovaUser(request, env);
+      if (!authorizedUserId) return response({ error: 'Sign in with an approved MOTI Finova account to continue.' }, 401, origin);
+      try {
+        if (!env.MOTI_DB) return response({ error: 'Cloud database is unavailable.' }, 503, origin);
+        await env.MOTI_DB.prepare(`CREATE TABLE IF NOT EXISTS nifty_options_eod_runs (
+          id INTEGER PRIMARY KEY AUTOINCREMENT, snapshot_date TEXT NOT NULL,
+          ran_at TEXT NOT NULL, status TEXT NOT NULL, summary_json TEXT NOT NULL
+        )`).run();
+        await env.MOTI_DB.prepare(`CREATE TABLE IF NOT EXISTS nifty_options_history_by_expiry (
+          snapshot_date TEXT NOT NULL, expiry_date TEXT NOT NULL, spot REAL NOT NULL,
+          data_json TEXT NOT NULL, updated_at TEXT NOT NULL, source TEXT,
+          PRIMARY KEY (snapshot_date, expiry_date)
+        )`).run();
+        const latestRun = await env.MOTI_DB.prepare(
+          'SELECT snapshot_date, ran_at, status, summary_json FROM nifty_options_eod_runs ORDER BY id DESC LIMIT 1'
+        ).first();
+        const latestSaved = await env.MOTI_DB.prepare(
+          'SELECT snapshot_date, COUNT(*) AS expiries_saved, MAX(updated_at) AS updated_at FROM nifty_options_history_by_expiry GROUP BY snapshot_date ORDER BY snapshot_date DESC LIMIT 1'
+        ).first();
+        let summary = null;
+        if (latestRun?.summary_json) {
+          try { summary = JSON.parse(latestRun.summary_json); }
+          catch { summary = { errors: ['Saved EOD run summary is invalid JSON.'] }; }
+        }
+        return response({
+          latestRun: latestRun ? { snapshotDate: latestRun.snapshot_date, ranAt: latestRun.ran_at, status: latestRun.status, summary } : null,
+          latestSaved: latestSaved ? { snapshotDate: latestSaved.snapshot_date, expiriesSaved: Number(latestSaved.expiries_saved || 0), updatedAt: latestSaved.updated_at } : null
+        }, 200, origin);
+      } catch (error) {
+        return response({ error: String(error?.message || error) }, 500, origin);
+      }
+    }
+
     if (url.pathname === '/api/nse-weekly-import' && request.method === 'POST') {
       const authorizedUserId = await authorizeFinovaUser(request, env);
       if (!authorizedUserId) {
