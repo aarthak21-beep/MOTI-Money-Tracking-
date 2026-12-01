@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { RefreshCw, Globe2, Activity, TrendingUp, Landmark, Gauge, Coins, ArrowUpRight, ShieldAlert } from 'lucide-react';
+import { RefreshCw, Globe2, Activity, Landmark, ShieldAlert } from 'lucide-react';
 import { CLOUD_WORKER_URL, getCloudSessionToken } from '../services/pinAuth';
 
 type FiiFlow = { type:'FII'|'DII'; date:string; buy:number; sell:number; net:number };
@@ -17,7 +17,6 @@ const signalRules = [
   {name:'INDIA VIX',weight:5,direction:-1,threshold:10},
   {name:'NIFTY BANK',weight:5,direction:1,threshold:1.5}
 ];
-const groups = ['India','USA','Japan','Hong Kong','Macro'];
 export const GlobalMarketsPanel: React.FC = () => {
   const [quotes,setQuotes]=useState<GlobalQuote[]>([]);
   const [fiiFlows,setFiiFlows]=useState<FiiFlow[]>([]);
