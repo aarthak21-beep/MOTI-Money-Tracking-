@@ -1060,7 +1060,32 @@ export default {
             previousClose: v.prev_close_price ?? null
           };
         }
-        return response({ quotes, updatedAt: new Date().toISOString(), connectedAt: row.connected_at }, 200, origin);
+        let niftyFuture = null;
+        let niftyFutureError = '';
+        try {
+          const futuresUrl = new URL('https://api-t1.fyers.in/data/futures-chain');
+          futuresUrl.searchParams.set('symbol', 'NSE:NIFTY50-INDEX');
+          const futuresResponse = await fyersRequest(env, futuresUrl, { 'Authorization': env.FYERS_APP_ID + ':' + accessToken }, 15, usageFeature);
+          const futuresBody = await futuresResponse.json();
+          const nowSeconds = Math.floor(Date.now() / 1000);
+          const contract = (Array.isArray(futuresBody.data) ? futuresBody.data : [])
+            .filter(item => item && typeof item.symbol === 'string' && item.symbol.startsWith('NSE:NIFTY') && item.symbol.endsWith('FUT') && Number(item.expiry) > nowSeconds)
+            .sort((a, b) => Number(a.expiry) - Number(b.expiry))[0];
+          if (!futuresResponse.ok || futuresBody.s !== 'ok' || !contract) {
+            niftyFutureError = String(futuresBody.message || 'Active NIFTY futures quote unavailable.');
+          } else {
+            niftyFuture = {
+              symbol: contract.symbol,
+              ltp: contract.lp ?? null,
+              change: contract.ch ?? null,
+              changePercent: contract.chp ?? null,
+              expiry: contract.expiry ? new Date(Number(contract.expiry) * 1000).toISOString().slice(0, 10) : null
+            };
+          }
+        } catch (futureError) {
+          niftyFutureError = String(futureError?.message || 'NIFTY futures quote unavailable.');
+        }
+        return response({ quotes, niftyFuture, niftyFutureError, updatedAt: new Date().toISOString(), connectedAt: row.connected_at }, 200, origin);
       } catch (error) {
         return response({ error: 'Unable to fetch FYERS index quotes.', details: String(error?.message || error) }, 502, origin);
       }
