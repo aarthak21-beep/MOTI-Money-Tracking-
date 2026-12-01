@@ -1231,6 +1231,18 @@ export default {
 
     if (url.pathname === '/api/fyers/quote' && request.method === 'GET') {
       try {
+        await env.MOTI_DB.prepare(`CREATE TABLE IF NOT EXISTS nifty_market_quote_cache (id TEXT PRIMARY KEY, payload_json TEXT NOT NULL, updated_at TEXT NOT NULL)`).run();
+        const istParts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date());
+        const istPart = (key) => istParts.find(part => part.type === key)?.value || '';
+        const istMinute = Number(istPart('hour')) * 60 + Number(istPart('minute'));
+        const istWeekday = istPart('weekday');
+        const marketHours = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'].includes(istWeekday) && istMinute >= 555 && istMinute < 930;
+        if (!marketHours) {
+          const cached = await env.MOTI_DB.prepare('SELECT payload_json, updated_at FROM nifty_market_quote_cache WHERE id = ?1').bind('nifty50').first();
+          if (!cached) return response({ error: 'No previously saved NIFTY Cash/Futures quote is available yet. Open NIFTY LIVE during market hours to save the first quote.' }, 404, origin);
+          const payload = JSON.parse(cached.payload_json);
+          return response({ ...payload, cacheSource: 'CLOUD LAST MARKET QUOTE', marketClosed: true, updatedAt: cached.updated_at }, 200, origin);
+        }
         if (!env.FYERS_APP_ID || !env.FYERS_TOKEN_ENCRYPTION_KEY) {
           return response({ error: 'FYERS app or token encryption configuration is missing.' }, 503, origin);
         }
@@ -1292,7 +1304,11 @@ export default {
         } catch (futureError) {
           niftyFutureError = String(futureError?.message || 'NIFTY futures quote unavailable.');
         }
-        return response({ quotes, niftyFuture, niftyFutureError, updatedAt: new Date().toISOString(), connectedAt: row.connected_at }, 200, origin);
+        const payload = { quotes, niftyFuture, niftyFutureError, updatedAt: new Date().toISOString(), connectedAt: row.connected_at };
+        if (Number(quotes['NSE:NIFTY50-INDEX']?.ltp) > 0 && Number(niftyFuture?.ltp) > 0) {
+          await env.MOTI_DB.prepare(`INSERT INTO nifty_market_quote_cache (id, payload_json, updated_at) VALUES (?1, ?2, ?3) ON CONFLICT(id) DO UPDATE SET payload_json = excluded.payload_json, updated_at = excluded.updated_at`).bind('nifty50', JSON.stringify(payload), payload.updatedAt).run();
+        }
+        return response(payload, 200, origin);
       } catch (error) {
         return response({ error: 'Unable to fetch FYERS index quotes.', details: String(error?.message || error) }, 502, origin);
       }
