@@ -303,7 +303,19 @@ export const NiftyOptionsScannerView: React.FC = () => {
       });
       const body = await response.json();
       if (!response.ok) throw new Error(body.error || 'Market index quotes unavailable.');
-      const nextQuotes = { ...(body.quotes || {}), niftyFuture: body.niftyFuture || null, updatedAt: body.updatedAt || new Date().toISOString() };
+      const nextQuotes: any = { ...(body.quotes || {}), niftyFuture: body.niftyFuture || null, updatedAt: body.updatedAt || new Date().toISOString() };
+      try {
+        const previous = JSON.parse(localStorage.getItem(MARKET_QUOTES_STORAGE_KEY) || 'null');
+        const previousCash = Number(previous?.['NSE:NIFTY50-INDEX']?.ltp || 0);
+        const previousFuture = Number(previous?.niftyFuture?.ltp || 0);
+        const currentCash = Number(nextQuotes['NSE:NIFTY50-INDEX']?.ltp || 0);
+        const currentFuture = Number(nextQuotes.niftyFuture?.ltp || 0);
+        const previousDate = previous?.updatedAt ? new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date(previous.updatedAt)) : '';
+        const currentDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date(nextQuotes.updatedAt));
+        if (previousDate === currentDate && previousCash > 0 && previousFuture > 0 && currentCash > 0 && currentFuture > 0) {
+          nextQuotes.basisChange = (currentFuture - currentCash) - (previousFuture - previousCash);
+        }
+      } catch { /* Ignore malformed prior cache; current quotes remain usable. */ }
       setMarketQuotes(nextQuotes);
       localStorage.setItem(MARKET_QUOTES_STORAGE_KEY, JSON.stringify(nextQuotes));
       setMarketQuoteError(body.niftyFutureError || '');
@@ -941,6 +953,8 @@ export const NiftyOptionsScannerView: React.FC = () => {
         const marketOpen = isNseMarketHoursNow();
         const marketLabel = marketOpen ? 'LIVE MARKET · AUTO REFRESH 1 MIN' : 'MARKET CLOSED · LAST DATA';
         const basisLabel = basis === null ? 'Basis unavailable' : (basis >= 0 ? '+' : '') + fmt(basis) + ' pts (' + (basisPct! >= 0 ? '+' : '') + basisPct!.toFixed(2) + '%)';
+        const basisDelta = Number(marketQuotes?.basisChange);
+        const basisTrend = Number.isFinite(basisDelta) ? Math.abs(basisDelta) < 0.5 ? 'STABLE' : Math.abs(basis) > Math.abs(basis - basisDelta) ? 'WIDENING' : 'NARROWING' : 'TREND WAITING';
         return <div className="mt-2 space-y-2">
           <div className="flex flex-wrap items-center gap-2 text-[10px] text-slate-400">
             <span>{marketQuoteBusy ? 'Updating market quotes…' : updated ? 'Last updated: ' + updated.toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata' }) : 'Market quotes not loaded'}</span>
@@ -954,6 +968,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
               <span className="text-xs font-bold text-cyan-200">CASH–FUTURES BASIS · {marketQuotes?.niftyFuture?.expiry || 'NEAR MONTH'}</span>
               <span className="text-sm font-black text-white">{basisLabel}</span>
             </div>
+            <p className="mt-1 text-[10px] text-slate-300">{Number.isFinite(basisDelta) ? 'मागील refresh पासून: ' + (basisDelta >= 0 ? '+' : '') + fmt(basisDelta) + ' pts · ' + basisTrend : 'मागील refresh comparison उपलब्ध नाही'}</p>
             <p className="mt-1 text-[10px] text-slate-400">Futures LTP − NIFTY 50 Cash LTP. Positive = premium; negative = discount. हा cost-of-carry आणि market positioning context आहे; standalone directional signal नाही.</p>
             {!marketOpen && <p className="mt-1 text-[10px] font-bold text-amber-300">बाजार बंद आहे — शेवटचे यशस्वी Cash, Futures आणि Basis quotes जसेच्या तसे दाखवले आहेत; नवीन LIVE quote नाही.</p>}
           </div>
