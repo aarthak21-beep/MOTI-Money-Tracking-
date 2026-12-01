@@ -527,9 +527,11 @@ async function runNiftyEodSnapshot(env) {
     if (!item.date || !/^\d{9,12}$/.test(item.timestamp)) return false;
     const expiryUtc = new Date(item.date + 'T00:00:00Z');
     const days = Math.round((expiryUtc.getTime() - todayUtc.getTime()) / 86400000);
-    return days >= 7;
-  }).sort((a, b) => a.date.localeCompare(b.date)).slice(0, 5);
-  if (!expiryList.length) throw new Error('FYERS returned no eligible NIFTY expiries (minimum 7 days to expiry).');
+    // Include every current/future expiry, including near-term expiries.
+    // Do not cap the list: each expiry is fetched and stored independently below.
+    return Number.isFinite(days) && days >= 0;
+  }).sort((a, b) => a.date.localeCompare(b.date));
+  if (!expiryList.length) throw new Error('FYERS returned no current or future NIFTY expiries for EOD capture.');
 
   let spot = 0;
   try {
