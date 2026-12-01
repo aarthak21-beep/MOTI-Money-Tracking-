@@ -395,7 +395,10 @@ export const NiftyOptionsScannerView: React.FC = () => {
           .map((item: { date?: string; expiry?: string }) => ({ date: parseDate(String(item.date || '')), timestamp: String(item.expiry || '') }))
           .filter((item: { date: string; timestamp: string }) => item.date && item.timestamp && isEligiblePositionalExpiry(item.date))
           .sort((a: { date: string }, b: { date: string }) => a.date.localeCompare(b.date))
-          .slice(0, 5);
+          // Keep the nearest expiry from each positional bucket, not just the first five dates.
+          .filter((item: { date: string }, index: number, all: { date: string }[]) =>
+            all.findIndex(candidate => getExpiryBucket(candidate.date) === getExpiryBucket(item.date)) === index
+          );
         if (active) setFyersExpiryDates(eligibleExpiries.map((item: { date: string }) => item.date));
         const requestedExpiry = selectedExpiryForLiveRef.current;
         const eligibleExpiry = eligibleExpiries.find((item: { date: string }) => item.date === requestedExpiry) || eligibleExpiries[0];
@@ -571,7 +574,13 @@ export const NiftyOptionsScannerView: React.FC = () => {
     });
   }, [history, todayKey]);
   // Expiry choices remain available after market close from the latest saved EOD chain.
-  const expiries = useMemo(() => Array.from(new Set([...fyersExpiryDates, ...freshLiveRows.map(r => r.expiry), ...archivedRows.map(r => r.expiry)].filter(isEligiblePositionalExpiry))).sort().slice(0, 5), [fyersExpiryDates, freshLiveRows, archivedRows, todayKey]);
+  const expiries = useMemo(() => {
+    const all = Array.from(new Set([...fyersExpiryDates, ...freshLiveRows.map(r => r.expiry), ...archivedRows.map(r => r.expiry)].filter(isEligiblePositionalExpiry))).sort();
+    // One nearest expiry per bucket keeps Next Week through 5+ Weeks selectable.
+    return all.filter((expiry, index) =>
+      all.findIndex(candidate => getExpiryBucket(candidate) === getExpiryBucket(expiry)) === index
+    );
+  }, [fyersExpiryDates, freshLiveRows, archivedRows, todayKey]);
   const groupExpiries = useMemo(() => {
     // Classify every expiry by its actual calendar distance, not by its position in the uploaded file.
     return expiries.filter(expiry => getExpiryBucket(expiry) === expiryGroup);
@@ -1104,6 +1113,8 @@ export const NiftyOptionsScannerView: React.FC = () => {
           </select>
         </div>
       </div>
+      {!groupExpiries.length && <p className="mt-3 rounded-lg border border-amber-300/20 bg-amber-300/5 p-3 text-xs text-amber-100">या expiry गटासाठी सध्या eligible expiry उपलब्ध नाही. FYERS expiry list किंवा saved EOD snapshot मध्ये त्या गटाची expiry आल्यावर ती इथे दिसेल.</p>}
+      {groupExpiries.length > 0 && !chain.length && <p className="mt-3 rounded-lg border border-amber-300/20 bg-amber-300/5 p-3 text-xs text-amber-100">Expiry {selectedExpiry} निवडली आहे, पण तिचा option-chain data उपलब्ध नाही. दुसऱ्या expiry चा data दाखवलेला नाही. Market hours मध्ये REFRESH NOW करा किंवा त्या expiry चा EOD snapshot येण्याची वाट पाहा.</p>}
       <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-slate-700 bg-[#080f1b] px-3 py-2 text-[11px]">
         <span className="font-bold text-slate-300">Selected Expiry Data Source:</span>
         <span className={'rounded-md px-2 py-1 font-black ' + (selectedExpirySource.source === 'FYERS LIVE' ? 'bg-emerald-300/15 text-emerald-300' : selectedExpirySource.source === 'CSV IMPORT' || selectedExpirySource.source === 'HISTORICAL SNAPSHOT' ? 'bg-amber-300/15 text-amber-300' : 'bg-slate-500/20 text-slate-300')}>{selectedExpirySource.source}</span>
