@@ -1236,6 +1236,64 @@ export default {
     const requestedUsageFeature = request.headers.get('x-finova-feature') || '';
     const usageFeature = ['nifty-options-scanner', 'moti-tradex'].includes(requestedUsageFeature) ? requestedUsageFeature : 'shared-market-data';
 
+    if (url.pathname === '/api/fii-dii' && request.method === 'GET') {
+      const authorizedUserId = await authorizeFinovaUser(request, env);
+      if (!authorizedUserId) return response({ error: 'Sign in with an approved MOTI Finova account to continue.' }, 401, origin);
+      try {
+        await env.MOTI_DB.prepare("CREATE TABLE IF NOT EXISTS moti_fii_dii_cache (id TEXT PRIMARY KEY, payload_json TEXT NOT NULL, updated_at TEXT NOT NULL)").run();
+        const cached = await env.MOTI_DB.prepare("SELECT payload_json, updated_at FROM moti_fii_dii_cache WHERE id='latest'").first().catch(()=>null);
+        if (cached && Date.now()-new Date(cached.updated_at).getTime()<30*60*1000) {
+          return response({ ...JSON.parse(cached.payload_json), cacheStatus:'CACHED', cacheUpdatedAt:cached.updated_at },200,origin);
+        }
+        const headers = {
+          'user-agent':'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+          'accept':'application/json, text/plain, */*',
+          'accept-language':'en-US,en;q=0.9',
+          'referer':'https://www.nseindia.com/reports/fii-dii'
+        };
+        const cookieJar = new Map();
+        const absorbCookies = (res) => {
+          const list = typeof res.headers.getSetCookie === 'function' ? res.headers.getSetCookie() : [res.headers.get('set-cookie')||''];
+          for (const line of list) {
+            const first = String(line).split(';')[0];
+            const eq = first.indexOf('=');
+            if (eq>0) cookieJar.set(first.slice(0,eq).trim(),first.slice(eq+1).trim());
+          }
+        };
+        const home = await fetch('https://www.nseindia.com/',{headers,redirect:'follow'});
+        absorbCookies(home);
+        const report = await fetch('https://www.nseindia.com/reports/fii-dii',{headers:{...headers,cookie:[...cookieJar].map(([k,v])=>k+'='+v).join('; ')},redirect:'follow'});
+        absorbCookies(report);
+        const upstream = await fetch('https://www.nseindia.com/api/fiidiiTradeReact',{headers:{...headers,cookie:[...cookieJar].map(([k,v])=>k+'='+v).join('; ')},cf:{cacheTtl:0}});
+        if(!upstream.ok) throw new Error('NSE FII/DII API HTTP '+upstream.status);
+        const rows = await upstream.json();
+        if(!Array.isArray(rows)) throw new Error('NSE FII/DII response format changed');
+        const valid = rows.map(row=>{
+          const category=String(row.category||'').toUpperCase();
+          const dateRaw=String(row.date||'');
+          const m=dateRaw.match(/^(\d{1,2})-([A-Za-z]{3})-(\d{4})$/);
+          const months=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+          const date=m?m[3]+'-'+String(months.findIndex(x=>x.toLowerCase()===m[2].toLowerCase())+1).padStart(2,'0')+'-'+m[1].padStart(2,'0'):dateRaw;
+          const buy=Number(row.buyValue),sell=Number(row.sellValue),net=Number(row.netValue);
+          if(!date||!Number.isFinite(buy)||!Number.isFinite(sell)||!Number.isFinite(net))return null;
+          const type=category.startsWith('FII')?'FII':category.startsWith('DII')?'DII':null;
+          return type?{type,date,buy,sell,net}:null;
+        }).filter(Boolean);
+        if(!valid.length) throw new Error('NSE returned no valid FII/DII rows');
+        const dates=valid.map(x=>x.date).sort();
+        const latestDate=dates[dates.length-1];
+        const latest=valid.filter(x=>x.date===latestDate);
+        const payload={date:latestDate,flows:latest,source:'NSE India · Capital Market Segment',provisional:true,updatedAt:new Date().toISOString(),note:'Daily cash-market data published after market close; provisional and subject to revision.'};
+        const updatedAt=payload.updatedAt;
+        await env.MOTI_DB.prepare("INSERT INTO moti_fii_dii_cache (id,payload_json,updated_at) VALUES ('latest',?1,?2) ON CONFLICT(id) DO UPDATE SET payload_json=excluded.payload_json,updated_at=excluded.updated_at").bind(JSON.stringify(payload),updatedAt).run();
+        return response(payload,200,origin);
+      } catch(error) {
+        const cached = await env.MOTI_DB.prepare("SELECT payload_json, updated_at FROM moti_fii_dii_cache WHERE id='latest'").first().catch(()=>null);
+        if(cached) return response({ ...JSON.parse(cached.payload_json),status:'STALE_CACHE',cacheUpdatedAt:cached.updated_at,warning:'NSE refresh failed; showing previously saved verified data.' },200,origin);
+        return response({error:'FII/DII data fetch failed.',details:String(error?.message||error)},502,origin);
+      }
+    }
+
     if (url.pathname === '/api/global-markets' && request.method === 'GET') {
       const authorizedUserId = await authorizeFinovaUser(request, env);
       if (!authorizedUserId) return response({ error: 'Sign in with an approved MOTI Finova account to continue.' }, 401, origin);
