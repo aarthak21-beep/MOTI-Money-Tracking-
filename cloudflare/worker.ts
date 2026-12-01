@@ -1240,7 +1240,7 @@ export default {
       const authorizedUserId = await authorizeFinovaUser(request, env);
       if (!authorizedUserId) return response({ error: 'Sign in with an approved MOTI Finova account to continue.' }, 401, origin);
       const instruments = [
-        ['India','NIFTY 50','^NSEI'],['India','SENSEX','^BSESN'],['India','NIFTY BANK','^NSEBANK'],['India','NIFTY IT','^CNXIT'],['India','NIFTY MIDCAP 100','^CNXMIDCAP'],
+        ['India','NIFTY 50','^NSEI'],['India','GIFT NIFTY','GIFT.NS'],['India','SENSEX','^BSESN'],['India','NIFTY BANK','^NSEBANK'],['India','NIFTY IT','^CNXIT'],['India','NIFTY MIDCAP 100','^CNXMIDCAP'],
         ['USA','S&P 500','^GSPC'],['USA','NASDAQ 100','^NDX'],['USA','Dow Jones','^DJI'],['USA','Russell 2000','^RUT'],['USA','VIX','^VIX'],
         ['Europe','FTSE 100','^FTSE'],['Europe','DAX 40','^GDAXI'],['Europe','CAC 40','^FCHI'],['Europe','EURO STOXX 50','^STOXX50E'],
         ['China','Shanghai Composite','000001.SS'],['China','CSI 300','000300.SS'],['China','Shenzhen Composite','399001.SZ'],
