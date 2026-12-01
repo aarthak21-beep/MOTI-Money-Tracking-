@@ -547,7 +547,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
     const timestamps = chain.map(r => r.sourceUpdatedAt || '').filter(Boolean).sort();
     const source = chain[0]?.source;
     const updatedAt = timestamps[timestamps.length - 1] || '';
-    const ageMs = updatedAt ? Date.now() - new Date(updatedAt).getTime() : Number.POSITIVE_INFINITY;
+    const ageMs = updatedAt ? liveFreshnessNow - new Date(updatedAt).getTime() : Number.POSITIVE_INFINITY;
     const storedSpotSource = chain[0]?.spotSource;
     const spotSource = source === 'HISTORICAL SNAPSHOT' ? 'OLD DATA' : ageMs > LIVE_DATA_MAX_AGE_MS ? 'OLD DATA' : storedSpotSource || (source === 'CSV IMPORT' ? 'CSV IMPORT' : source === 'FYERS LIVE' ? 'FYERS LIVE' : 'OLD DATA');
     return { source: source || 'LEGACY / UNKNOWN', updatedAt, spotSource };
@@ -691,7 +691,8 @@ export const NiftyOptionsScannerView: React.FC = () => {
           const thresholdsMet = Math.abs(priceChangePct) >= 0.25 && Math.abs(oiChangePct) >= 1;
           const strength = !hasPriorSnapshot ? 'UNCONFIRMED' : signal === 'NO CLEAR CHANGE' ? 'NO CLEAR CHANGE' : !thresholdsMet || option.volume <= 0 ? 'WEAK' : strengthScore >= 75 && volumeConfirmed ? 'STRONG' : strengthScore >= 50 ? 'MEDIUM' : 'WEAK';
           const alignedMomentum = signal === 'LONG BUILDUP' || signal === 'SHORT COVERING';
-          const liveDataFresh = Boolean(option.sourceUpdatedAt && Date.now() - new Date(option.sourceUpdatedAt).getTime() <= LIVE_DATA_MAX_AGE_MS);
+          const optionAge = option.sourceUpdatedAt ? liveFreshnessNow - new Date(option.sourceUpdatedAt).getTime() : Number.POSITIVE_INFINITY;
+          const liveDataFresh = optionAge >= 0 && optionAge <= LIVE_DATA_MAX_AGE_MS;
           const decision = !liveDataFresh || !hasPriorSnapshot || bias === 'WAIT' || !volumeConfirmed || !spreadValid || !ivValid || !alignedMomentum || score < 75 ? ((spreadPct !== null && spreadPct > 3) || (option.iv && option.iv > 60) ? 'AVOID' : 'WAIT') : 'BUY';
           return { ...option, bias, score, distance, signal, hasPriorSnapshot, priceChangePct, oiChangePct, medianVolume, volumeConfirmed, strength, strengthScore, spreadPct, spreadValid, ivValid, decision, intradayCompared: Boolean(liveOld) };
         }).sort((a, b) => b.score - a.score).slice(0, 3).map(option => ({ ...option, expiry }));
@@ -836,7 +837,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
   const vwapFresh = Boolean(futuresVwap && Date.now() - (futuresVwap.lastCandleAt + 60) * 1000 >= 0 && Date.now() - (futuresVwap.lastCandleAt + 60) * 1000 <= 180_000);
   const vwapSpotFresh = selectedExpirySource.spotSource === 'FYERS LIVE' && Boolean(selectedExpirySource.updatedAt) && Date.now() - new Date(selectedExpirySource.updatedAt).getTime() >= 0 && Date.now() - new Date(selectedExpirySource.updatedAt).getTime() <= LIVE_DATA_MAX_AGE_MS;
   const marketContext = useMemo(() => {
-    const now = Date.now();
+    const now = liveFreshnessNow;
     const chainTimes = chain.map(row => row.sourceUpdatedAt ? new Date(row.sourceUpdatedAt).getTime() : 0);
     const chainFresh = selectedExpirySource.source === 'FYERS LIVE' && chain.length > 0 && chainTimes.every(ts => ts > 0 && now - ts >= 0 && now - ts <= LIVE_DATA_MAX_AGE_MS);
     const spotFresh = chainFresh && selectedExpirySource.spotSource === 'FYERS LIVE' && summary.spot > 0;
@@ -867,7 +868,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
       maxPainText: maxPainAnalytics.ready ? '₹' + fmt(maxPainAnalytics.maxPain) + ' · Spot पासून ' + (maxPainAnalytics.gap > 0 ? '+' : '') + fmt(maxPainAnalytics.gap) + ' pts' : 'Unavailable / stale',
       vixText: vixFresh && indiaVix ? indiaVix.value.toFixed(2) + ' · volatility only' : 'Unavailable / stale'
     };
-  }, [chain, selectedExpirySource, summary, maxPainAnalytics, indiaVix, futuresBuildup, vwapFresh, vwapSpotFresh, futuresVwap]);
+  }, [chain, selectedExpirySource, summary, maxPainAnalytics, indiaVix, futuresBuildup, vwapFresh, vwapSpotFresh, futuresVwap, liveFreshnessNow]);
   const clearData = () => {
     if (window.confirm('Saved NIFTY option-chain data delete करायचा?')) {
       void (async () => { try { await deleteScannerData('nifty-options'); setRows([]); localStorage.removeItem(STORAGE_KEY); setMessage('Option-chain data clear केला.'); } catch (e) { setError(e instanceof Error ? e.message : 'Cloud delete failed.'); } })();
