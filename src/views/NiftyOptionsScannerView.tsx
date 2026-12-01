@@ -968,18 +968,20 @@ export const NiftyOptionsScannerView: React.FC = () => {
       <p className="mt-2 max-w-3xl text-sm text-slate-300">Positional Scanner · या आठवड्याची expiry वगळली आहे. पुढील 1, 2, 3 किंवा 4 आठवड्यांतील expiry स्वतंत्रपणे निवडा; त्यापुढील expiry 5+ Weeks मध्ये दिसेल. OI हे positioning data आहे; ते एकटे buy signal नाही.</p>
       <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
         {[
-          { label: 'NIFTY 50', quote: marketQuotes?.['NSE:NIFTY50-INDEX'] },
-          { label: 'NIFTY FUT · Near Month', quote: marketQuotes?.niftyFuture }
+          { label: 'NIFTY 50', quote: marketQuotes?.['NSE:NIFTY50-INDEX'], fallbackLtp: summary.spot, fallbackLabel: 'LAST EOD OPTION-CHAIN SPOT' },
+          { label: 'NIFTY FUT · Near Month', quote: marketQuotes?.niftyFuture, fallbackLtp: 0, fallbackLabel: '' }
         ].map(item => {
           const q = item.quote;
+          const usingFallback = !q?.ltp && item.fallbackLtp > 0;
           const change = Number(q?.change || 0);
           const positive = change >= 0;
           return <div key={item.label} className="rounded-xl border border-white/10 bg-[#080f1b] p-3">
             <div className="flex items-center justify-between gap-2">
               <p className="text-xs font-bold text-cyan-300">{item.label}</p>
-              <span className={'text-[10px] font-bold ' + (q ? (positive ? 'text-emerald-300' : 'text-rose-300') : 'text-slate-500')}>{q ? (positive ? '+' : '') + change.toFixed(2) + ' (' + (Number(q.changePercent || 0) >= 0 ? '+' : '') + Number(q.changePercent || 0).toFixed(2) + '%)' : '—'}</span>
+              <span className={'text-[10px] font-bold ' + (q ? (positive ? 'text-emerald-300' : 'text-rose-300') : 'text-slate-500')}>{q ? (positive ? '+' : '') + change.toFixed(2) + ' (' + (Number(q.changePercent || 0) >= 0 ? '+' : '') + Number(q.changePercent || 0).toFixed(2) + '%)' : usingFallback ? 'ARCHIVED' : '—'}</span>
             </div>
-            <p className="mt-1 text-xl font-black text-white">{q?.ltp != null ? '₹' + fmt(Number(q.ltp)) : 'Waiting for FYERS'}</p>
+            <p className="mt-1 text-xl font-black text-white">{q?.ltp != null ? '₹' + fmt(Number(q.ltp)) : usingFallback ? '₹' + fmt(item.fallbackLtp) : 'Waiting for FYERS'}</p>
+            {usingFallback && <p className="mt-1 text-[10px] text-amber-200">{item.fallbackLabel} · historical, not live</p>}
             {item.label.includes('FUT') && q?.expiry && <p className="mt-1 text-[10px] text-slate-400">Expiry: {q.expiry}</p>}
           </div>;
         })}
