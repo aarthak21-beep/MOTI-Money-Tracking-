@@ -371,13 +371,16 @@ export const NiftyOptionsScannerView: React.FC = () => {
           const expiry = eligibleExpiries[expiryIndex];
           if (expiryIndex > 0) await new Promise(resolve => window.setTimeout(resolve, 450));
           let chainData = firstBody.data;
+          let chainLotSize = Number(firstBody.lotSize || 0);
           if (firstExpiry !== expiry.date) {
             const params = new URLSearchParams({ index: 'NIFTY', strikecount: '50', timestamp: expiry.timestamp });
             const response = await fetch(`${workerUrl}/api/fyers/option-chain?${params.toString()}`, { headers, cache: 'no-store' });
             const body = await response.json();
             if (!response.ok) throw new Error(body.error || `NIFTY ${expiry.date} expiry request failed.`);
             chainData = body.data;
+            chainLotSize = Number(body.lotSize || 0);
           }
+          if (expiry.date === (requestedExpiry || eligibleExpiries[0]?.date) && chainLotSize > 0) setLotSize(chainLotSize);
           const spotQuote = Number(quoteBody.quotes?.['NSE:NIFTY50-INDEX']?.ltp || 0);
           const chainUnderlyingSpot = Number(chainData?.underlyingValue || 0);
           const rawOptions = Array.isArray(chainData?.optionsChain) ? chainData.optionsChain : [];
