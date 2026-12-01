@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Plus, Trash2, Wallet, TrendingUp, BriefcaseBusiness, IndianRupee, Link2, RefreshCw, FileDown } from 'lucide-react';
 import { CLOUD_WORKER_URL, getCloudSessionToken } from '../services/pinAuth';
+import { GlobalMarketsPanel } from '../components/GlobalMarketsPanel';
 
 type Holding = { id: string; symbol: string; buyPrice: number; quantity: number; currentPrice: number };
 type OptionTrade = { id: string; index: 'NIFTY' | 'BANKNIFTY' | 'SENSEX'; side: 'CE' | 'PE'; strike: number; expiry: string; premium: number; currentPremium: number; lots: number; lotSize: number; status?: 'OPEN' | 'CLOSED'; exitPremium?: number; closedAt?: string; strategy?: string; entryNote?: string; exitNote?: string };
@@ -533,6 +534,8 @@ export const MotiTradexView: React.FC = () => {
       {quoteError && <p role="alert" className="mt-3 text-xs text-rose-300">{quoteError}</p>}
       {quoteUpdatedAt && <p className="mt-3 text-[11px] text-slate-500">Last checked: {new Date(quoteUpdatedAt).toLocaleString('en-IN')} · Auto refresh: 60 sec</p>}
     </section>
+
+    <GlobalMarketsPanel />
 
     <section className="rounded-2xl border border-cyan-300/20 bg-[#0d1527] p-4 sm:p-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
