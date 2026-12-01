@@ -1236,6 +1236,51 @@ export default {
     const requestedUsageFeature = request.headers.get('x-finova-feature') || '';
     const usageFeature = ['nifty-options-scanner', 'moti-tradex'].includes(requestedUsageFeature) ? requestedUsageFeature : 'shared-market-data';
 
+    if (url.pathname === '/api/global-markets' && request.method === 'GET') {
+      const authorizedUserId = await authorizeFinovaUser(request, env);
+      if (!authorizedUserId) return response({ error: 'Sign in with an approved MOTI Finova account to continue.' }, 401, origin);
+      const instruments = [
+        ['India','NIFTY 50','^NSEI'],['India','SENSEX','^BSESN'],['India','NIFTY BANK','^NSEBANK'],['India','NIFTY IT','^CNXIT'],['India','NIFTY MIDCAP 100','^CNXMIDCAP'],
+        ['USA','S&P 500','^GSPC'],['USA','NASDAQ 100','^NDX'],['USA','Dow Jones','^DJI'],['USA','Russell 2000','^RUT'],['USA','VIX','^VIX'],
+        ['Europe','FTSE 100','^FTSE'],['Europe','DAX 40','^GDAXI'],['Europe','CAC 40','^FCHI'],['Europe','EURO STOXX 50','^STOXX50E'],
+        ['China','Shanghai Composite','000001.SS'],['China','CSI 300','000300.SS'],['China','Shenzhen Composite','399001.SZ'],
+        ['Hong Kong','Hang Seng','^HSI'],['Japan','Nikkei 225','^N225'],['Japan','TOPIX','^TOPX'],
+        ['South Korea','KOSPI','^KS11'],['Taiwan','Taiwan Weighted','^TWII'],['Australia','ASX 200','^AXJO'],['Singapore','STI','^STI']
+      ];
+      try {
+        const cached = await env.MOTI_DB.prepare("SELECT payload_json, updated_at FROM nifty_global_markets_cache WHERE id='global'").first().catch(()=>null);
+        if (cached && Date.now()-new Date(cached.updated_at).getTime()<300000) {
+          return response({ ...JSON.parse(cached.payload_json), cacheStatus:'CACHED', cacheUpdatedAt:cached.updated_at },200,origin);
+        }
+        const quotes = await Promise.all(instruments.map(async ([region,name,symbol]) => {
+          try {
+            const target = 'https://query1.finance.yahoo.com/v8/finance/chart/'+encodeURIComponent(symbol)+'?range=5d&interval=1d';
+            const upstream = await fetch(target,{headers:{'user-agent':'Mozilla/5.0','accept':'application/json'},cf:{cacheTtl:120}});
+            if(!upstream.ok) throw new Error('Provider HTTP '+upstream.status);
+            const body = await upstream.json();
+            const result = body?.chart?.result?.[0];
+            if(!result) throw new Error(body?.chart?.error?.description || 'No quote data');
+            const meta=result.meta||{};
+            const quote=result.indicators?.quote?.[0]||{};
+            const closes=(quote.close||[]).filter(v=>Number.isFinite(Number(v)));
+            const price=Number(closes[closes.length-1] ?? meta.regularMarketPrice);
+            const previous=Number(meta.chartPreviousClose ?? meta.previousClose ?? closes[closes.length-2]);
+            if(!(price>0)) throw new Error('No valid last price');
+            const marketState=String(meta.marketState||'').toUpperCase();
+            const status=marketState==='REGULAR'?'DELAYED':'LAST CLOSE';
+            const change=Number.isFinite(previous)&&previous>0?price-previous:null;
+            return {region,name,symbol,price,previousClose:Number.isFinite(previous)&&previous>0?previous:null,change,changePercent:change!==null?change/previous*100:null,currency:meta.currency||'',status,marketState,quoteTime:result.timestamp?.length?new Date(result.timestamp[result.timestamp.length-1]*1000).toISOString():null};
+          } catch(error) { return {region,name,symbol,price:null,status:'UNAVAILABLE',error:String(error?.message||error)}; }
+        }));
+        const payload={quotes,provider:'Yahoo Finance chart data',updatedAt:new Date().toISOString(),note:'Indicative market data; may be delayed. LAST CLOSE means latest completed daily close.'};
+        await env.MOTI_DB.prepare("CREATE TABLE IF NOT EXISTS nifty_global_markets_cache (id TEXT PRIMARY KEY,payload_json TEXT NOT NULL,updated_at TEXT NOT NULL)").run();
+        await env.MOTI_DB.prepare("INSERT INTO nifty_global_markets_cache (id,payload_json,updated_at) VALUES ('global',?1,?2) ON CONFLICT(id) DO UPDATE SET payload_json=excluded.payload_json,updated_at=excluded.updated_at").bind(JSON.stringify(payload),payload.updatedAt).run();
+        return response(payload,200,origin);
+      } catch(error) {
+        return response({error:'Global market data fetch failed.',details:String(error?.message||error)},502,origin);
+      }
+    }
+
     if (url.pathname === '/api/fyers/quote' && request.method === 'GET') {
       try {
         await env.MOTI_DB.prepare(`CREATE TABLE IF NOT EXISTS nifty_market_quote_cache (id TEXT PRIMARY KEY, payload_json TEXT NOT NULL, updated_at TEXT NOT NULL)`).run();
