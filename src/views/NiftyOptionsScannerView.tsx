@@ -269,6 +269,9 @@ export const NiftyOptionsScannerView: React.FC = () => {
   const manualLiveRefreshRef = useRef<(() => void) | null>(null);
   const [fyersExpiryDates, setFyersExpiryDates] = useState<string[]>([]);
   const [liveDiagnostics, setLiveDiagnostics] = useState<Record<string, string>>({ chain: 'Waiting for refresh', quote: 'Waiting for refresh', vwap: 'Waiting for refresh', buildup: 'Waiting for refresh' });
+  const [marketQuotes, setMarketQuotes] = useState<any>(null);
+  const [marketQuoteError, setMarketQuoteError] = useState('');
+  const [marketQuoteBusy, setMarketQuoteBusy] = useState(false);
   const [indiaVix, setIndiaVix] = useState<{ value: number; updatedAt: string } | null>(null);
   const [futuresVwap, setFuturesVwap] = useState<{ value: number; symbol: string; updatedAt: string; lastCandleAt: number } | null>(null);
   const [futuresBuildup, setFuturesBuildup] = useState<{ symbol: string; ltp: number; priceChange: number; priceChangePct: number; oi: number; previousOi: number; oiChange: number; oiChangePct: number; classification: string; label: string; lastTradeAt: number } | null>(null);
@@ -276,6 +279,30 @@ export const NiftyOptionsScannerView: React.FC = () => {
   const liveRequestBusy = useRef(false);
   const lastLiveRequestKey = useRef('');
   const selectedExpiryForLiveRef = useRef('');
+
+  const refreshMarketQuotes = async () => {
+    if (marketQuoteBusy) return;
+    setMarketQuoteBusy(true);
+    try {
+      const jwt = await getCloudSessionToken();
+      const response = await fetch(`${CLOUD_WORKER_URL}/api/fyers/quote`, {
+        headers: { authorization: `Bearer ${jwt}`, 'x-finova-feature': 'nifty-options-scanner' },
+        cache: 'no-store'
+      });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.error || 'Market index quotes unavailable.');
+      setMarketQuotes({ ...(body.quotes || {}), niftyFuture: body.niftyFuture || null, updatedAt: body.updatedAt || new Date().toISOString() });
+      setMarketQuoteError(body.niftyFutureError || '');
+    } catch (e) {
+      setMarketQuoteError(e instanceof Error ? e.message : 'Market index quotes unavailable.');
+    } finally { setMarketQuoteBusy(false); }
+  };
+
+  useEffect(() => {
+    void refreshMarketQuotes();
+    const timer = window.setInterval(() => { void refreshMarketQuotes(); }, 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   // NIFTY Options Scanner: cloud-backed FYERS refresh every minute during NSE market hours.
   // Browser timers can pause when the tab is suspended; the next eligible check catches up.
@@ -849,6 +876,31 @@ export const NiftyOptionsScannerView: React.FC = () => {
       <div className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-[0.2em] text-cyan-300"><Activity className="h-4 w-4" /> MOTI · Separate Options Module</div>
       <h1 className="mt-3 text-2xl font-black text-white sm:text-3xl">NIFTY Options Positional Scanner</h1>
       <p className="mt-2 max-w-3xl text-sm text-slate-300">Positional Scanner · या आठवड्याची expiry वगळली आहे. पुढील 1, 2, 3 किंवा 4 आठवड्यांतील expiry स्वतंत्रपणे निवडा; त्यापुढील expiry 5+ Weeks मध्ये दिसेल. OI हे positioning data आहे; ते एकटे buy signal नाही.</p>
+      <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+        {[
+          { label: 'NIFTY 50', quote: marketQuotes?.['NSE:NIFTY50-INDEX'] },
+          { label: 'NIFTY FUT · Near Month', quote: marketQuotes?.niftyFuture }
+        ].map(item => {
+          const q = item.quote;
+          const change = Number(q?.change || 0);
+          const positive = change >= 0;
+          return <div key={item.label} className="rounded-xl border border-white/10 bg-[#080f1b] p-3">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-xs font-bold text-cyan-300">{item.label}</p>
+              <span className={'text-[10px] font-bold ' + (q ? (positive ? 'text-emerald-300' : 'text-rose-300') : 'text-slate-500')}>{q ? (positive ? '+' : '') + change.toFixed(2) + ' (' + (Number(q.changePercent || 0) >= 0 ? '+' : '') + Number(q.changePercent || 0).toFixed(2) + '%)' : '—'}</span>
+            </div>
+            <p className="mt-1 text-xl font-black text-white">{q?.ltp != null ? '₹' + fmt(Number(q.ltp)) : 'Waiting for FYERS'}</p>
+            {item.label.includes('FUT') && q?.expiry && <p className="mt-1 text-[10px] text-slate-400">Expiry: {q.expiry}</p>}
+          </div>;
+        })}
+      </div>
+      <div className="mt-2 flex flex-wrap items-center gap-2 text-[10px] text-slate-400">
+        <span>{marketQuoteBusy ? 'Updating market quotes…' : marketQuotes?.updatedAt ? 'Last updated: ' + new Date(marketQuotes.updatedAt).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata' }) : 'Market quotes not loaded'}</span>
+        <button type="button" onClick={() => void refreshMarketQuotes()} disabled={marketQuoteBusy} className="rounded border border-cyan-300/30 px-2 py-1 font-bold text-cyan-200 disabled:opacity-50">↻ Refresh indices</button>
+        {marketQuoteError && <span className="text-amber-300">{marketQuoteError}</span>}
+        <span>· Auto refresh every 1 min during page open</span>
+      </div>
+
       <div className="mt-3 rounded-xl border border-cyan-300/20 bg-[#080f1b] px-3 py-2 text-[11px] text-cyan-100">
         <div className="flex flex-wrap items-center justify-between gap-2"><span className="font-bold">🟢 LIVE DATA · FYERS Auto Refresh · 1 min · 09:15–15:30 IST</span><div className="flex flex-wrap items-center gap-2"><span className="flex flex-col gap-1"><span className="text-slate-300">{connectionStatus}</span><span>{liveStatus}</span></span><button type="button" onClick={() => manualLiveRefreshRef.current?.()} disabled={manualRefreshing || connectionStatus !== 'FYERS CONNECTED'} className="rounded-lg border border-cyan-300/40 bg-cyan-300/10 px-3 py-2 text-[10px] font-bold text-cyan-100 hover:bg-cyan-300/20 disabled:cursor-not-allowed disabled:opacity-40">{manualRefreshing ? 'REFRESHING…' : '↻ REFRESH NOW'}</button></div></div>
         {liveUpdatedAt && <p className="mt-1 text-[10px] text-slate-400">Last response: {new Date(liveUpdatedAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })} · Cloud saved</p>}
