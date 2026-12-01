@@ -1,5 +1,30 @@
 const SCANNERS = new Set(['swing', 'nifty-options', 'smart-money']);
 
+// FYERS Symbol Master is the authoritative source for the current NIFTY F&O lot size.
+// Keep it in the Worker isolate for 12 hours to avoid downloading the large master on every refresh.
+let niftyFoMasterCache = { fetchedAt: 0, records: null };
+async function getNiftyOptionLotSize(expiryDate) {
+  const now = Date.now();
+  if (!niftyFoMasterCache.records || now - niftyFoMasterCache.fetchedAt > 12 * 60 * 60 * 1000) {
+    const masterResponse = await fetch('https://public.fyers.in/sym_details/NSE_FO_sym_master.json', { cf: { cacheTtl: 43200 } });
+    if (!masterResponse.ok) throw new Error('FYERS NSE F&O Symbol Master unavailable.');
+    const master = await masterResponse.json();
+    niftyFoMasterCache = { fetchedAt: now, records: master };
+  }
+  const targetDay = String(expiryDate || '').slice(0, 10);
+  if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(targetDay)) return 0;
+  const records = Object.values(niftyFoMasterCache.records || {});
+  const match = records.find(item => {
+    const underlying = String(item.underSym || item.underlying || '').toUpperCase();
+    const optionType = String(item.optType || '').toUpperCase();
+    const expiryRaw = Number(item.expiryDate || 0);
+    if (underlying !== 'NIFTY' || !['CE', 'PE'].includes(optionType) || !(expiryRaw > 0)) return false;
+    const expiryDay = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(expiryRaw * 1000));
+    return expiryDay === targetDay && Number(item.minLotSize) > 0;
+  });
+  return match ? Number(match.minLotSize) : 0;
+}
+
 function normalizeSwingDate(value) {
   const raw = String(value ?? '').trim();
   let m = raw.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$/);
@@ -1358,10 +1383,18 @@ export default {
         await env.MOTI_DB.prepare(
           'INSERT INTO moti_fyers_option_chain_cache (index_key, data_json, updated_at) VALUES (?1, ?2, ?3) ON CONFLICT(index_key) DO UPDATE SET data_json = excluded.data_json, updated_at = excluded.updated_at'
         ).bind(indexKey, JSON.stringify(chainBody.data), updatedAt).run();
+        const requestedExpiryDate = timestamp
+          ? new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(Number(timestamp) * 1000))
+          : String(chainBody.data.expiryData?.[0]?.date || '').split('-').reverse().join('-');
+        let lotSize = 0;
+        try { lotSize = await getNiftyOptionLotSize(requestedExpiryDate); } catch (error) {
+          console.warn('FYERS NIFTY lot-size lookup failed:', String(error?.message || error));
+        }
         return response({
           index: indexKey,
           symbol,
           data: chainBody.data,
+          lotSize,
           updatedAt,
           connectedAt: row.connected_at
         }, 200, origin);
