@@ -591,6 +591,26 @@ async function runNiftyEodSnapshot(env) {
 export default {
   async scheduled(controller, env, ctx) {
     ctx.waitUntil((async () => {
+      if (controller.cron === '10 10 * * 1-5') {
+        try {
+          await runNiftyEodSnapshot(env);
+        } catch (error) {
+          try {
+            await env.MOTI_DB.prepare(`CREATE TABLE IF NOT EXISTS nifty_options_eod_runs (
+              id INTEGER PRIMARY KEY AUTOINCREMENT, snapshot_date TEXT NOT NULL,
+              ran_at TEXT NOT NULL, status TEXT NOT NULL, summary_json TEXT NOT NULL
+            )`).run();
+            const ranAt = new Date().toISOString();
+            const date = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+            const summary = { ranAt, status: 'failed', errors: [String(error?.message || error)] };
+            await env.MOTI_DB.prepare(
+              'INSERT INTO nifty_options_eod_runs (snapshot_date, ran_at, status, summary_json) VALUES (?1, ?2, ?3, ?4)'
+            ).bind(date, ranAt, 'failed', JSON.stringify(summary)).run();
+          } catch (logError) { console.error('NIFTY EOD failure logging failed:', logError); }
+          console.error('NIFTY EOD snapshot failed:', error);
+        }
+        return;
+      }
       try {
         // Saturday 07:30 IST cron imports the previous completed Monday-Friday.
         await runWeeklyNseImport(env);
