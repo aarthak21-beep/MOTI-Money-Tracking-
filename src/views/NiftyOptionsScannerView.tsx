@@ -11,6 +11,14 @@ type OptionRow = {
 const STORAGE_KEY = 'moti_nifty_options_chain_v1';
 const HISTORY_KEY = 'moti_nifty_options_history_v1';
 const LIVE_DATA_MAX_AGE_MS = 3 * 60 * 1000; // Live scanner refreshes every minute; reject data older than three minutes.
+const MARKET_QUOTES_STORAGE_KEY = 'moti_nifty_last_market_quotes_v1';
+const isNseMarketHoursNow = () => {
+  const parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date());
+  const get = (key: string) => parts.find(part => part.type === key)?.value || '';
+  const weekday = get('weekday');
+  const minute = Number(get('hour')) * 60 + Number(get('minute'));
+  return ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'].includes(weekday) && minute >= 9 * 60 + 15 && minute < 15 * 60 + 30;
+};
 type DailySnapshot = { date: string; expiry?: string; spot: number; updatedAt?: string | null; source?: 'FYERS LIVE' | 'CSV IMPORT'; rows: Array<{ expiry: string; strike: number; type: 'CE' | 'PE'; ltp: number; oi: number; changeOi?: number; volume?: number; iv?: number }> };
 const normalize = (v: string) => v.toLowerCase().replace(/[^a-z0-9]/g, '');
 const number = (v?: string) => {
@@ -270,7 +278,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
   const manualLiveRefreshRef = useRef<(() => void) | null>(null);
   const [fyersExpiryDates, setFyersExpiryDates] = useState<string[]>([]);
   const [liveDiagnostics, setLiveDiagnostics] = useState<Record<string, string>>({ chain: 'Waiting for refresh', quote: 'Waiting for refresh', vwap: 'Waiting for refresh', buildup: 'Waiting for refresh' });
-  const [marketQuotes, setMarketQuotes] = useState<any>(null);
+  const [marketQuotes, setMarketQuotes] = useState<any>(() => { try { return JSON.parse(localStorage.getItem(MARKET_QUOTES_STORAGE_KEY) || 'null'); } catch { return null; } });
   const [marketQuoteError, setMarketQuoteError] = useState('');
   const [marketQuoteBusy, setMarketQuoteBusy] = useState(false);
   const [indiaVix, setIndiaVix] = useState<{ value: number; updatedAt: string } | null>(null);
@@ -283,7 +291,8 @@ export const NiftyOptionsScannerView: React.FC = () => {
   const selectedExpiryForLiveRef = useRef('');
 
   const refreshMarketQuotes = async () => {
-    if (marketQuoteRequestBusy.current) return;
+    // Keep the last successful market snapshot visible after NSE hours; do not replace it with an empty/stale response.
+    if (!isNseMarketHoursNow() || marketQuoteRequestBusy.current) return;
     marketQuoteRequestBusy.current = true;
     setMarketQuoteBusy(true);
     try {
@@ -294,7 +303,9 @@ export const NiftyOptionsScannerView: React.FC = () => {
       });
       const body = await response.json();
       if (!response.ok) throw new Error(body.error || 'Market index quotes unavailable.');
-      setMarketQuotes({ ...(body.quotes || {}), niftyFuture: body.niftyFuture || null, updatedAt: body.updatedAt || new Date().toISOString() });
+      const nextQuotes = { ...(body.quotes || {}), niftyFuture: body.niftyFuture || null, updatedAt: body.updatedAt || new Date().toISOString() };
+      setMarketQuotes(nextQuotes);
+      localStorage.setItem(MARKET_QUOTES_STORAGE_KEY, JSON.stringify(nextQuotes));
       setMarketQuoteError(body.niftyFutureError || '');
     } catch (e) {
       setMarketQuoteError(e instanceof Error ? e.message : 'Market index quotes unavailable.');
@@ -302,8 +313,8 @@ export const NiftyOptionsScannerView: React.FC = () => {
   };
 
   useEffect(() => {
-    void refreshMarketQuotes();
-    const timer = window.setInterval(() => { void refreshMarketQuotes(); }, 60_000);
+    if (isNseMarketHoursNow()) void refreshMarketQuotes();
+    const timer = window.setInterval(() => { if (isNseMarketHoursNow()) void refreshMarketQuotes(); }, 60_000);
     return () => window.clearInterval(timer);
   }, []);
 
@@ -920,12 +931,34 @@ export const NiftyOptionsScannerView: React.FC = () => {
           </div>;
         })}
       </div>
-      <div className="mt-2 flex flex-wrap items-center gap-2 text-[10px] text-slate-400">
-        <span>{marketQuoteBusy ? 'Updating market quotes…' : marketQuotes?.updatedAt ? 'Last updated: ' + new Date(marketQuotes.updatedAt).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata' }) : 'Market quotes not loaded'}</span>
-        <button type="button" onClick={() => void refreshMarketQuotes()} disabled={marketQuoteBusy} className="rounded border border-cyan-300/30 px-2 py-1 font-bold text-cyan-200 disabled:opacity-50">↻ Refresh indices</button>
-        {marketQuoteError && <span className="text-amber-300">{marketQuoteError}</span>}
-        <span>· Auto refresh every 1 min during page open</span>
-      </div>
+      {(() => {
+        const cash = Number(marketQuotes?.['NSE:NIFTY50-INDEX']?.ltp || 0);
+        const future = Number(marketQuotes?.niftyFuture?.ltp || 0);
+        const basis = cash > 0 && future > 0 ? future - cash : null;
+        const basisPct = basis !== null && cash > 0 ? basis / cash * 100 : null;
+        const updated = marketQuotes?.updatedAt ? new Date(marketQuotes.updatedAt) : null;
+        const quoteAgeMinutes = updated ? Math.max(0, (Date.now() - updated.getTime()) / 60000) : null;
+        const marketOpen = isNseMarketHoursNow();
+        const marketLabel = marketOpen ? 'LIVE MARKET · AUTO REFRESH 1 MIN' : 'MARKET CLOSED · LAST DATA';
+        const basisLabel = basis === null ? 'Basis unavailable' : (basis >= 0 ? '+' : '') + fmt(basis) + ' pts (' + (basisPct! >= 0 ? '+' : '') + basisPct!.toFixed(2) + '%)';
+        return <div className="mt-2 space-y-2">
+          <div className="flex flex-wrap items-center gap-2 text-[10px] text-slate-400">
+            <span>{marketQuoteBusy ? 'Updating market quotes…' : updated ? 'Last updated: ' + updated.toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata' }) : 'Market quotes not loaded'}</span>
+            <button type="button" onClick={() => void refreshMarketQuotes()} disabled={marketQuoteBusy || !marketOpen} className="rounded border border-cyan-300/30 px-2 py-1 font-bold text-cyan-200 disabled:opacity-50">↻ Refresh indices</button>
+            {marketQuoteError && <span className="text-amber-300">{marketQuoteError}</span>}
+            <span>· {marketLabel}</span>
+            {!marketOpen && quoteAgeMinutes !== null && <span>· Last quote {Math.floor(quoteAgeMinutes)} min old</span>}
+          </div>
+          <div className="rounded-xl border border-cyan-300/20 bg-[#080f1b] px-3 py-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-bold text-cyan-200">CASH–FUTURES BASIS · {marketQuotes?.niftyFuture?.expiry || 'NEAR MONTH'}</span>
+              <span className="text-sm font-black text-white">{basisLabel}</span>
+            </div>
+            <p className="mt-1 text-[10px] text-slate-400">Futures LTP − NIFTY 50 Cash LTP. Positive = premium; negative = discount. हा cost-of-carry आणि market positioning context आहे; standalone directional signal नाही.</p>
+            {!marketOpen && <p className="mt-1 text-[10px] font-bold text-amber-300">बाजार बंद आहे — शेवटचे यशस्वी Cash, Futures आणि Basis quotes जसेच्या तसे दाखवले आहेत; नवीन LIVE quote नाही.</p>}
+          </div>
+        </div>;
+      })() }
 
       <div className="mt-3 rounded-xl border border-cyan-300/20 bg-[#080f1b] px-3 py-2 text-[11px] text-cyan-100">
         <div className="flex flex-wrap items-center justify-between gap-2"><span className="font-bold">🟢 LIVE DATA · FYERS Auto Refresh · 1 min · 09:15–15:30 IST</span><div className="flex flex-wrap items-center gap-2"><span className="flex flex-col gap-1"><span className="text-slate-300">{connectionStatus}</span><span>{liveStatus}</span></span><button type="button" onClick={() => manualLiveRefreshRef.current?.()} disabled={manualRefreshing || connectionStatus !== 'FYERS CONNECTED'} className="rounded-lg border border-cyan-300/40 bg-cyan-300/10 px-3 py-2 text-[10px] font-bold text-cyan-100 hover:bg-cyan-300/20 disabled:cursor-not-allowed disabled:opacity-40">{manualRefreshing ? 'REFRESHING…' : '↻ REFRESH NOW'}</button></div></div>
