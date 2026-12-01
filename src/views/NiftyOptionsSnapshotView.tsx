@@ -27,6 +27,9 @@ export const NiftyOptionsSnapshotView: React.FC = () => {
   const [eodStatus, setEodStatus] = useState<any>(null);
   const [eodStatusError, setEodStatusError] = useState('');
   const [eodStatusLoading, setEodStatusLoading] = useState(false);
+  const [marketQuotes, setMarketQuotes] = useState<any>(null);
+  const [marketQuoteBusy, setMarketQuoteBusy] = useState(false);
+  const [marketQuoteError, setMarketQuoteError] = useState('');
   const refresh = async () => {
     setLoading(true); setError('');
     try {
@@ -187,6 +190,8 @@ export const NiftyOptionsSnapshotView: React.FC = () => {
     return prior ? { ...prior, rows: prior.rows.filter(r => r.expiry === selectedExpiry) } : undefined;
   }, [history, selectedDate, selectedExpiry]);
   const rows = selectedSnapshot?.rows || [];
+  const currentSpot = Number(marketQuotes?.['NSE:NIFTY50-INDEX']?.ltp || 0) || Number(selectedSnapshot?.spot || 0);
+  const comparisonRows = useMemo(() => currentSpot > 0 ? rows.filter(row => row.strike >= currentSpot - 1500 && row.strike <= currentSpot + 1500) : rows, [rows, currentSpot]);
   const previousByKey = useMemo(() => new Map((previousSnapshot?.rows || []).map(r => [r.strike + '|' + r.type, r])), [previousSnapshot]);
   const metrics = useMemo(() => dates.map(date => {
     const snap = history.find(s => s.date === date && s.rows.some(r => r.expiry === selectedExpiry));
@@ -355,10 +360,10 @@ export const NiftyOptionsSnapshotView: React.FC = () => {
     </div>
             <section className="rounded-2xl border border-[#1e2e4f] bg-[#0d1527] p-4 sm:p-5">
         <h2 className="text-sm font-bold text-white">Historical snapshot comparison</h2>
-        <p className="mt-1 text-[11px] text-slate-400">Selected date चा प्रत्येक contract मागील उपलब्ध snapshot शी compare केला आहे.</p>
+        <p className="mt-1 text-[11px] text-slate-400">Selected date चा प्रत्येक contract मागील उपलब्ध snapshot शी compare केला आहे. सध्याच्या NIFTY Spot पासून ±1,500 points मधील strikes दाखवले आहेत.</p>
         <div className="mt-3 overflow-x-auto"><table className="w-full min-w-[850px] text-left text-xs">
           <thead className="text-[10px] uppercase text-slate-400"><tr>{['Type','Strike','LTP','Previous LTP','Price Δ %','OI','OI Δ','Change OI','Volume'].map(x => <th key={x} className="px-3 py-2">{x}</th>)}</tr></thead>
-          <tbody className="divide-y divide-[#1e2e4f]">{rows.slice().sort((a,b)=>a.strike-b.strike || a.type.localeCompare(b.type)).map(r => {
+          <tbody className="divide-y divide-[#1e2e4f]">{comparisonRows.slice().sort((a,b)=>a.strike-b.strike || a.type.localeCompare(b.type)).map(r => {
             const prior = previousByKey.get(r.strike + '|' + r.type);
             const delta = prior && prior.ltp > 0 ? (r.ltp - prior.ltp) / prior.ltp * 100 : undefined;
             return <tr key={r.strike + r.type}><td className="px-3 py-2 font-bold text-white">{r.type}</td><td className="px-3 py-2">{fmt(r.strike)}</td><td className="px-3 py-2">₹{fmt(r.ltp)}</td><td className="px-3 py-2">{prior ? '₹' + fmt(prior.ltp) : '—'}</td><td className={'px-3 py-2 ' + (delta === undefined ? 'text-slate-400' : delta >= 0 ? 'text-emerald-300' : 'text-rose-300')}>{delta === undefined ? '—' : (delta >= 0 ? '+' : '') + delta.toFixed(2) + '%'}</td><td className="px-3 py-2">{fmt(r.oi)}</td><td className="px-3 py-2">{prior ? fmt(r.oi - prior.oi) : '—'}</td><td className="px-3 py-2">{fmt(r.changeOi || 0)}</td><td className="px-3 py-2">{fmt(r.volume || 0)}</td></tr>;
