@@ -27,7 +27,7 @@ export const GlobalMarketsPanel: React.FC = () => {
       const fiiRes=await fetch(`${CLOUD_WORKER_URL}/api/fii-dii`,{headers:{authorization:`Bearer ${jwt}`,'x-finova-feature':'moti-tradex'},cache:'no-store'});
       const fiiBody=await fiiRes.json();
       if(fiiRes.ok&&Array.isArray(fiiBody.flows)){setFiiFlows(fiiBody.flows);setFiiDate(fiiBody.date||null);setFiiStatus(fiiBody.status||'AVAILABLE');}
-      else {setFiiFlows([]);setFiiDate(null);setFiiStatus(fiiBody.error||'UNAVAILABLE');}
+      else {setFiiFlows([]);setFiiDate(null);const detail=typeof fiiBody.details==='string'?fiiBody.details.slice(0,160):'';setFiiStatus((fiiBody.error||'UNAVAILABLE')+(detail?' · '+detail:''));}
       setUpdatedAt(body.updatedAt||body.cacheUpdatedAt||new Date().toISOString());
     }catch(e){setError(e instanceof Error?e.message:'Global market data unavailable.');}
     finally{setBusy(false);}
