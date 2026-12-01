@@ -830,6 +830,20 @@ export const NiftyOptionsScannerView: React.FC = () => {
     const outcomes = points.map(spot=>({spot,pnl:payoff(spot)}));
     return { netDebit, maxProfit:Math.max(...outcomes.map(x=>x.pnl)), maxLoss:Math.min(...outcomes.map(x=>x.pnl)), breakevens:outcomes.filter((x,i)=>i>0&&Math.sign(x.pnl)!==Math.sign(outcomes[i-1].pnl)).map(x=>x.spot), outcomes };
   },[strategyLegs,summary.spot,lotSize]);
+  const volatilityAnalytics = useMemo(() => {
+    if (!chain.length || !(summary.spot > 0)) return null;
+    const strikes = Array.from(new Set(chain.map(r => r.strike))).filter(x => x > 0);
+    if (!strikes.length) return null;
+    const atmStrike = strikes.sort((a, b) => Math.abs(a - summary.spot) - Math.abs(b - summary.spot))[0];
+    const ce = chain.find(r => r.strike === atmStrike && r.type === 'CE');
+    const pe = chain.find(r => r.strike === atmStrike && r.type === 'PE');
+    const validIv = (r?: OptionRow) => r && Number.isFinite(Number(r.iv)) && Number(r.iv) > 0 ? (Number(r.iv) > 1 ? Number(r.iv) : Number(r.iv) * 100) : null;
+    const ceIv = validIv(ce), peIv = validIv(pe);
+    const straddle = ce && pe && ce.ltp > 0 && pe.ltp > 0 ? ce.ltp + pe.ltp : null;
+    const impliedMovePct = straddle !== null ? straddle / summary.spot * 100 : null;
+    const expiryDays = expiryDaysAway(selectedExpiry);
+    return { atmStrike, ceLtp: ce?.ltp || null, peLtp: pe?.ltp || null, straddle, impliedMovePct, ceIv, peIv, skew: ceIv !== null && peIv !== null ? peIv - ceIv : null, expiryDays };
+  }, [chain, summary.spot, selectedExpiry]);
   const greeksRows = useMemo(() => rangeRows.map(r => {
     const days=expiryDaysAway(r.expiry), sigma=(Number(r.iv)||0)/100, t=days/365;
     if (!(sigma>0&&t>0&&r.spot>0&&r.strike>0)) return {...r,delta:null as number|null,gamma:null,vega:null};
@@ -1083,6 +1097,16 @@ export const NiftyOptionsScannerView: React.FC = () => {
       <p className="mt-3 text-[10px] text-amber-200/80">हे OI concentration view आहे; जास्त CE/PE OI म्हणजे guaranteed resistance/support नाही. Heatmap फक्त spot ±600 मधील उपलब्ध strikes वापरतो.</p>
     </section>
 
+
+    <section className="rounded-2xl border border-amber-300/20 bg-[#111827] p-4 sm:p-5">
+      <div className="flex flex-wrap items-center justify-between gap-2"><div><h2 className="text-sm font-bold text-white">ATM Straddle · IV Skew Dashboard</h2><p className="mt-1 text-[11px] text-slate-400">निवडलेल्या expiry मधील Spot जवळच्या strike चे CE + PE premium आणि उपलब्ध IV तुलना.</p></div><span className="rounded-lg bg-[#080f1b] px-3 py-2 text-[10px] text-amber-200">{volatilityAnalytics?.expiryDays !== undefined && Number.isFinite(volatilityAnalytics.expiryDays) ? volatilityAnalytics.expiryDays + ' days to expiry' : 'Expiry unavailable'}</span></div>
+      {volatilityAnalytics ? <><div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+        <div className="rounded-lg bg-[#080f1b] p-3"><p className="text-[10px] text-slate-400">ATM Strike</p><p className="mt-1 text-lg font-black text-white">{fmt(volatilityAnalytics.atmStrike)}</p></div>
+        <div className="rounded-lg bg-[#080f1b] p-3"><p className="text-[10px] text-slate-400">ATM Straddle</p><p className="mt-1 text-lg font-black text-white">{volatilityAnalytics.straddle !== null ? '₹'+fmt(volatilityAnalytics.straddle) : '—'}</p><p className="text-[10px] text-slate-500">CE {volatilityAnalytics.ceLtp !== null ? fmt(volatilityAnalytics.ceLtp) : '—'} + PE {volatilityAnalytics.peLtp !== null ? fmt(volatilityAnalytics.peLtp) : '—'}</p></div>
+        <div className="rounded-lg bg-[#080f1b] p-3"><p className="text-[10px] text-slate-400">Implied Move · Approx.</p><p className="mt-1 text-lg font-black text-cyan-200">{volatilityAnalytics.impliedMovePct !== null ? '±'+volatilityAnalytics.impliedMovePct.toFixed(2)+'%' : '—'}</p><p className="text-[10px] text-slate-500">{volatilityAnalytics.straddle !== null ? '±₹'+fmt(volatilityAnalytics.straddle)+' to expiry' : 'Both ATM premiums required'}</p></div>
+        <div className="rounded-lg bg-[#080f1b] p-3"><p className="text-[10px] text-slate-400">PE IV − CE IV</p><p className={'mt-1 text-lg font-black '+(volatilityAnalytics.skew === null ? 'text-slate-400' : volatilityAnalytics.skew > 0 ? 'text-rose-200' : volatilityAnalytics.skew < 0 ? 'text-emerald-200' : 'text-white')}>{volatilityAnalytics.skew !== null ? (volatilityAnalytics.skew > 0 ? '+' : '')+volatilityAnalytics.skew.toFixed(2)+' pts' : '—'}</p><p className="text-[10px] text-slate-500">CE IV {volatilityAnalytics.ceIv !== null ? volatilityAnalytics.ceIv.toFixed(2)+'%' : '—'} · PE IV {volatilityAnalytics.peIv !== null ? volatilityAnalytics.peIv.toFixed(2)+'%' : '—'}</p></div>
+      </div><p className="mt-3 text-[10px] text-amber-100/80">Straddle premium हा expiry पर्यंतचा साधारण breakeven move proxy आहे; हमखास forecast नाही. IV skew = PE IV − CE IV; positive skew मध्ये downside puts तुलनेने महाग असू शकतात. योग्य IV नसल्यास skew दाखवला जाणार नाही.</p></> : <p className="mt-3 text-xs text-amber-200">ATM volatility data उपलब्ध नाही. FYERS live chain किंवा IV असलेला full-chain CSV आवश्यक आहे.</p>}
+    </section>
 
     <div className="rounded-2xl border border-violet-300/20 bg-[#0d1527] p-4 sm:p-5">
       <div className="flex flex-wrap items-center justify-between gap-2"><div><h2 className="text-sm font-bold text-white">Options Strategy Builder · Expiry Payoff</h2><p className="mt-1 text-[11px] text-slate-400">Premiums निवडलेल्या chain data मधून; expiry payoff मध्ये charges, slippage आणि early exercise समाविष्ट नाहीत.</p></div><select value={strategyType} onChange={e=>setStrategyType(e.target.value as typeof strategyType)} className="rounded-lg border border-slate-600 bg-[#080f1b] px-3 py-2 text-xs text-white"><option value="BULL_CALL_SPREAD">Bull Call Spread</option><option value="BEAR_PUT_SPREAD">Bear Put Spread</option><option value="IRON_CONDOR">Iron Condor</option></select></div>
