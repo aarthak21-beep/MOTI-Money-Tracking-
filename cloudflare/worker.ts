@@ -1,5 +1,12 @@
 const SCANNERS = new Set(['swing', 'nifty-options', 'smart-money']);
 
+// NSE F&O holidays from NSE circular NSE/FAOP/71777 (2026).
+// Append future dates with Worker variable NSE_FO_HOLIDAYS=YYYY-MM-DD,...
+const NSE_FO_HOLIDAYS_2026 = new Set(['2026-01-26','2026-03-03','2026-03-26','2026-03-31','2026-04-03','2026-04-14','2026-05-01','2026-05-28','2026-06-26','2026-09-14','2026-10-02','2026-10-20','2026-11-10','2026-11-24','2026-12-25']);
+function indiaTradingDateParts(date = new Date()) { const parts = new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit',weekday:'short',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(date); const get=k=>parts.find(x=>x.type===k)?.value||''; return {date:get('year')+'-'+get('month')+'-'+get('day'),weekday:get('weekday'),hour:Number(get('hour')),minute:Number(get('minute'))}; }
+function isNseFoTradingDay(date = new Date(), env = {}) { const p=indiaTradingDateParts(date); const extra=String(env.NSE_FO_HOLIDAYS||'').split(',').map(x=>x.trim()).filter(Boolean); return ['Mon','Tue','Wed','Thu','Fri'].includes(p.weekday) && !NSE_FO_HOLIDAYS_2026.has(p.date) && !extra.includes(p.date); }
+function isNseFoMarketOpen(date = new Date(), env = {}) { const p=indiaTradingDateParts(date); const m=p.hour*60+p.minute; return isNseFoTradingDay(date,env) && m>=555 && m<930; }
+
 // FYERS Symbol Master is the authoritative source for the current NIFTY F&O lot size.
 // Keep it in the Worker isolate for 12 hours to avoid downloading the large master on every refresh.
 let niftyFoMasterCache = { fetchedAt: 0, records: null };
@@ -482,10 +489,8 @@ async function runNiftyEodSnapshot(env) {
   }).formatToParts(new Date());
   const part = key => indiaParts.find(item => item.type === key)?.value || '';
   const snapshotDate = part('year') + '-' + part('month') + '-' + part('day');
-  if (!['Mon', 'Tue', 'Wed', 'Thu', 'Fri'].includes(part('weekday'))) {
-    return { ...summary, status: 'skipped', reason: 'Weekend; no NSE trading session.' };
-  }
-  if (!env.MOTI_DB || !env.FYERS_APP_ID || !env.FYERS_TOKEN_ENCRYPTION_KEY) {
+  if (!env.MOTI_DB) throw new Error('MOTI_DB binding is missing.');
+  if (!env.FYERS_APP_ID || !env.FYERS_TOKEN_ENCRYPTION_KEY) {
     throw new Error('NIFTY EOD capture requires MOTI_DB, FYERS_APP_ID and FYERS_TOKEN_ENCRYPTION_KEY.');
   }
   await env.MOTI_DB.prepare(`CREATE TABLE IF NOT EXISTS nifty_options_history_by_expiry (
@@ -502,11 +507,14 @@ async function runNiftyEodSnapshot(env) {
     id INTEGER PRIMARY KEY AUTOINCREMENT, snapshot_date TEXT NOT NULL,
     ran_at TEXT NOT NULL, status TEXT NOT NULL, summary_json TEXT NOT NULL
   )`).run();
-  // Persist a RUNNING row before calling FYERS so the dashboard can distinguish
-  // a started job from a missing schedule, even if execution is interrupted.
-  await env.MOTI_DB.prepare(
-    'INSERT INTO nifty_options_eod_runs (snapshot_date, ran_at, status, summary_json) VALUES (?1, ?2, ?3, ?4)'
-  ).bind(snapshotDate, ranAt, 'running', JSON.stringify(summary)).run();
+  // Log non-trading days explicitly; a skipped holiday is not a failed capture.
+  if (!isNseFoTradingDay(new Date(), env)) {
+    summary.status = 'skipped'; summary.reason = 'NSE F&O holiday / non-trading day: ' + snapshotDate;
+    await env.MOTI_DB.prepare('INSERT INTO nifty_options_eod_runs (snapshot_date, ran_at, status, summary_json) VALUES (?1, ?2, ?3, ?4)').bind(snapshotDate, ranAt, 'skipped', JSON.stringify(summary)).run();
+    return summary;
+  }
+  // Persist RUNNING before calling FYERS so interrupted executions remain visible.
+  await env.MOTI_DB.prepare('INSERT INTO nifty_options_eod_runs (snapshot_date, ran_at, status, summary_json) VALUES (?1, ?2, ?3, ?4)').bind(snapshotDate, ranAt, 'running', JSON.stringify(summary)).run();
 
   const credentials = await env.MOTI_DB.prepare(
     'SELECT token_iv, token_ciphertext FROM fyers_credentials WHERE id = ?1'
@@ -1232,11 +1240,7 @@ export default {
     if (url.pathname === '/api/fyers/quote' && request.method === 'GET') {
       try {
         await env.MOTI_DB.prepare(`CREATE TABLE IF NOT EXISTS nifty_market_quote_cache (id TEXT PRIMARY KEY, payload_json TEXT NOT NULL, updated_at TEXT NOT NULL)`).run();
-        const istParts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date());
-        const istPart = (key) => istParts.find(part => part.type === key)?.value || '';
-        const istMinute = Number(istPart('hour')) * 60 + Number(istPart('minute'));
-        const istWeekday = istPart('weekday');
-        const marketHours = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'].includes(istWeekday) && istMinute >= 555 && istMinute < 930;
+        const marketHours = isNseFoMarketOpen(new Date(), env);
         if (!marketHours) {
           const cached = await env.MOTI_DB.prepare('SELECT payload_json, updated_at FROM nifty_market_quote_cache WHERE id = ?1').bind('nifty50').first();
           if (!cached) return response({ error: 'No previously saved NIFTY Cash/Futures quote is available yet. Open NIFTY LIVE during market hours to save the first quote.' }, 404, origin);
@@ -1304,17 +1308,26 @@ export default {
         } catch (futureError) {
           niftyFutureError = String(futureError?.message || 'NIFTY futures quote unavailable.');
         }
-        const payload = { quotes, niftyFuture, niftyFutureError, updatedAt: new Date().toISOString(), connectedAt: row.connected_at };
-        if (Number(quotes['NSE:NIFTY50-INDEX']?.ltp) > 0 && Number(niftyFuture?.ltp) > 0) {
-          await env.MOTI_DB.prepare(`INSERT INTO nifty_market_quote_cache (id, payload_json, updated_at) VALUES (?1, ?2, ?3) ON CONFLICT(id) DO UPDATE SET payload_json = excluded.payload_json, updated_at = excluded.updated_at`).bind('nifty50', JSON.stringify(payload), payload.updatedAt).run();
+        const cashLtp=Number(quotes['NSE:NIFTY50-INDEX']?.ltp||0), futureLtp=Number(niftyFuture?.ltp||0);
+        const basis=cashLtp>0&&futureLtp>0?futureLtp-cashLtp:null; let basisChange=null;
+        if (basis!==null) {
+          await env.MOTI_DB.prepare(`CREATE TABLE IF NOT EXISTS nifty_market_basis_history (id INTEGER PRIMARY KEY AUTOINCREMENT, session_date TEXT NOT NULL, basis REAL NOT NULL, cash_ltp REAL NOT NULL, future_ltp REAL NOT NULL, captured_at TEXT NOT NULL)`).run();
+          const sessionDate=indiaTradingDateParts().date;
+          const previous=await env.MOTI_DB.prepare('SELECT basis FROM nifty_market_basis_history WHERE session_date=?1 ORDER BY id DESC LIMIT 1').bind(sessionDate).first();
+          if(previous&&Number.isFinite(Number(previous.basis))) basisChange=basis-Number(previous.basis);
+          await env.MOTI_DB.prepare('INSERT INTO nifty_market_basis_history (session_date,basis,cash_ltp,future_ltp,captured_at) VALUES (?1,?2,?3,?4,?5)').bind(sessionDate,basis,cashLtp,futureLtp,new Date().toISOString()).run();
+          await env.MOTI_DB.prepare('DELETE FROM nifty_market_basis_history WHERE captured_at < ?1').bind(new Date(Date.now()-30*86400000).toISOString()).run();
         }
-        return response(payload, 200, origin);
+        const payload={quotes,niftyFuture,niftyFutureError,basis,basisChange,updatedAt:new Date().toISOString(),connectedAt:row.connected_at};
+        if(cashLtp>0&&futureLtp>0) await env.MOTI_DB.prepare(`INSERT INTO nifty_market_quote_cache (id,payload_json,updated_at) VALUES (?1,?2,?3) ON CONFLICT(id) DO UPDATE SET payload_json=excluded.payload_json,updated_at=excluded.updated_at`).bind('nifty50',JSON.stringify(payload),payload.updatedAt).run();
+        return response(payload,200,origin);
       } catch (error) {
         return response({ error: 'Unable to fetch FYERS index quotes.', details: String(error?.message || error) }, 502, origin);
       }
     }
 
     if (url.pathname === '/api/fyers/vwap' && request.method === 'GET') {
+      if (!isNseFoMarketOpen(new Date(), env)) return response({ error: 'NSE F&O market is closed or holiday; VWAP is not live.', stale: true }, 409, origin);
       try {
         if (!env.FYERS_APP_ID || !env.FYERS_TOKEN_ENCRYPTION_KEY) {
           return response({ error: 'FYERS app or token encryption configuration is missing.' }, 503, origin);
@@ -1393,6 +1406,7 @@ export default {
     }
 
     if (url.pathname === '/api/fyers/futures-buildup' && request.method === 'GET') {
+      if (!isNseFoMarketOpen(new Date(), env)) return response({ error: 'NSE F&O market is closed or holiday; futures buildup is not live.', stale: true }, 409, origin);
       try {
         if (!env.FYERS_APP_ID || !env.FYERS_TOKEN_ENCRYPTION_KEY) {
           return response({ error: 'FYERS app or token encryption configuration is missing.' }, 503, origin);
