@@ -229,6 +229,22 @@ export const NiftyOptionsSnapshotView: React.FC = () => {
       : 'MIXED / FLAT';
     return { window, first, latest, spotChange, pcrChange, context };
   }, [metrics]);
+  // Data-quality view: measure CE/PE strike pairing per saved day before trusting positional comparisons.
+  const snapshotCoverage = useMemo(() => {
+    const byDate = new Map<string, SnapshotRow[]>();
+    for (const snapshot of history) {
+      const matching = snapshot.rows.filter(row => row.expiry === selectedExpiry);
+      if (matching.length) byDate.set(snapshot.date, [...(byDate.get(snapshot.date) || []), ...matching]);
+    }
+    return Array.from(byDate.entries()).sort((a, b) => a[0].localeCompare(b[0])).slice(-7).map(([date, dayRows]) => {
+      const ce = new Set(dayRows.filter(row => row.type === 'CE' && row.ltp > 0).map(row => row.strike));
+      const pe = new Set(dayRows.filter(row => row.type === 'PE' && row.ltp > 0).map(row => row.strike));
+      const paired = Array.from(ce).filter(strike => pe.has(strike)).length;
+      const total = new Set([...ce, ...pe]).size;
+      return { date, ce: ce.size, pe: pe.size, paired, total, coverage: total ? paired / total * 100 : 0 };
+    });
+  }, [history, selectedExpiry]);
+  const latestCoverage = snapshotCoverage[snapshotCoverage.length - 1];
   const activeExpirySet = useMemo(() => new Set(expiries), [expiries]);
   // Daily-only historical signal evaluation using three consecutive saved snapshot dates (FYERS LIVE or CSV IMPORT).
   const dailyAccuracy = useMemo(() => {
@@ -326,6 +342,14 @@ export const NiftyOptionsSnapshotView: React.FC = () => {
       {(eodStatus?.latestRun?.summary?.errors?.length || eodStatus?.latestRun?.summary?.reason) ? <p className="mt-3 text-xs text-rose-300">{(eodStatus.latestRun.summary.errors || [eodStatus.latestRun.summary.reason]).join(' · ')}</p> : null}
     </section>
 
+    <section className="rounded-2xl border border-sky-300/20 bg-[#0d1527] p-4 sm:p-5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div><h2 className="text-sm font-bold text-white">Snapshot Data Quality · CE / PE Coverage</h2><p className="mt-1 text-[11px] text-slate-400">निवडलेल्या expiry साठी प्रत्येक saved दिवसात किती CE/PE strikes आणि समान paired strikes आहेत ते तपासा.</p></div>
+        <span className="rounded-lg bg-[#080f1b] px-3 py-2 text-[10px] text-sky-200">{latestCoverage ? latestCoverage.coverage.toFixed(0) + '% paired' : 'No data'}</span>
+      </div>
+      {snapshotCoverage.length ? <div className="mt-3 overflow-x-auto"><table className="w-full min-w-[520px] text-left text-xs"><thead className="text-[10px] uppercase text-slate-400"><tr><th className="p-2">Date</th><th className="p-2">CE strikes</th><th className="p-2">PE strikes</th><th className="p-2">Paired</th><th className="p-2">Coverage</th></tr></thead><tbody>{snapshotCoverage.slice().reverse().map(day => <tr key={day.date} className="border-t border-slate-700"><td className="p-2 font-bold text-white">{day.date}</td><td className="p-2">{day.ce}</td><td className="p-2">{day.pe}</td><td className="p-2">{day.paired} / {day.total}</td><td className={'p-2 font-bold ' + (day.coverage >= 90 ? 'text-emerald-300' : day.coverage >= 70 ? 'text-amber-200' : 'text-rose-300')}>{day.coverage.toFixed(0)}%</td></tr>)}</tbody></table></div> : <p className="mt-3 text-xs text-amber-200">निवडलेल्या expiry साठी saved daily rows उपलब्ध नाहीत.</p>}
+      <p className="mt-2 text-[10px] text-slate-500">Coverage = दोन्ही CE आणि PE LTP उपलब्ध असलेले समान strikes ÷ सर्व उपलब्ध unique strikes. कमी coverage असल्यास PCR, OI wall आणि historical comparisons अपूर्ण chain मुळे दिशाभूल करू शकतात; हा quality check आहे, trading signal नाही.</p>
+    </section>
     {loading && !history.length && <div className="rounded-xl border border-slate-700 bg-[#0d1527] p-5 text-sm text-slate-300">Saved snapshots load होत आहेत…</div>}
     {!loading && !history.length && <div className="rounded-xl border border-amber-300/20 bg-amber-300/5 p-5 text-sm text-amber-100">अजून cloud मध्ये daily snapshots नाहीत. Live scanner मध्ये FYERS EOD refresh किंवा CSV import झाल्यावर इथे history दिसेल.</div>}
     {history.length > 0 && <>
