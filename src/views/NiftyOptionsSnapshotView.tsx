@@ -193,6 +193,24 @@ export const NiftyOptionsSnapshotView: React.FC = () => {
     const filtered = snap?.rows.filter(r => r.expiry === selectedExpiry) || [];
     return { date, spot: snap?.spot || 0, pcr: pcrOf(filtered), contracts: filtered.length, source: snap?.source || 'Legacy / Unknown' };
   }).filter(x => x.contracts > 0), [dates, history, selectedExpiry]);
+  // Positional OI wall migration across saved daily snapshots for the selected expiry.
+  const oiWallMigration = useMemo(() => {
+    const byDate = new Map<string, SnapshotRow[]>();
+    for (const snapshot of history) {
+      const matching = snapshot.rows.filter(row => row.expiry === selectedExpiry && row.oi > 0);
+      if (!matching.length) continue;
+      byDate.set(snapshot.date, [...(byDate.get(snapshot.date) || []), ...matching]);
+    }
+    const daily = Array.from(byDate.entries()).sort((a, b) => a[0].localeCompare(b[0])).map(([date, dailyRows]) => {
+      const ce = dailyRows.filter(row => row.type === 'CE').sort((a, b) => b.oi - a.oi)[0];
+      const pe = dailyRows.filter(row => row.type === 'PE').sort((a, b) => b.oi - a.oi)[0];
+      return { date, ceStrike: ce?.strike ?? null, ceOi: ce?.oi ?? 0, peStrike: pe?.strike ?? null, peOi: pe?.oi ?? 0 };
+    }).filter(day => day.ceStrike !== null || day.peStrike !== null).slice(-7);
+    const first = daily[0], latest = daily[daily.length - 1];
+    return { daily, first, latest,
+      ceShift: first && latest && first.ceStrike !== null && latest.ceStrike !== null ? latest.ceStrike - first.ceStrike : null,
+      peShift: first && latest && first.peStrike !== null && latest.peStrike !== null ? latest.peStrike - first.peStrike : null };
+  }, [history, selectedExpiry]);
   const activeExpirySet = useMemo(() => new Set(expiries), [expiries]);
   // Daily-only historical signal evaluation using three consecutive saved snapshot dates (FYERS LIVE or CSV IMPORT).
   const dailyAccuracy = useMemo(() => {
@@ -299,6 +317,18 @@ export const NiftyOptionsSnapshotView: React.FC = () => {
         <div className="rounded-xl bg-[#0d1527] p-4"><p className="text-[10px] text-slate-400">PCR · selected expiry</p><p className="mt-1 text-lg font-black text-white">{selectedSnapshot ? pcrOf(rows).toFixed(2) : '—'}</p></div>
         <div className="rounded-xl bg-[#0d1527] p-4"><p className="text-[10px] text-slate-400">Contracts saved</p><p className="mt-1 text-lg font-black text-white">{rows.length}</p></div>
       </div>
+    <section className="rounded-2xl border border-cyan-300/20 bg-[#0d1527] p-4 sm:p-5">
+      <div className="flex flex-wrap items-center justify-between gap-2"><div><h2 className="text-sm font-bold text-white">Multi-day OI Wall Migration · Positional</h2><p className="mt-1 text-[11px] text-slate-400">Selected expiry मधील प्रत्येक saved day चा सर्वाधिक CE OI आणि PE OI strike. Intraday refresh यात वापरले जात नाहीत.</p></div><span className="rounded-lg bg-[#080f1b] px-3 py-2 text-[10px] text-cyan-200">{oiWallMigration.daily.length} daily snapshots</span></div>
+      {!oiWallMigration.first || !oiWallMigration.latest || oiWallMigration.daily.length < 2 ? <p className="mt-3 text-xs text-amber-200">OI wall migration पाहण्यासाठी या expiry चे किमान दोन वेगवेगळ्या trading days चे snapshots आवश्यक आहेत.</p> : <>
+        <div className="mt-3 grid grid-cols-2 gap-2">
+          <div className="rounded-lg bg-[#080f1b] p-3"><p className="text-[10px] text-rose-200">Highest CE OI · Resistance candidate</p><p className="mt-1 text-lg font-black text-white">{fmt(oiWallMigration.latest.ceStrike || 0)}</p><p className="text-[10px] text-slate-400">Change from {oiWallMigration.first.date}: {oiWallMigration.ceShift === null ? '—' : (oiWallMigration.ceShift > 0 ? '+' : '') + fmt(oiWallMigration.ceShift) + ' points'}</p></div>
+          <div className="rounded-lg bg-[#080f1b] p-3"><p className="text-[10px] text-emerald-200">Highest PE OI · Support candidate</p><p className="mt-1 text-lg font-black text-white">{fmt(oiWallMigration.latest.peStrike || 0)}</p><p className="text-[10px] text-slate-400">Change from {oiWallMigration.first.date}: {oiWallMigration.peShift === null ? '—' : (oiWallMigration.peShift > 0 ? '+' : '') + fmt(oiWallMigration.peShift) + ' points'}</p></div>
+        </div>
+        <div className="mt-3 overflow-x-auto"><table className="w-full min-w-[540px] text-left text-xs"><thead className="text-[10px] uppercase text-slate-400"><tr>{['Date','Highest CE OI strike','CE OI','Highest PE OI strike','PE OI'].map(x=><th key={x} className="px-3 py-2">{x}</th>)}</tr></thead><tbody className="divide-y divide-[#1e2e4f]">{oiWallMigration.daily.map(day=><tr key={day.date}><td className="px-3 py-2 font-bold text-white">{day.date}</td><td className="px-3 py-2 text-rose-200">{day.ceStrike === null ? '—' : fmt(day.ceStrike)}</td><td className="px-3 py-2">{fmt(day.ceOi)}</td><td className="px-3 py-2 text-emerald-200">{day.peStrike === null ? '—' : fmt(day.peStrike)}</td><td className="px-3 py-2">{fmt(day.peOi)}</td></tr>)}</tbody></table></div>
+      </>}
+      <p className="mt-2 text-[10px] text-slate-500">OI wall strike shift हा positioning मधील बदल दाखवतो; तो guaranteed support/resistance किंवा price direction नाही. वेगवेगळ्या दिवसांचे snapshots आणि समान expiry असणे आवश्यक आहे.</p>
+    </section>
+
     <div className="rounded-2xl border border-[#1e2e4f] bg-[#0d1527] p-4 sm:p-5">
       <h2 className="text-sm font-bold text-white">Daily Signal Accuracy · Saved Snapshot History</h2>
       <p className="mt-1 text-[11px] text-slate-400">मागील daily snapshot मधील OI + Premium signal नंतर पुढील trading-day snapshot मध्ये त्याच contract चा premium कोणत्या दिशेने बदलला ते मोजले आहे. FYERS LIVE आणि CSV snapshots दोन्ही वापरले जाऊ शकतात; हा intraday backtest नाही.</p>
