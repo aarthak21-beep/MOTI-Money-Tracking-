@@ -549,7 +549,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
     const updatedAt = timestamps[timestamps.length - 1] || '';
     const ageMs = updatedAt ? Date.now() - new Date(updatedAt).getTime() : Number.POSITIVE_INFINITY;
     const storedSpotSource = chain[0]?.spotSource;
-    const spotSource = source === 'HISTORICAL SNAPSHOT' ? 'OLD DATA' : ageMs > 20 * 60 * 1000 ? 'OLD DATA' : storedSpotSource || (source === 'CSV IMPORT' ? 'CSV IMPORT' : source === 'FYERS LIVE' ? 'FYERS LIVE' : 'OLD DATA');
+    const spotSource = source === 'HISTORICAL SNAPSHOT' ? 'OLD DATA' : ageMs > LIVE_DATA_MAX_AGE_MS ? 'OLD DATA' : storedSpotSource || (source === 'CSV IMPORT' ? 'CSV IMPORT' : source === 'FYERS LIVE' ? 'FYERS LIVE' : 'OLD DATA');
     return { source: source || 'LEGACY / UNKNOWN', updatedAt, spotSource };
   }, [chain, liveFreshnessNow]);
   const summary = useMemo(() => {
@@ -577,7 +577,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
     const timestamps = chain.map(row => row.sourceUpdatedAt || '').filter(Boolean).sort();
     const updatedAt = timestamps[timestamps.length - 1] || '';
     const ageMs = updatedAt ? Date.now() - new Date(updatedAt).getTime() : Number.POSITIVE_INFINITY;
-    const fresh = ageMs >= 0 && ageMs <= 20 * 60 * 1000 && Boolean(summary.spot);
+    const fresh = ageMs >= 0 && ageMs <= LIVE_DATA_MAX_AGE_MS && Boolean(summary.spot);
     const historical = chain[0]?.source === 'HISTORICAL SNAPSHOT';
     const ready = (fresh || historical) && paired.length >= 5 && candidates.length >= 5;
     return { maxPain: ready ? candidates[0]?.strike || 0 : 0, gap: ready ? (candidates[0]?.strike || 0) - summary.spot : 0, pairedStrikes: paired.length, atmPcr: atmCeOi > 0 ? atmPeOi / atmCeOi : 0, atmCeOi, atmPeOi, nearestStrikes: nearest.sort((a, b) => a - b), fresh, historical, ready, updatedAt };
@@ -691,7 +691,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
           const thresholdsMet = Math.abs(priceChangePct) >= 0.25 && Math.abs(oiChangePct) >= 1;
           const strength = !hasPriorSnapshot ? 'UNCONFIRMED' : signal === 'NO CLEAR CHANGE' ? 'NO CLEAR CHANGE' : !thresholdsMet || option.volume <= 0 ? 'WEAK' : strengthScore >= 75 && volumeConfirmed ? 'STRONG' : strengthScore >= 50 ? 'MEDIUM' : 'WEAK';
           const alignedMomentum = signal === 'LONG BUILDUP' || signal === 'SHORT COVERING';
-          const liveDataFresh = Boolean(option.sourceUpdatedAt && Date.now() - new Date(option.sourceUpdatedAt).getTime() <= 20 * 60 * 1000);
+          const liveDataFresh = Boolean(option.sourceUpdatedAt && Date.now() - new Date(option.sourceUpdatedAt).getTime() <= LIVE_DATA_MAX_AGE_MS);
           const decision = !liveDataFresh || !hasPriorSnapshot || bias === 'WAIT' || !volumeConfirmed || !spreadValid || !ivValid || !alignedMomentum || score < 75 ? ((spreadPct !== null && spreadPct > 3) || (option.iv && option.iv > 60) ? 'AVOID' : 'WAIT') : 'BUY';
           return { ...option, bias, score, distance, signal, hasPriorSnapshot, priceChangePct, oiChangePct, medianVolume, volumeConfirmed, strength, strengthScore, spreadPct, spreadValid, ivValid, decision, intradayCompared: Boolean(liveOld) };
         }).sort((a, b) => b.score - a.score).slice(0, 3).map(option => ({ ...option, expiry }));
@@ -834,14 +834,14 @@ export const NiftyOptionsScannerView: React.FC = () => {
     return {...r,delta,gamma,vega};
   }).filter(r=>r.delta!==null).sort((a,b)=>b.volume-a.volume).slice(0,30),[rangeRows]);
   const vwapFresh = Boolean(futuresVwap && Date.now() - (futuresVwap.lastCandleAt + 60) * 1000 >= 0 && Date.now() - (futuresVwap.lastCandleAt + 60) * 1000 <= 180_000);
-  const vwapSpotFresh = selectedExpirySource.spotSource === 'FYERS LIVE' && Boolean(selectedExpirySource.updatedAt) && Date.now() - new Date(selectedExpirySource.updatedAt).getTime() >= 0 && Date.now() - new Date(selectedExpirySource.updatedAt).getTime() <= 20 * 60 * 1000;
+  const vwapSpotFresh = selectedExpirySource.spotSource === 'FYERS LIVE' && Boolean(selectedExpirySource.updatedAt) && Date.now() - new Date(selectedExpirySource.updatedAt).getTime() >= 0 && Date.now() - new Date(selectedExpirySource.updatedAt).getTime() <= LIVE_DATA_MAX_AGE_MS;
   const marketContext = useMemo(() => {
     const now = Date.now();
     const chainTimes = chain.map(row => row.sourceUpdatedAt ? new Date(row.sourceUpdatedAt).getTime() : 0);
-    const chainFresh = selectedExpirySource.source === 'FYERS LIVE' && chain.length > 0 && chainTimes.every(ts => ts > 0 && now - ts >= 0 && now - ts <= 20 * 60 * 1000);
+    const chainFresh = selectedExpirySource.source === 'FYERS LIVE' && chain.length > 0 && chainTimes.every(ts => ts > 0 && now - ts >= 0 && now - ts <= LIVE_DATA_MAX_AGE_MS);
     const spotFresh = chainFresh && selectedExpirySource.spotSource === 'FYERS LIVE' && summary.spot > 0;
     const vixAge = indiaVix ? now - new Date(indiaVix.updatedAt).getTime() : Number.POSITIVE_INFINITY;
-    const vixFresh = vixAge >= 0 && vixAge <= 20 * 60 * 1000;
+    const vixFresh = vixAge >= 0 && vixAge <= LIVE_DATA_MAX_AGE_MS;
     const buildupAge = futuresBuildup ? now - futuresBuildup.lastTradeAt * 1000 : Number.POSITIVE_INFINITY;
     const buildupFresh = buildupAge >= 0 && buildupAge <= 180_000;
     const vwapConfirmed = vwapFresh && vwapSpotFresh && spotFresh && Boolean(futuresVwap);
@@ -915,7 +915,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
       <div className="mt-3 rounded-xl border border-slate-700 bg-[#080f1b] p-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div><p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">India VIX · FYERS LIVE</p><p className="mt-1 text-xl font-black text-white">{indiaVix ? indiaVix.value.toFixed(2) : '—'}</p></div>
-          <span className={`rounded-md px-2 py-1 text-[10px] font-bold ${indiaVix && Date.now() - new Date(indiaVix.updatedAt).getTime() <= 20 * 60 * 1000 ? 'bg-emerald-300/15 text-emerald-300' : 'bg-amber-300/10 text-amber-200'}`}>{indiaVix && Date.now() - new Date(indiaVix.updatedAt).getTime() <= 20 * 60 * 1000 ? 'FRESH' : 'UNAVAILABLE / STALE'}</span>
+          <span className={`rounded-md px-2 py-1 text-[10px] font-bold ${indiaVix && Date.now() - new Date(indiaVix.updatedAt).getTime() <= LIVE_DATA_MAX_AGE_MS ? 'bg-emerald-300/15 text-emerald-300' : 'bg-amber-300/10 text-amber-200'}`}>{indiaVix && Date.now() - new Date(indiaVix.updatedAt).getTime() <= LIVE_DATA_MAX_AGE_MS ? 'FRESH' : 'UNAVAILABLE / STALE'}</span>
         </div>
         <p className="mt-2 text-[10px] leading-5 text-slate-500">VIX हा volatility context आहे; direction किंवा BUY/SELL signal नाही. FYERS quote नसल्यास value दाखवली जाणार नाही.</p>
         <div className="mt-2 border-t border-slate-700 pt-3">
