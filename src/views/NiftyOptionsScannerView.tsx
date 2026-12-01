@@ -711,8 +711,8 @@ export const NiftyOptionsScannerView: React.FC = () => {
     return rangeRows.filter(r => r.type === type).sort((a, b) => b.changeOi - a.changeOi).slice(0, 5);
   }, [chain, rangeRows, summary]);
   const proRadar = useMemo(() => {
-    // Build the radar independently for every expiry currently loaded in the scanner.
-    return expiries.flatMap(expiry => {
+    // This panel is explicitly Selected Expiry: never mix contracts from other expiries.
+    return expiries.filter(expiry => expiry === selectedExpiry).flatMap(expiry => {
       const expiryRows = analyticsRows.filter(r => r.expiry === expiry);
       const spot = expiryRows[0]?.spot || 0;
       if (!expiryRows.length || !spot) return [];
@@ -778,7 +778,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
         }).sort((a, b) => b.score - a.score).slice(0, 3).map(option => ({ ...option, expiry }));
       });
     });
-  }, [expiries, analyticsRows, lotSize, intradayPreviousRows, liveUpdatedAt, liveFreshnessNow]);
+  }, [expiries, selectedExpiry, analyticsRows, lotSize, intradayPreviousRows, liveUpdatedAt, liveFreshnessNow]);
   const allExpiryAnalytics = useMemo(() => expiries.map(expiry => {
     const expiryRows = analyticsRows.filter(r => r.expiry === expiry);
     const spot = expiryRows[0]?.spot || 0;
@@ -1123,7 +1123,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
       <div className="mt-4 grid gap-3 sm:grid-cols-4">
         <div className="rounded-lg bg-[#080f1b] p-3"><p className="text-[10px] text-slate-400">CE OI Change</p><p className="mt-1 text-sm font-bold text-white">{fmt(summary.ceChg)}</p></div>
         <div className="rounded-lg bg-[#080f1b] p-3"><p className="text-[10px] text-slate-400">PE OI Change</p><p className="mt-1 text-sm font-bold text-white">{fmt(summary.peChg)}</p></div>
-        <div className="rounded-lg bg-[#080f1b] p-3"><p className="text-[10px] text-slate-400">Eligible Expiries</p><p className="mt-1 text-sm font-bold text-white">{groupExpiries.length}</p></div>
+        <div className="rounded-lg bg-[#080f1b] p-3"><p className="text-[10px] text-slate-400">Eligible Expiries · All Groups</p><p className="mt-1 text-sm font-bold text-white">{expiries.length}</p></div>
         <div className="rounded-lg bg-[#080f1b] p-3"><p className="text-[10px] text-slate-400">Contracts in selected expiry</p><p className="mt-1 text-sm font-bold text-white">{chain.length}</p></div>
       </div>
     </div>
