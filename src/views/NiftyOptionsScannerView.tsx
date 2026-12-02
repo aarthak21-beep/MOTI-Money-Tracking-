@@ -404,6 +404,22 @@ export const NiftyOptionsScannerView: React.FC = () => {
     const spot = chain.length ? chain[0].spot : 0;
     return { ceOi, peOi, ceChg, peChg, pcr, bias, spot };
   }, [chain]);
+  const csvDataQuality = useMemo(() => {
+    const byStrike = new Map<number, { ce: number; pe: number }>();
+    chain.forEach(row => { const pair = byStrike.get(row.strike) || { ce: 0, pe: 0 }; if (row.type === 'CE') pair.ce++; else pair.pe++; byStrike.set(row.strike, pair); });
+    const strikes = Array.from(byStrike.keys()).sort((a, b) => a - b);
+    const paired = strikes.filter(strike => byStrike.get(strike)!.ce > 0 && byStrike.get(strike)!.pe > 0);
+    const missingCe = strikes.filter(strike => !byStrike.get(strike)!.ce), missingPe = strikes.filter(strike => !byStrike.get(strike)!.pe);
+    const inRange = chain.filter(row => summary.spot > 0 && row.strike >= summary.spot - 1500 && row.strike <= summary.spot + 1500);
+    const keys = new Set(chain.map(row => `${row.expiry}|${row.strike}|${row.type}`));
+    const spots = Array.from(new Set(chain.map(row => Number(row.spot).toFixed(2))));
+    return { rows: chain.length, strikes: strikes.length, paired: paired.length, missingCe, missingPe,
+      inRange: inRange.length, outsideRange: summary.spot > 0 ? chain.length - inRange.length : chain.length,
+      zeroOi: chain.filter(row => !(row.oi > 0)).length, zeroLtp: chain.filter(row => !(row.ltp > 0)).length,
+      negativeValues: chain.filter(row => row.oi < 0 || row.ltp < 0 || row.strike <= 0).length,
+      duplicates: chain.length - keys.size, spotCount: spots.length,
+      spotSpread: spots.length > 1 ? Math.max(...spots.map(Number)) - Math.min(...spots.map(Number)) : 0 };
+  }, [chain, summary.spot]);
   const rangeRows = useMemo(() => chain.filter(r => r.strike >= summary.spot - 600 && r.strike <= summary.spot + 600), [chain, summary.spot]);
   // EOD planner uses a wider Spot ±1,500 strike window and excludes expired contracts.
   const eodRows = useMemo(() => chain.filter(r => expiryDaysAway(r.expiry) >= 0 && r.strike >= summary.spot - 1500 && r.strike <= summary.spot + 1500), [chain, summary.spot, todayKey]);
@@ -937,7 +953,27 @@ export const NiftyOptionsScannerView: React.FC = () => {
 
     <section className="rounded-2xl border border-cyan-300/20 bg-[#0d1527] p-4 sm:p-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div><h2 className="text-sm font-bold text-white">Max Pain · ATM PCR · Selected Expiry</h2><p className="mt-1 text-[11px] text-slate-400">संपूर्ण उपलब्ध chain मधील CE/PE OI वापरून expiry payoff estimate. ATM PCR = Spot जवळच्या 5 उपलब्ध strikes मधील PE OI ÷ CE OI.</p></div>
+        <div>    <section className="rounded-2xl border border-amber-300/20 bg-[#0d1527] p-4 sm:p-5">
+      <div className="flex flex-wrap items-center justify-between gap-2"><div><p className="text-[10px] font-bold uppercase tracking-wider text-amber-300">CSV integrity · Selected expiry</p><h2 className="mt-1 text-base font-black text-white">Data Quality & Missing Strikes Monitor</h2></div><span className={`rounded-lg px-3 py-2 text-[10px] font-black ${csvDataQuality.negativeValues || csvDataQuality.duplicates || csvDataQuality.spotSpread > 0.05 ? 'bg-rose-300/15 text-rose-200' : csvDataQuality.missingCe.length || csvDataQuality.missingPe.length || csvDataQuality.zeroOi || csvDataQuality.zeroLtp ? 'bg-amber-300/15 text-amber-200' : chain.length ? 'bg-emerald-300/15 text-emerald-200' : 'bg-slate-500/20 text-slate-300'}`}>{csvDataQuality.negativeValues || csvDataQuality.duplicates || csvDataQuality.spotSpread > 0.05 ? 'CHECK DATA' : csvDataQuality.missingCe.length || csvDataQuality.missingPe.length || csvDataQuality.zeroOi || csvDataQuality.zeroLtp ? 'REVIEW CSV' : chain.length ? 'STRUCTURE OK' : 'NO CSV DATA'}</span></div>
+      {!chain.length ? <p className="mt-3 text-xs text-amber-200">निवडलेल्या expiry साठी CSV data उपलब्ध नाही.</p> : <>
+        <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+          <div className="rounded-lg bg-[#080f1b] p-3"><p className="text-[10px] text-slate-400">Contracts / Strikes</p><p className="mt-1 text-lg font-black text-white">{csvDataQuality.rows} / {csvDataQuality.strikes}</p></div>
+          <div className="rounded-lg bg-[#080f1b] p-3"><p className="text-[10px] text-slate-400">Paired CE + PE</p><p className="mt-1 text-lg font-black text-emerald-200">{csvDataQuality.paired} / {csvDataQuality.strikes}</p></div>
+          <div className="rounded-lg bg-[#080f1b] p-3"><p className="text-[10px] text-slate-400">Spot ±1,500 range</p><p className="mt-1 text-lg font-black text-white">{csvDataQuality.inRange} / {csvDataQuality.rows}</p><p className="text-[10px] text-slate-500">Outside: {csvDataQuality.outsideRange}</p></div>
+          <div className="rounded-lg bg-[#080f1b] p-3"><p className="text-[10px] text-slate-400">Duplicate / invalid</p><p className="mt-1 text-lg font-black text-white">{csvDataQuality.duplicates} / {csvDataQuality.negativeValues}</p></div>
+          <div className="rounded-lg bg-[#080f1b] p-3"><p className="text-[10px] text-slate-400">Zero OI rows</p><p className="mt-1 text-lg font-black text-amber-200">{csvDataQuality.zeroOi}</p></div>
+          <div className="rounded-lg bg-[#080f1b] p-3"><p className="text-[10px] text-slate-400">Zero LTP rows</p><p className="mt-1 text-lg font-black text-amber-200">{csvDataQuality.zeroLtp}</p></div>
+          <div className="rounded-lg bg-[#080f1b] p-3"><p className="text-[10px] text-slate-400">Spot values in CSV</p><p className="mt-1 text-lg font-black text-white">{csvDataQuality.spotCount}</p></div>
+          <div className="rounded-lg bg-[#080f1b] p-3"><p className="text-[10px] text-slate-400">Spot max difference</p><p className="mt-1 text-lg font-black text-white">{csvDataQuality.spotSpread.toFixed(2)}</p></div>
+        </div>
+        {(csvDataQuality.missingCe.length > 0 || csvDataQuality.missingPe.length > 0) && <div className="mt-3 rounded-lg border border-amber-300/20 bg-amber-300/5 p-3 text-[11px] text-amber-100"><p className="font-bold">Unpaired strikes detected</p>{csvDataQuality.missingCe.length > 0 && <p className="mt-1">CE missing: {csvDataQuality.missingCe.slice(0, 12).map(fmt).join(', ')}{csvDataQuality.missingCe.length > 12 ? ' …' : ''}</p>}{csvDataQuality.missingPe.length > 0 && <p className="mt-1">PE missing: {csvDataQuality.missingPe.slice(0, 12).map(fmt).join(', ')}{csvDataQuality.missingPe.length > 12 ? ' …' : ''}</p>}</div>}
+        {csvDataQuality.negativeValues > 0 && <p className="mt-2 text-[11px] text-rose-200">Negative OI / LTP किंवा invalid strike असलेले {csvDataQuality.negativeValues} rows तपासा.</p>}
+        {csvDataQuality.spotSpread > 0.05 && <p className="mt-2 text-[11px] text-rose-200">एकाच expiry मध्ये Spot values मध्ये {csvDataQuality.spotSpread.toFixed(2)} points फरक आहे. CSV source तपासा.</p>}
+        <p className="mt-2 text-[10px] text-slate-500">Zero OI / LTP आपोआप invalid नाहीत; review flags आहेत. Monitor निवडलेल्या expiry च्या saved CSV rows तपासतो.</p>
+      </>}
+    </section>
+
+<h2 className="text-sm font-bold text-white">Max Pain · ATM PCR · Selected Expiry</h2><p className="mt-1 text-[11px] text-slate-400">संपूर्ण उपलब्ध chain मधील CE/PE OI वापरून expiry payoff estimate. ATM PCR = Spot जवळच्या 5 उपलब्ध strikes मधील PE OI ÷ CE OI.</p></div>
         <span className={"rounded-md px-2 py-1 text-[10px] font-black " + (maxPainAnalytics.fresh ? "bg-emerald-300/15 text-emerald-200" : "bg-amber-300/15 text-amber-200")}>{maxPainAnalytics.fresh ? "CSV EOD · TODAY" : maxPainAnalytics.historical ? "CSV EOD · HISTORICAL" : "CSV DATA INCOMPLETE"}</span>
       </div>
       <div className="mt-3 grid gap-3 sm:grid-cols-3">
