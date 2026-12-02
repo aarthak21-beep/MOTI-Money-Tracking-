@@ -318,8 +318,8 @@ export const NiftyOptionsSnapshotView: React.FC = () => {
     <section className="rounded-2xl border border-cyan-300/20 bg-[#0d1527] p-4 sm:p-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-sm font-bold text-white">Automatic NIFTY EOD Snapshot · 4:40 PM IST</h2>
-          <p className="mt-1 text-[11px] text-slate-400">Trading days ला 4:40 PM IST scheduled EOD capture (existing backend FYERS token आवश्यक); live-screen quote polling बंद आहे. Token/API fail झाल्यास इथून NSE CSV upload करा.</p>
+          <h2 className="text-sm font-bold text-white">Manual NIFTY EOD Snapshot · CSV Upload</h2>
+          <p className="mt-1 text-[11px] text-slate-400">Automatic 4:40 PM EOD cron बंद आहे. Market close नंतरचा NSE Option Chain CSV इथे upload करा; Futures साठी NSE F&O Bhavcopy ZIP/CSV upload करा. Live-screen quote polling बंद आहे.</p>
         </div>
         <button onClick={() => void refreshEodStatus()} disabled={eodStatusLoading} className="inline-flex items-center gap-2 rounded-lg border border-cyan-300/30 px-3 py-2 text-xs font-bold text-cyan-100 disabled:opacity-50"><RefreshCw className={'h-3.5 w-3.5 ' + (eodStatusLoading ? 'animate-spin' : '')} /> Refresh EOD status</button>
       </div>
@@ -342,7 +342,7 @@ export const NiftyOptionsSnapshotView: React.FC = () => {
       <p className="mt-2 text-[10px] text-slate-500">Coverage = दोन्ही CE आणि PE LTP उपलब्ध असलेले समान strikes ÷ सर्व उपलब्ध unique strikes. कमी coverage असल्यास PCR, OI wall आणि historical comparisons अपूर्ण chain मुळे दिशाभूल करू शकतात; हा quality check आहे, trading signal नाही.</p>
     </section>
     {loading && !history.length && <div className="rounded-xl border border-slate-700 bg-[#0d1527] p-5 text-sm text-slate-300">Saved snapshots load होत आहेत…</div>}
-    {!loading && !history.length && <div className="rounded-xl border border-amber-300/20 bg-amber-300/5 p-5 text-sm text-amber-100">अजून cloud मध्ये daily snapshots नाहीत. 4:40 PM scheduled EOD capture किंवा तुमचा manual CSV upload झाल्यावर इथे history दिसेल.</div>}
+    {!loading && !history.length && <div className="rounded-xl border border-amber-300/20 bg-amber-300/5 p-5 text-sm text-amber-100">अजून cloud मध्ये daily snapshots नाहीत. तुमचा manual CSV upload झाल्यावर इथे history दिसेल.</div>}
     {history.length > 0 && <>
       <div className="grid gap-3 sm:grid-cols-4">
         <div className="rounded-xl bg-[#0d1527] p-4"><p className="text-[10px] text-slate-400">Selected date</p><p className="mt-1 text-lg font-black text-white">{selectedDate || '—'}</p></div>
