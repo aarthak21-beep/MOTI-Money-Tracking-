@@ -13,6 +13,12 @@ export type FyersIndexSnapshot = {
   exchange: string;
   exchangeToken: string;
   ltpRaw: number | null;
+  prevCloseRaw: number | null;
+  highRaw: number | null;
+  lowRaw: number | null;
+  openRaw: number | null;
+  multiplier: number;
+  precision: number;
   exchFeedTime: number;
 };
 
@@ -148,8 +154,8 @@ export function parseFyersNiftyIndexSnapshot(
 
       // SDK layout: 2 reserved bytes, uint16 multiplier, uint8 precision.
       offset += 2;
-      offset += 2;
-      offset += 1;
+      const multiplier = readU16(bytes, offset); offset += 2;
+      const precision = bytes[offset++];
       const exchange = readString(bytes, offset); offset = exchange.next;
       const exchangeToken = readString(bytes, offset); offset = exchangeToken.next;
       const symbol = readString(bytes, offset); offset = symbol.next;
@@ -167,6 +173,12 @@ export function parseFyersNiftyIndexSnapshot(
           exchange: exchange.value,
           exchangeToken: exchangeToken.value,
           ltpRaw: fields[0] === -2147483648 ? null : fields[0],
+          prevCloseRaw: fields[1] === -2147483648 ? null : fields[1],
+          highRaw: fields[3] === -2147483648 ? null : fields[3],
+          lowRaw: fields[4] === -2147483648 ? null : fields[4],
+          openRaw: fields[5] === -2147483648 ? null : fields[5],
+          multiplier,
+          precision,
           exchFeedTime,
         };
       }
