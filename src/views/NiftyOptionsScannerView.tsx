@@ -743,7 +743,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
     }
   };
 
-  return <div className="space-y-5">
+  return <div id="moti-nifty-options-scanner" className="space-y-5">
     <div className="rounded-2xl border border-cyan-300/20 bg-gradient-to-br from-[#10243b] via-[#0d1928] to-[#0d1527] p-5 sm:p-7">
       <div className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-[0.2em] text-cyan-300"><Activity className="h-4 w-4" /> MOTI · Separate Options Module</div>
       <h1 className="mt-3 text-2xl font-black text-white sm:text-3xl">NIFTY Options Positional Scanner</h1>
