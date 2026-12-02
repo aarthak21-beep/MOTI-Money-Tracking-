@@ -241,9 +241,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           {[
             { id: 'dashboard', label: 'Home', icon: LayoutDashboard },
             { id: 'swingScanner', label: 'Swing Scanner', icon: Activity },
-            { id: 'niftyOptions', label: 'NIFTY LIVE', icon: CandlestickChart },
-            { id: 'niftySnapshot', label: 'NIFTY SNAPSHOT', icon: CalendarDays },
-            { id: 'motiTradex', label: 'MOTI TRADEX', icon: TrendingUp },
+            { id: 'niftyWorkspace', label: 'NIFTY + TRADEX', icon: CandlestickChart },
             { id: 'smartMoney', label: 'Smart Money', icon: Activity },
             { id: 'weeklyStrongStocks', label: 'Weekly Strong', icon: Activity },
             { id: 'weeklyIncome', label: 'Weekly', icon: CalendarDays },
