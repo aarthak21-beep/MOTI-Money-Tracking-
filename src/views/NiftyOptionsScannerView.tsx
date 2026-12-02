@@ -210,6 +210,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
   });
   const [message, setMessage] = useState('');
   const [manualSpot, setManualSpot] = useState('');
+  const csvFileInputRef = useRef<HTMLInputElement>(null);
   const [history, setHistory] = useState<DailySnapshot[]>(() => { try { return JSON.parse(localStorage.getItem(HISTORY_KEY) || '[]') as DailySnapshot[]; } catch { return []; } });
   const [todayKey, setTodayKey] = useState(localDateKey);
   useEffect(() => {
@@ -822,10 +823,24 @@ export const NiftyOptionsScannerView: React.FC = () => {
             <label className="flex flex-col gap-1 text-[10px] font-bold text-slate-300">NIFTY Spot (optional)
               <input type="number" min="1" step="0.05" value={manualSpot} onChange={e => setManualSpot(e.target.value)} placeholder="उदा. 25144.30" className="w-44 rounded-xl border border-slate-600 bg-[#080f1b] px-3 py-3 text-sm text-white placeholder:text-slate-500" />
             </label>
-            <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-cyan-300 px-4 py-3 text-xs font-black text-slate-950 hover:bg-cyan-200">
+            <input
+              ref={csvFileInputRef}
+              type="file"
+              accept=".csv,text/csv"
+              className="sr-only"
+              tabIndex={-1}
+              aria-hidden="true"
+              disabled={loading}
+              onChange={e => { const file = e.currentTarget.files?.[0]; e.currentTarget.value = ''; if (file) void handleUpload(file); }}
+            />
+            <button
+              type="button"
+              onClick={() => { if (!loading) csvFileInputRef.current?.click(); }}
+              disabled={loading}
+              className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-cyan-300 px-4 py-3 text-xs font-black text-slate-950 hover:bg-cyan-200 disabled:cursor-not-allowed disabled:opacity-60"
+            >
               <Upload className="h-4 w-4" /> {loading ? 'Reading CSV...' : 'Import NSE Option Chain CSV'}
-              <input type="file" accept=".csv,text/csv" className="hidden" disabled={loading} onChange={e => { handleUpload(e.target.files?.[0]); e.currentTarget.value = ''; }} />
-            </label>
+            </button>
             <button onClick={downloadTemplate} className="inline-flex items-center gap-2 rounded-xl border border-slate-600 px-4 py-3 text-xs font-bold text-slate-200 hover:bg-white/5"><Download className="h-4 w-4" /> CSV Template</button>
           </div>
           <p className="mt-2 text-[10px] text-slate-500">NSE Option Chain CSV मधून NIFTY 50 Underlying Value मिळेल. हा EOD data आहे, LIVE नाही.</p>
