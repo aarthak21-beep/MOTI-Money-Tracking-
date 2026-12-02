@@ -341,3 +341,27 @@ export function resolveFyersNiftyHsmToken(
   }
   return "if|nse_cm|Nifty 50";
 }
+
+/**
+ * Applies a parsed full-mode update only to the snapshot that established its
+ * topic ID. Omitted HSM fields retain their last known values; receipt time is
+ * never substituted for the exchange feed timestamp.
+ */
+export function applyFyersNiftyIndexFullUpdate(
+  snapshot: FyersIndexSnapshot,
+  update: FyersIndexFullUpdate,
+): FyersIndexSnapshot | null {
+  if (update.topicId !== snapshot.topicId) return null;
+  if (update.ltpRaw !== undefined && !Number.isSafeInteger(update.ltpRaw)) {
+    throw new Error("Invalid NIFTY index LTP update");
+  }
+  if (update.exchFeedTime !== undefined &&
+      (!Number.isSafeInteger(update.exchFeedTime) || update.exchFeedTime <= 0)) {
+    throw new Error("Invalid NIFTY index exchange feed timestamp update");
+  }
+  return {
+    ...snapshot,
+    ltpRaw: update.ltpRaw !== undefined ? update.ltpRaw : snapshot.ltpRaw,
+    exchFeedTime: update.exchFeedTime !== undefined ? update.exchFeedTime : snapshot.exchFeedTime,
+  };
+}
