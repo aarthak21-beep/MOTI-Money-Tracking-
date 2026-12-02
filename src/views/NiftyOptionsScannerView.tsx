@@ -698,7 +698,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
     const confidence = volumeConfirmed ? 'VOLUME CONFIRMED' : volumeDelta > 0 ? 'BELOW MEDIAN INCREMENTAL VOLUME' : 'NO NEW VOLUME';
     return { ...r, signal, signalType, oldLtp: old.ltp, oldOi: old.oi, priceChangePct, oiDeltaSinceSnapshot, oiChangePct, strength, strengthScore, volumeConfirmed, volumeDelta, medianVolume, confidence };
   }), [chain, priorByContract]);
-  const pcrHistory = useMemo(() => [...history].sort((a, b) => a.date.localeCompare(b.date)).map(h => { const expiryRows = h.rows.filter(r => r.expiry === selectedExpiry); const ce = expiryRows.filter(r => r.type === 'CE').reduce((s, r) => s + r.oi, 0); const pe = expiryRows.filter(r => r.type === 'PE').reduce((s, r) => s + r.oi, 0); return { date: h.date, pcr: ce ? pe / ce : 0, spot: h.spot || expiryRows[0]?.spot || 0, ceOi: ce, peOi: pe }; }).filter(x => x.pcr > 0).slice(-7), [history, selectedExpiry]);
+  const pcrHistory = useMemo(() => [...history].sort((a, b) => a.date.localeCompare(b.date)).map(h => { const expiryRows = h.rows.filter(r => r.expiry === selectedExpiry); const ce = expiryRows.filter(r => r.type === 'CE').reduce((s, r) => s + r.oi, 0); const pe = expiryRows.filter(r => r.type === 'PE').reduce((s, r) => s + r.oi, 0); return { date: h.date, pcr: ce ? pe / ce : 0, spot: h.spot || 0, ceOi: ce, peOi: pe }; }).filter(x => x.pcr > 0).slice(-7), [history, selectedExpiry]);
   const pcrTrendSummary = useMemo(() => { const first = pcrHistory[0], last = pcrHistory[pcrHistory.length - 1]; if (!first || !last) return null; const delta = last.pcr - first.pcr; return { first, last, delta, direction: delta > 0.03 ? 'RISING' : delta < -0.03 ? 'FALLING' : 'STABLE', observations: pcrHistory.length }; }, [pcrHistory]);
   const strikeStats = useMemo(() => {
     const grouped = new Map<number, { strike: number; ceOi: number; peOi: number; ceChange: number; peChange: number; ceVol: number; peVol: number }>();
@@ -1014,7 +1014,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
         const marketLabel = marketOpen ? 'LIVE MARKET · AUTO REFRESH 1 MIN' : 'MARKET CLOSED · LAST DATA';
         const basisLabel = basis === null ? 'Basis unavailable' : (basis >= 0 ? '+' : '') + fmt(basis) + ' pts (' + (basisPct! >= 0 ? '+' : '') + basisPct!.toFixed(2) + '%)';
         const basisDelta = marketQuotes?.basisChange == null ? Number.NaN : Number(marketQuotes.basisChange);
-        const basisTrend = Number.isFinite(basisDelta) ? Math.abs(basisDelta) < 0.5 ? 'STABLE' : Math.abs(basis) > Math.abs(basis - basisDelta) ? 'WIDENING' : 'NARROWING' : 'TREND WAITING';
+        const basisTrend = basis !== null && Number.isFinite(basisDelta) ? Math.abs(basisDelta) < 0.5 ? 'STABLE' : Math.abs(basis) > Math.abs(basis - basisDelta) ? 'WIDENING' : 'NARROWING' : 'TREND WAITING';
         return <div className="mt-2 space-y-2">
           <div className="flex flex-wrap items-center gap-2 text-[10px] text-slate-400">
             <span>{marketQuoteBusy ? 'Updating market quotes…' : updated ? 'Last updated: ' + updated.toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata' }) : 'Market quotes not loaded'}</span>
