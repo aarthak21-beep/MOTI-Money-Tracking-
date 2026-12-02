@@ -224,12 +224,12 @@ export const NiftyOptionsSnapshotView: React.FC = () => {
   }, [history, selectedExpiry]);
   const latestCoverage = snapshotCoverage[snapshotCoverage.length - 1];
   const activeExpirySet = useMemo(() => new Set(expiries), [expiries]);
-  // Daily-only historical signal evaluation using three consecutive saved snapshot dates (scheduled EOD or CSV upload).
+  // Daily-only historical signal evaluation using consecutive manually uploaded CSV snapshot dates.
   const dailyAccuracy = useMemo(() => {
     const byExpiry = new Map<string, DailySnapshot[]>();
     for (const snapshot of history) {
       // Unknown legacy provenance must not be included in measured signal accuracy.
-      if (snapshot.source !== 'FYERS LIVE' && snapshot.source !== 'FYERS EOD' && snapshot.source !== 'CSV IMPORT') continue;
+      if (snapshot.source !== 'CSV IMPORT') continue;
       for (const expiry of new Set(snapshot.rows.map(r => r.expiry).filter(expiry => activeExpirySet.has(expiry)))) {
       const list = byExpiry.get(expiry) || [];
       list.push({ ...snapshot, rows: snapshot.rows.filter(r => r.expiry === expiry) });
@@ -319,18 +319,16 @@ export const NiftyOptionsSnapshotView: React.FC = () => {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-sm font-bold text-white">Manual NIFTY EOD Snapshot · CSV Upload</h2>
-          <p className="mt-1 text-[11px] text-slate-400">Automatic 4:40 PM EOD cron बंद आहे. Market close नंतरचा NSE Option Chain CSV इथे upload करा; Futures साठी NSE F&O Bhavcopy ZIP/CSV upload करा. Live-screen quote polling बंद आहे.</p>
+          <p className="mt-1 text-[11px] text-slate-400">Automatic EOD capture आणि live quote polling बंद आहेत. Market close नंतरचा NSE Option Chain CSV इथे upload करा; Futures Close साठी NSE F&O Bhavcopy ZIP/CSV upload करा.</p>
         </div>
-        <button onClick={() => void refreshEodStatus()} disabled={eodStatusLoading} className="inline-flex items-center gap-2 rounded-lg border border-cyan-300/30 px-3 py-2 text-xs font-bold text-cyan-100 disabled:opacity-50"><RefreshCw className={'h-3.5 w-3.5 ' + (eodStatusLoading ? 'animate-spin' : '')} /> Refresh EOD status</button>
+        
       </div>
       {eodStatusError && <p className="mt-3 text-xs text-rose-300">{eodStatusError}</p>}
-      <div className="mt-3 grid gap-3 sm:grid-cols-3">
-        <div className="rounded-lg bg-[#080f1b] p-3"><p className="text-[10px] text-slate-400">Latest run</p><p className="mt-1 text-sm font-bold text-white">{eodStatus?.latestRun?.snapshotDate || (eodStatus?.latestSaved ? 'Run log missing' : 'Not run yet')}</p><p className="mt-1 text-[10px] text-slate-500">{eodStatus?.latestRun?.ranAt ? new Date(eodStatus.latestRun.ranAt).toLocaleString('en-IN') : '—'}</p></div>
-        <div className="rounded-lg bg-[#080f1b] p-3"><p className="text-[10px] text-slate-400">Run status · expiries</p><p className={'mt-1 text-sm font-bold ' + (eodStatus?.latestRun?.status === 'success' ? 'text-emerald-300' : eodStatus?.latestRun?.status === 'failed' ? 'text-rose-300' : 'text-slate-200')}>{eodStatus?.latestRun?.status?.toUpperCase() || (eodStatus?.latestSaved ? 'ARCHIVE SAVED · UNVERIFIED' : 'PENDING')} · {eodStatus?.latestRun?.summary?.expiriesSaved?.length ?? eodStatus?.latestSaved?.expiriesSaved ?? 0}</p><p className="mt-1 text-[10px] text-slate-500">{eodStatus?.latestRun?.summary?.rowsSaved ?? 0} contracts captured</p></div>
-        <div className="rounded-lg bg-[#080f1b] p-3"><p className="text-[10px] text-slate-400">Latest saved archive</p><p className="mt-1 text-sm font-bold text-white">{eodStatus?.latestSaved?.snapshotDate || 'No saved archive'}</p><p className="mt-1 text-[10px] text-slate-500">{eodStatus?.latestSaved ? eodStatus.latestSaved.expiriesSaved + ' expiries saved' : '—'}</p></div>
+      <div className="mt-3 rounded-lg bg-[#080f1b] p-3">
+        <p className="text-[10px] text-slate-400">Latest saved D1 archive</p>
+        <p className="mt-1 text-sm font-bold text-white">{eodStatus?.latestSaved?.snapshotDate || 'No saved archive'}</p>
+        <p className="mt-1 text-[10px] text-slate-500">{eodStatus?.latestSaved ? eodStatus.latestSaved.expiriesSaved + ' expiries saved' : 'CSV upload केल्यानंतर archive इथे दिसेल.'}</p>
       </div>
-      {!eodStatus?.latestRun && eodStatus?.latestSaved ? <p className="mt-3 text-xs text-amber-200">Archive records exist, but the scheduled Worker run-log is missing. This archive is not proof that the scheduled job completed. The next run will record RUNNING first, then SUCCESS / PARTIAL / FAILED.</p> : null}
-      {(eodStatus?.latestRun?.summary?.errors?.length || eodStatus?.latestRun?.summary?.reason) ? <p className="mt-3 text-xs text-rose-300">{(eodStatus.latestRun.summary.errors || [eodStatus.latestRun.summary.reason]).join(' · ')}</p> : null}
     </section>
 
     <section className="rounded-2xl border border-sky-300/20 bg-[#0d1527] p-4 sm:p-5">
@@ -364,7 +362,7 @@ export const NiftyOptionsSnapshotView: React.FC = () => {
 
     <div className="rounded-2xl border border-[#1e2e4f] bg-[#0d1527] p-4 sm:p-5">
       <h2 className="text-sm font-bold text-white">Daily Signal Accuracy · Saved Snapshot History</h2>
-      <p className="mt-1 text-[11px] text-slate-400">मागील daily snapshot मधील OI + Premium signal नंतर पुढील जवळच्या trading-day snapshot मध्ये त्याच contract चा premium कोणत्या दिशेने बदलला ते मोजले आहे. 4 calendar days पेक्षा मोठा gap असलेले comparisons वगळले जातात. FYERS LIVE आणि CSV snapshots दोन्ही वापरले जाऊ शकतात; हा intraday backtest नाही.</p>
+      <p className="mt-1 text-[11px] text-slate-400">मागील daily snapshot मधील OI + Premium signal नंतर पुढील जवळच्या trading-day snapshot मध्ये त्याच contract चा premium कोणत्या दिशेने बदलला ते मोजले आहे. 4 calendar days पेक्षा मोठा gap असलेले comparisons वगळले जातात. फक्त manually uploaded CSV snapshots वापरले जातात; हा intraday backtest नाही.</p>
       <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3">
         <div className="rounded-lg bg-[#080f1b] p-3"><p className="text-[10px] text-slate-400">Historical Accuracy</p><p className="mt-1 text-xl font-black text-white">{dailyAccuracy.total ? dailyAccuracy.accuracy.toFixed(1) + '%' : '—'}</p></div>
         <div className="rounded-lg bg-[#080f1b] p-3"><p className="text-[10px] text-slate-400">Correct Outcomes</p><p className="mt-1 text-xl font-black text-emerald-300">{dailyAccuracy.correct} / {dailyAccuracy.total}</p></div>
