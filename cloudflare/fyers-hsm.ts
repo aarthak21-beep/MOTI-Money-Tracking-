@@ -164,3 +164,96 @@ export function parseFyersNiftyIndexSnapshot(
   if (offset !== bytes.length) throw new Error("Unexpected trailing bytes in HSM frame");
   return match;
 }
+
+
+const DEFAULT_HSM_SOURCE = "CSDK-3.1.8";
+const MAX_FRAME_LENGTH = 0xffff;
+
+function pushU16BE(out: number[], value: number): void {
+  out.push((value >>> 8) & 0xff, value & 0xff);
+}
+
+function pushFieldHeader(out: number[], fieldId: number, length: number): void {
+  out.push(fieldId);
+  pushU16BE(out, length);
+}
+
+function finishHsmFrame(body: number[]): Uint8Array {
+  if (body.length > MAX_FRAME_LENGTH) throw new Error("FYERS HSM frame is too large");
+  return new Uint8Array([((body.length >>> 8) & 0xff), body.length & 0xff, ...body]);
+}
+
+/** Builds the HSM v1-5 authentication frame used by the official FYERS C SDK. */
+export function buildFyersHsmAuthFrame(
+  hsmKey: string,
+  source = DEFAULT_HSM_SOURCE,
+): Uint8Array {
+  const encoder = new TextEncoder();
+  const tokenBytes = encoder.encode(hsmKey);
+  const sourceBytes = encoder.encode(source);
+  if (!hsmKey || tokenBytes.length > MAX_FRAME_LENGTH || sourceBytes.length === 0 || sourceBytes.length > MAX_FRAME_LENGTH) {
+    throw new Error("Invalid FYERS HSM authentication fields");
+  }
+  const body: number[] = [1, 4];
+  pushFieldHeader(body, 1, tokenBytes.length);
+  body.push(...tokenBytes);
+  pushFieldHeader(body, 2, 1);
+  body.push(0x50); // Production mode: "P"
+  pushFieldHeader(body, 3, 1);
+  body.push(1);
+  pushFieldHeader(body, 4, sourceBytes.length);
+  body.push(...sourceBytes);
+  return finishHsmFrame(body);
+}
+
+/**
+ * Builds the SDK's mode frame. The channel bitset is serialized little-endian,
+ * matching the official C SDK's uint64_t memcpy on its supported targets.
+ */
+export function buildFyersHsmModeFrame(channel: number, mode: "F" | "L" = "F"): Uint8Array {
+  if (!Number.isInteger(channel) || channel < 1 || channel > 30) {
+    throw new Error("FYERS HSM channel must be between 1 and 30");
+  }
+  if (mode !== "F" && mode !== "L") throw new Error("Unsupported FYERS HSM mode");
+  let bits = 1n << BigInt(channel);
+  const body: number[] = [12, 2];
+  pushFieldHeader(body, 1, 8);
+  for (let i = 0; i < 8; i++) {
+    body.push(Number(bits & 0xffn));
+    bits >>= 8n;
+  }
+  pushFieldHeader(body, 2, 1);
+  body.push(mode === "L" ? 76 : 70);
+  return finishHsmFrame(body);
+}
+
+/** Builds a subscribe frame for already-converted FYERS HSM symbol tokens. */
+export function buildFyersHsmSubscribeFrame(tokens: string[], channel: number): Uint8Array {
+  if (!Number.isInteger(channel) || channel < 1 || channel > 30) {
+    throw new Error("FYERS HSM channel must be between 1 and 30");
+  }
+  if (!Array.isArray(tokens) || tokens.length === 0 || tokens.length > 0xffff) {
+    throw new Error("FYERS HSM subscription requires 1 to 65535 tokens");
+  }
+  const encoder = new TextEncoder();
+  const encoded = tokens.map((token) => {
+    const bytes = encoder.encode(token);
+    if (!token || bytes.length === 0 || bytes.length > 0xff) {
+      throw new Error("Invalid FYERS HSM symbol token");
+    }
+    return bytes;
+  });
+  const symbolsData: number[] = [];
+  pushU16BE(symbolsData, encoded.length);
+  for (const token of encoded) symbolsData.push(token.length, ...token);
+
+  const body: number[] = [4, 2];
+  pushFieldHeader(body, 1, symbolsData.length);
+  body.push(...symbolsData);
+  pushFieldHeader(body, 2, 1);
+  body.push(channel);
+  return finishHsmFrame(body);
+}
+
+/** FYERS HSM application-level ping frame (send every 10 seconds). */
+export const FYERS_HSM_PING_FRAME = new Uint8Array([0, 1, 11]);
