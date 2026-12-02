@@ -315,7 +315,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
   // Keep archived EOD rows separate; they may inform expiry choices but never populate the live chain.
   const archivedRows = useMemo(() => {
     const latestByExpiry = new Map<string, DailySnapshot>();
-    for (const snapshot of [...history].filter(item => item.date <= todayKey).sort((a, b) => a.date.localeCompare(b.date))) {
+    for (const snapshot of [...history].filter(item => item.source === 'CSV IMPORT' && item.date <= todayKey).sort((a, b) => a.date.localeCompare(b.date))) {
       const snapshotExpiries = Array.from(new Set((snapshot.rows || []).map(row => row.expiry || snapshot.expiry || '').filter(Boolean)));
       for (const expiry of snapshotExpiries) {
         if (!isEligiblePositionalExpiry(expiry)) continue;
@@ -423,7 +423,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
     ? expirySnapshots.filter(h => h.date < latestSnapshot.date).sort((a, b) => b.date.localeCompare(a.date))[0] || null
     : null;
   const comparisonSnapshot = expirySnapshots.filter(h => h.source === 'CSV IMPORT' && h.date < localDateKey()).sort((a, b) => b.date.localeCompare(a.date))[0] || null;
-  const previousCsvRows = useMemo(() => history.filter(h => h.source === 'CSV IMPORT' && h.date < localDateKey()).sort((a, b) => a.date.localeCompare(b.date)).slice(-1)[0]?.rows || [], [history, todayKey]);
+  const previousCsvRows = useMemo(() => { const priorDates = history.filter(h => h.source === 'CSV IMPORT' && h.date < localDateKey()).map(h => h.date).sort(); const priorDate = priorDates[priorDates.length - 1]; return priorDate ? history.filter(h => h.source === 'CSV IMPORT' && h.date === priorDate).flatMap(h => h.rows || []) : []; }, [history, todayKey]);
   const activeExpirySet = useMemo(() => new Set(expiries), [expiries]);
   const activeHistory = useMemo(() => history.filter(snapshot => snapshot.rows.some(row => activeExpirySet.has(row.expiry))), [history, activeExpirySet]);
   const historyDays = useMemo(() => new Set(activeHistory.map(h => h.date)).size, [activeHistory]);
@@ -460,7 +460,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
     const confidence = volumeConfirmed ? 'DAY VOLUME AT/ABOVE MEDIAN' : 'DAY VOLUME BELOW MEDIAN';
     return { ...r, signal, signalType, oldLtp: old.ltp, oldOi: old.oi, priceChangePct, oiDeltaSinceSnapshot, oiChangePct, strength, strengthScore, volumeConfirmed, volumeDelta: r.volume, medianVolume, confidence };
   }), [chain, priorByContract]);
-  const pcrHistory = useMemo(() => [...history].sort((a, b) => a.date.localeCompare(b.date)).map(h => { const expiryRows = h.rows.filter(r => r.expiry === selectedExpiry); const ce = expiryRows.filter(r => r.type === 'CE').reduce((s, r) => s + r.oi, 0); const pe = expiryRows.filter(r => r.type === 'PE').reduce((s, r) => s + r.oi, 0); return { date: h.date, pcr: ce ? pe / ce : 0, spot: h.spot || 0, ceOi: ce, peOi: pe }; }).filter(x => x.pcr > 0).slice(-7), [history, selectedExpiry]);
+  const pcrHistory = useMemo(() => [...history].filter(h => h.source === 'CSV IMPORT').sort((a, b) => a.date.localeCompare(b.date)).map(h => { const expiryRows = h.rows.filter(r => r.expiry === selectedExpiry); const ce = expiryRows.filter(r => r.type === 'CE').reduce((s, r) => s + r.oi, 0); const pe = expiryRows.filter(r => r.type === 'PE').reduce((s, r) => s + r.oi, 0); return { date: h.date, pcr: ce ? pe / ce : 0, spot: h.spot || 0, ceOi: ce, peOi: pe }; }).filter(x => x.pcr > 0).slice(-7), [history, selectedExpiry]);
   const pcrTrendSummary = useMemo(() => { const first = pcrHistory[0], last = pcrHistory[pcrHistory.length - 1]; if (!first || !last) return null; const delta = last.pcr - first.pcr; return { first, last, delta, direction: delta > 0.03 ? 'RISING' : delta < -0.03 ? 'FALLING' : 'STABLE', observations: pcrHistory.length }; }, [pcrHistory]);
   const strikeStats = useMemo(() => {
     const grouped = new Map<number, { strike: number; ceOi: number; peOi: number; ceChange: number; peChange: number; ceVol: number; peVol: number }>();
@@ -500,10 +500,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
       const types: ('CE' | 'PE')[] = bias === 'BULLISH' ? ['CE'] : bias === 'BEARISH' ? ['PE'] : ['CE', 'PE'];
       return types.flatMap(type => {
         const eligibleOptions = expiryRangeRows.filter(r => r.type === type && r.ltp > 0 && r.ltp * lotSize <= 10000);
-        const incrementalVolumes = eligibleOptions.map(r => {
-          const previous = intradayByContract.get(`${r.strike}-${r.type}`);
-          return previous ? Math.max(0, r.volume - previous.volume) : 0;
-        });
+        const incrementalVolumes = eligibleOptions.map(r => r.volume).filter(v => v > 0);
         const maxVolume = Math.max(1, ...incrementalVolumes);
         const supportiveOi = type === 'CE' ? peChg > 0 && ceChg <= 0 : ceChg > 0 && peChg <= 0;
         return eligibleOptions.map(option => {
@@ -525,10 +522,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
           const spreadPct = mid > 0 && option.ask! >= option.bid! ? ((option.ask! - option.bid!) / mid) * 100 : null;
           const ivValid = Number(option.iv) >= 5 && Number(option.iv) <= 50;
           const spreadValid = spreadPct !== null && spreadPct <= 2;
-          const typeVolumes = expiryChain.filter(r => r.type === option.type).map(r => {
-            const previous = intradayByContract.get(`${r.strike}-${r.type}`);
-            return previous ? Math.max(0, r.volume - previous.volume) : 0;
-          }).filter(v => v > 0).sort((a, b) => a - b);
+          const typeVolumes = expiryChain.filter(r => r.type === option.type).map(r => r.volume).filter(v => v > 0).sort((a, b) => a - b);
           const medianVolume = typeVolumes.length ? typeVolumes[Math.floor(typeVolumes.length / 2)] : 0;
           const volumeConfirmed = volumeDelta > 0 && medianVolume > 0 && volumeDelta >= medianVolume;
           const momentumScore = signal === 'LONG BUILDUP' || signal === 'SHORT COVERING' ? 20 : 0;
@@ -538,16 +532,15 @@ export const NiftyOptionsScannerView: React.FC = () => {
           const score = hasPriorSnapshot ? Math.min(100, rawScore) : Math.min(60, rawScore);
           const strengthScore = Math.round(Math.min(35, Math.abs(priceChangePct) / 1 * 35) + Math.min(35, Math.abs(oiChangePct) / 5 * 35) + (medianVolume > 0 ? Math.min(30, volumeDelta / medianVolume * 30) : 0));
           const thresholdsMet = Math.abs(priceChangePct) >= 0.25 && Math.abs(oiChangePct) >= 1;
-          const strength = !hasPriorSnapshot ? 'UNCONFIRMED' : signal === 'NO CLEAR CHANGE' ? 'NO CLEAR CHANGE' : !thresholdsMet || volumeDelta <= 0 ? 'WEAK' : strengthScore >= 75 && volumeConfirmed ? 'STRONG' : strengthScore >= 50 ? 'MEDIUM' : 'WEAK';
+          const strength = !hasPriorSnapshot ? 'UNCONFIRMED' : signal === 'NO CLEAR CHANGE' ? 'NO CLEAR CHANGE' : !thresholdsMet ? 'WEAK' : strengthScore >= 75 && volumeConfirmed ? 'STRONG' : strengthScore >= 50 ? 'MEDIUM' : 'WEAK';
           const alignedMomentum = signal === 'LONG BUILDUP' || signal === 'SHORT COVERING';
-          const optionAge = option.sourceUpdatedAt ? liveFreshnessNow - new Date(option.sourceUpdatedAt).getTime() : Number.POSITIVE_INFINITY;
           const csvDataAvailable = option.source === 'CSV IMPORT' && hasPriorSnapshot;
           const decision = !csvDataAvailable || !hasPriorSnapshot || bias === 'WAIT' || !volumeConfirmed || !spreadValid || !ivValid || !alignedMomentum || score < 75 ? ((spreadPct !== null && spreadPct > 3) || (option.iv && option.iv > 60) ? 'AVOID' : 'WAIT') : 'BUY';
           return { ...option, bias, score, distance, signal, hasPriorSnapshot, priceChangePct, oiChangePct, medianVolume, volumeDelta, volumeConfirmed, strength, strengthScore, spreadPct, spreadValid, ivValid, decision, intradayCompared: Boolean(old) };
         }).sort((a, b) => b.score - a.score).slice(0, 3).map(option => ({ ...option, expiry }));
       });
     });
-  }, [expiries, selectedExpiry, analyticsRows, lotSize, previousCsvRows, liveUpdatedAt, liveFreshnessNow]);
+  }, [expiries, selectedExpiry, analyticsRows, lotSize, previousCsvRows]);
   const allExpiryAnalytics = useMemo(() => expiries.map(expiry => {
     const expiryRows = analyticsRows.filter(r => r.expiry === expiry);
     const spot = expiryRows[0]?.spot || 0;
