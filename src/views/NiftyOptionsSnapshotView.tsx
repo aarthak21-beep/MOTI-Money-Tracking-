@@ -137,7 +137,7 @@ export const NiftyOptionsSnapshotView: React.FC = () => {
       const sameDateRows = existing.filter(s => s.date === uploadDate).flatMap(s => s.rows || []);
       const replaceKeys = new Set(parsed.map(r => r.expiry + '|' + r.strike + '|' + r.type));
       const mergedRows = [...sameDateRows.filter(r => !replaceKeys.has(r.expiry + '|' + r.strike + '|' + r.type)), ...parsed];
-      // The Worker recognizes only FYERS LIVE and CSV IMPORT as verified source labels.
+      // Manual uploads are explicitly tagged as CSV IMPORT; scheduled captures are tagged FYERS EOD by the Worker.
       await saveNiftyOptionsSnapshot({ date: uploadDate, spot, source: 'CSV IMPORT', updatedAt: new Date().toISOString(), rows: mergedRows } satisfies DailySnapshot);
       setUploadMessage(uploadDate + ' साठी ' + parsed.length + ' contracts upload झाले.');
       await refresh();
@@ -153,7 +153,11 @@ export const NiftyOptionsSnapshotView: React.FC = () => {
   };
 
   useEffect(() => { void refresh(); }, []);
-  useEffect(() => { void refreshEodStatus(); }, []);
+  useEffect(() => {
+    void refreshEodStatus();
+    const timer = window.setInterval(() => { void refreshEodStatus(); }, 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   const dates = useMemo(() => Array.from(new Set(history.map(s => s.date))).sort(), [history]);
   const expiries = useMemo(() => Array.from(new Set(history.flatMap(s => s.rows.map(r => r.expiry)))).sort().slice(0, 5), [history]);
