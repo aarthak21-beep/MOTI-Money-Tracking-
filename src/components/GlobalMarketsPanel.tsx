@@ -76,7 +76,7 @@ export const GlobalMarketsPanel: React.FC = () => {
       <div className="flex items-center gap-2"><Activity className="h-4 w-4 text-cyan-300"/><h3 className="text-xs font-bold uppercase tracking-wider text-cyan-200">NIFTY Directional Cue Score</h3></div>
       <div className="mt-3 flex flex-wrap items-end justify-between gap-3">
         <div><p className="text-3xl font-black text-white">{impact.score==null?'—':impact.score}<span className="ml-1 text-sm font-semibold text-slate-400">/ 100</span></p><p className="mt-1 text-xs font-bold text-cyan-200">{scoreLabel}</p></div>
-        <div className="text-right"><p className="text-xs text-slate-300">Signal coverage</p><p className="text-sm font-bold text-white">{impact.coverage}/100 weight</p></div>
+        <div className="text-right"><p className="text-xs text-slate-300">Signal coverage</p><p className="text-sm font-bold text-white">{impact.coverage}/55 weight</p></div>
       </div>
       <div className="mt-3 h-2 overflow-hidden rounded-full bg-slate-700"><div className="h-full rounded-full bg-cyan-300" style={{width:`${impact.score??0}%`}}/></div>
       <p className="mt-3 text-[10px] leading-relaxed text-slate-400">Directional heuristic from available domestic and macro percentage changes and FII net flow. It is not a statistical correlation, probability, forecast, or trading signal. Missing sources are excluded and remaining weights are normalized.</p>
