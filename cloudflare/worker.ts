@@ -591,7 +591,7 @@ async function runNiftyEodSnapshot(env) {
       const updatedAt = new Date().toISOString();
       await env.MOTI_DB.prepare(
         'INSERT INTO nifty_options_history_by_expiry (snapshot_date, expiry_date, spot, data_json, updated_at, source) VALUES (?1, ?2, ?3, ?4, ?5, ?6) ON CONFLICT(snapshot_date, expiry_date) DO UPDATE SET spot = excluded.spot, data_json = excluded.data_json, updated_at = excluded.updated_at, source = excluded.source'
-      ).bind(snapshotDate, expiry.date, expirySpot, JSON.stringify(rows), updatedAt, 'FYERS LIVE').run();
+      ).bind(snapshotDate, expiry.date, expirySpot, JSON.stringify(rows), updatedAt, 'FYERS EOD').run();
       summary.expiriesSaved.push(expiry.date);
       summary.rowsSaved += rows.length;
     } catch (error) {
@@ -608,7 +608,7 @@ async function runNiftyEodSnapshot(env) {
 export default {
   async scheduled(controller, env, ctx) {
     ctx.waitUntil((async () => {
-      if (controller.cron === '10 10 * * 1-5') {
+      if (controller.cron === '10 11 * * 1-5') {
         try {
           await runNiftyEodSnapshot(env);
         } catch (error) {
@@ -634,7 +634,7 @@ export default {
         return;
       }
       try {
-        // Saturday 07:30 IST cron imports the previous completed Monday-Friday.
+        // Weekday 16:40 IST cron captures the NIFTY EOD option chain; Saturday 07:30 IST imports NSE Bhavcopy.
         await runWeeklyNseImport(env);
       } catch (error) {
         try {
@@ -2009,7 +2009,7 @@ export default {
               date: row.snapshot_date,
               expiry: row.expiry_date,
               spot: row.spot,
-              source: row.source === 'FYERS LIVE' || row.source === 'CSV IMPORT' ? row.source : 'LEGACY / UNKNOWN',
+              source: ['FYERS LIVE', 'FYERS EOD', 'CSV IMPORT'].includes(row.source) ? row.source : 'LEGACY / UNKNOWN',
               updatedAt: row.updated_at || null,
               rows: JSON.parse(row.data_json)
             }];
@@ -2048,7 +2048,7 @@ export default {
           }
           await env.MOTI_DB.prepare(
             'INSERT INTO nifty_options_history_by_expiry (snapshot_date, expiry_date, spot, data_json, updated_at, source) VALUES (?1, ?2, ?3, ?4, ?5, ?6) ON CONFLICT(snapshot_date, expiry_date) DO UPDATE SET spot = excluded.spot, data_json = excluded.data_json, updated_at = excluded.updated_at, source = excluded.source'
-          ).bind(snapshot.date, expiry, snapshot.spot, json, updatedAt, snapshot.source === 'FYERS LIVE' || snapshot.source === 'CSV IMPORT' ? snapshot.source : 'LEGACY / UNKNOWN').run();
+          ).bind(snapshot.date, expiry, snapshot.spot, json, updatedAt, ['FYERS LIVE', 'FYERS EOD', 'CSV IMPORT'].includes(snapshot.source) ? snapshot.source : 'LEGACY / UNKNOWN').run();
         }
         await env.MOTI_DB.prepare(`
           DELETE FROM nifty_options_history_by_expiry
