@@ -25,6 +25,8 @@ jobs:
           node-version: 22
       - name: Install dependencies
         run: npm install
+      - name: FYERS HSM parser tests
+        run: npm run test:fyers-hsm
       - name: TypeScript validation
         run: npm run lint
       - name: Production build
