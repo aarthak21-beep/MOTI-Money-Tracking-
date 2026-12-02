@@ -214,11 +214,9 @@ export const MotiTradexView: React.FC = () => {
   const scenarioIntrinsic = scenarioInputsValid ? (side === 'CE' ? Math.max(scenarioSpotValue - Number(strike), 0) : Math.max(Number(strike) - scenarioSpotValue, 0)) : 0;
   const scenarioPnl = scenarioInputsValid ? (scenarioIntrinsic - Number(premium)) * Number(lots) * Number(lotSize) : 0;
   const scenarioBreakeven = side === 'CE' ? Number(strike) + Number(premium) : Number(strike) - Number(premium);
-  const optionChainAgeMs = optionChainUpdatedAt ? Date.now() - new Date(optionChainUpdatedAt).getTime() : Number.POSITIVE_INFINITY;
-  const optionChainStale = Boolean(fyersConnected) && (!Number.isFinite(optionChainAgeMs) || optionChainAgeMs > 120000);
   const draftOptionValid = Boolean(expiry) && Number(strike) > 0 && Number(premium) > 0 && Number(currentPremium) >= 0 && Number(lots) > 0 && Number(lotSize) > 0 && [strike, premium, currentPremium, lots, lotSize].every(value => value.trim() !== '' && Number.isFinite(Number(value)));
   const draftOptionAffordable = draftOptionValid && draftOptionCost <= totals.available;
-  const paperBuyAllowed = draftOptionAffordable && !dailyLossLimitReached && !openTradeLimitReached && !optionChainStale;
+  const paperBuyAllowed = draftOptionAffordable && !dailyLossLimitReached && !openTradeLimitReached;
 
   const addHolding = (e: React.FormEvent) => {
     e.preventDefault();
