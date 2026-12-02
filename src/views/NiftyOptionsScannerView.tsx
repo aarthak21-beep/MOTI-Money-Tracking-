@@ -815,8 +815,8 @@ export const NiftyOptionsScannerView: React.FC = () => {
           <span className="rounded-md bg-cyan-300/15 px-2 py-1 font-black text-cyan-200">PRIMARY · EOD / CSV DATA</span>
           <span className="text-slate-300">Live market data वापरले जात नाही. Scanner manually uploaded NSE Option Chain CSV वर चालतो.</span>
         </div>
-        <details className="mt-3 rounded-lg border border-slate-700/80 p-3" open>
-          <summary className="cursor-pointer text-xs font-bold text-slate-300">Manual NSE Option Chain CSV Import</summary>
+        <div className="mt-3 rounded-lg border border-slate-700/80 p-3">
+          <p className="text-xs font-bold text-slate-300">Manual NSE Option Chain CSV Import</p>
           <p className="mt-2 text-[10px] leading-5 text-slate-400">Live refresh उपलब्ध नाही. Market close नंतरचा पूर्ण NSE Option Chain CSV upload करा. निवडलेल्या expiry चे आधीचे CSV rows नवीन upload मधील समान contracts ने update होतील; इतर expiry rows जतन राहतील.</p>
           <div className="mt-3 flex flex-wrap items-end gap-2">
             <label className="flex flex-col gap-1 text-[10px] font-bold text-slate-300">NIFTY Spot (optional)
@@ -833,7 +833,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
             <button onClick={downloadTemplate} className="inline-flex items-center gap-2 rounded-xl border border-slate-600 px-4 py-3 text-xs font-bold text-slate-200 hover:bg-white/5"><Download className="h-4 w-4" /> CSV Template</button>
           </div>
           <p className="mt-2 text-[10px] text-slate-500">NSE Option Chain CSV मधून NIFTY 50 Underlying Value मिळेल. हा EOD data आहे, LIVE नाही.</p>
-      </details>
+        </div>
       </div>
     </div>
 
