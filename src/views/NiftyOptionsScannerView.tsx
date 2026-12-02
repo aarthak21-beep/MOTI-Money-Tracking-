@@ -9,6 +9,8 @@ type OptionRow = {
 };
 const STORAGE_KEY = 'moti_nifty_options_chain_v1';
 const HISTORY_KEY = 'moti_nifty_options_history_v1';
+const FUTURES_EOD_KEY = 'moti_nifty_near_futures_eod_v1';
+type FuturesEodQuote = { price: number; expiry: string; tradeDate: string; updatedAt: string; source: 'NSE F&O BHAVCOPY' };
 const LIVE_DATA_MAX_AGE_MS = 3 * 60 * 1000; // Live scanner refreshes every minute; reject data older than three minutes.
 // NSE F&O holidays 2026 (NSE circular NSE/FAOP/71777). Update when the next
 // official calendar is published; Worker also accepts NSE_FO_HOLIDAYS override.
@@ -291,6 +293,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
   const [fyersExpiryDates, setFyersExpiryDates] = useState<string[]>([]);
   const [liveDiagnostics, setLiveDiagnostics] = useState<Record<string, string>>({ chain: 'Waiting for refresh', quote: 'Waiting for refresh', vwap: 'Waiting for refresh', buildup: 'Waiting for refresh' });
   const [marketQuotes] = useState<any>(null);
+  const [futuresEodQuote, setFuturesEodQuote] = useState<FuturesEodQuote | null>(() => { try { return JSON.parse(localStorage.getItem(FUTURES_EOD_KEY) || 'null') as FuturesEodQuote | null; } catch { return null; } });
   const [marketQuoteError, setMarketQuoteError] = useState('');
   const [marketQuoteBusy, setMarketQuoteBusy] = useState(false);
   const [indiaVix, setIndiaVix] = useState<{ value: number; updatedAt: string } | null>(null);
@@ -618,6 +621,41 @@ export const NiftyOptionsScannerView: React.FC = () => {
   }), [momentumAlerts]);
 
 
+  const handleFuturesBhavcopyUpload = async (file?: File) => {
+    if (!file) return;
+    setLoading(true); setError(''); setMessage('');
+    try {
+      const lines = csvLines(await file.text());
+      if (lines.length < 2) throw new Error('NSE F&O Bhavcopy CSV रिकामी आहे.');
+      const headers = splitCsvLine(lines[0]).map(normalize);
+      const idx = (...keys: string[]) => headers.findIndex(h => keys.includes(h));
+      const instrumentIdx = idx('instrument', 'fininstrmtp', 'instrumenttype');
+      const symbolIdx = idx('symbol', 'tckrsymb', 'tradingsymbol');
+      const expiryIdx = idx('expiry_dt', 'xprydt', 'expirydate', 'expiry');
+      const closeIdx = idx('close', 'clspric', 'closeprice', 'closingprice');
+      const dateIdx = idx('timestamp', 'trad_dt', 'traddt', 'bizdt', 'date');
+      if ([instrumentIdx, symbolIdx, expiryIdx, closeIdx].some(i => i < 0)) throw new Error('हा NSE F&O Bhavcopy format नाही. Instrument, Symbol, Expiry आणि Close columns आवश्यक आहेत.');
+      const todayKey = indiaDateKey();
+      const candidates = lines.slice(1).map(line => {
+        const cells = splitCsvLine(line);
+        const instrument = (cells[instrumentIdx] || '').trim().toUpperCase();
+        const symbol = (cells[symbolIdx] || '').trim().toUpperCase();
+        const expiry = parseDate(cells[expiryIdx] || '');
+        const price = number(cells[closeIdx] || '');
+        const tradeDate = dateIdx >= 0 ? parseDate(cells[dateIdx] || '') : todayKey;
+        return { instrument, symbol, expiry, price, tradeDate };
+      }).filter(x => (x.instrument === 'FUTIDX' || x.instrument === 'FUTURE' || x.instrument === 'FUTURES') && x.symbol === 'NIFTY' && x.expiry >= todayKey && x.price > 0)
+        .sort((a, b) => a.expiry.localeCompare(b.expiry));
+      if (!candidates.length) throw new Error('या Bhavcopy मध्ये पुढील expiry चा NIFTY FUTIDX contract सापडला नाही.');
+      const selected = candidates[0];
+      const quote: FuturesEodQuote = { price: selected.price, expiry: selected.expiry, tradeDate: selected.tradeDate || todayKey, updatedAt: new Date().toISOString(), source: 'NSE F&O BHAVCOPY' };
+      localStorage.setItem(FUTURES_EOD_KEY, JSON.stringify(quote));
+      setFuturesEodQuote(quote);
+      setMessage(`NIFTY Near-Month FUT ₹${fmt(quote.price)} save झाला · Expiry ${quote.expiry} · ${quote.tradeDate}. हा EOD Close आहे, live नाही.`);
+    } catch (e) { setError(e instanceof Error ? e.message : 'NSE F&O Bhavcopy वाचता आला नाही.'); }
+    finally { setLoading(false); }
+  };
+
   const handleUpload = async (file?: File) => {
     if (!file) return;
     setLoading(true); setError(''); setMessage('');
@@ -759,7 +797,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
       <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
         {[
           { label: 'NIFTY 50', quote: marketQuotes?.['NSE:NIFTY50-INDEX'], fallbackLtp: summary.spot, fallbackLabel: 'LAST EOD OPTION-CHAIN SPOT' },
-          { label: 'NIFTY FUT · Near Month', quote: marketQuotes?.niftyFuture, fallbackLtp: 0, fallbackLabel: '' }
+          { label: 'NIFTY FUT · Near Month', quote: marketQuotes?.niftyFuture, fallbackLtp: futuresEodQuote?.price || 0, fallbackLabel: 'NSE F&O BHAVCOPY EOD CLOSE' }
         ].map(item => {
           const q = item.quote;
           const usingFallback = !q?.ltp && item.fallbackLtp > 0;
@@ -770,9 +808,10 @@ export const NiftyOptionsScannerView: React.FC = () => {
               <p className="text-xs font-bold text-cyan-300">{item.label}</p>
               <span className={'text-[10px] font-bold ' + (q ? (positive ? 'text-emerald-300' : 'text-rose-300') : 'text-slate-500')}>{q ? (positive ? '+' : '') + change.toFixed(2) + ' (' + (Number(q.changePercent || 0) >= 0 ? '+' : '') + Number(q.changePercent || 0).toFixed(2) + '%)' : usingFallback ? 'ARCHIVED' : '—'}</span>
             </div>
-            <p className="mt-1 text-xl font-black text-white">{q?.ltp != null ? '₹' + fmt(Number(q.ltp)) : usingFallback ? '₹' + fmt(item.fallbackLtp) : 'Waiting for FYERS'}</p>
+            <p className="mt-1 text-xl font-black text-white">{q?.ltp != null ? '₹' + fmt(Number(q.ltp)) : usingFallback ? '₹' + fmt(item.fallbackLtp) : item.label === 'NIFTY 50' ? 'CSV / EOD DATA UNAVAILABLE' : 'NSE F&O BHAVCOPY NEEDED'}</p>
             {usingFallback && <p className="mt-1 text-[10px] text-amber-200">{item.fallbackLabel} · historical, not live</p>}
-            {item.label.includes('FUT') && q?.expiry && <p className="mt-1 text-[10px] text-slate-400">Expiry: {q.expiry}</p>}
+            {item.label.includes('FUT') && (q?.expiry || (usingFallback && futuresEodQuote?.expiry)) && <p className="mt-1 text-[10px] text-slate-400">Expiry: {q?.expiry || futuresEodQuote?.expiry}</p>}
+            {item.label.includes('FUT') && usingFallback && futuresEodQuote && <p className="mt-1 text-[10px] text-amber-200">{futuresEodQuote.source} · {futuresEodQuote.tradeDate} · EOD, not live</p>}
           </div>;
         })}
       </div>
@@ -876,7 +915,14 @@ export const NiftyOptionsScannerView: React.FC = () => {
             </label>
             <button onClick={downloadTemplate} className="inline-flex items-center gap-2 rounded-xl border border-slate-600 px-4 py-3 text-xs font-bold text-slate-200 hover:bg-white/5"><Download className="h-4 w-4" /> CSV Template</button>
           </div>
-          <p className="mt-2 text-[10px] text-slate-500">NSE Option Chain मधील Download CSV फाइल upload करा. Spot रिकामा ठेवल्यास CE-PE premium parity वरून अंदाज वापरला जाईल. Full Option Chain CSV मधील सर्व strikes scan होतील. Upload केलेला डेटा EOD/CSV म्हणूनच दाखवला जाईल; तो LIVE quote नाही.</p>
+          <p className="mt-2 text-[10px] text-slate-500">NSE Option Chain CSV मधून NIFTY 50 Underlying Value मिळेल. Futures भाव Option Chain CSV मध्ये नसतो; त्यासाठी NSE F&O Bhavcopy CSV मधील FUTIDX / NIFTY / जवळची expiry / Close वापरली जाते. दोन्ही भाव EOD आहेत, LIVE नाहीत.</p>
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-amber-300/40 px-4 py-3 text-xs font-bold text-amber-100 hover:bg-amber-300/10">
+              <Upload className="h-4 w-4" /> {loading ? 'Reading CSV...' : 'Import NSE F&O Bhavcopy (Futures)'}
+              <input type="file" accept=".csv,text/csv" className="hidden" disabled={loading} onChange={e => { void handleFuturesBhavcopyUpload(e.target.files?.[0]); e.currentTarget.value = ''; }} />
+            </label>
+            {futuresEodQuote && <span className="text-[10px] text-slate-400">Saved FUT: ₹{fmt(futuresEodQuote.price)} · {futuresEodQuote.expiry} · {futuresEodQuote.tradeDate}</span>}
+          </div>
         </details>
       </div>
     </div>
