@@ -659,3 +659,27 @@ nav, aside, header {
   .moti-home-hero { border-radius: 1.15rem; }
   .moti-home-hero::after { right: -5rem; opacity: .7; }
 }
+
+
+/* Native file pickers can fail hit-testing inside the site's global 3D cards.
+   Keep the NIFTY CSV upload surface and its control in a flat desktop hit-test plane. */
+@media (hover: hover) and (pointer: fine) {
+  div.nifty-csv-upload-panel,
+  div.nifty-csv-upload-panel:hover {
+    transform: none !important;
+    transform-style: flat !important;
+    backface-visibility: visible !important;
+    perspective: none !important;
+    isolation: auto !important;
+  }
+  div.nifty-csv-upload-panel > :first-child {
+    transform: none !important;
+  }
+  div.nifty-csv-upload-panel input[type="file"] {
+    position: relative;
+    z-index: 2;
+    transform: none !important;
+    backface-visibility: visible !important;
+    pointer-events: auto !important;
+  }
+}
