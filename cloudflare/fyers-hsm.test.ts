@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   extractFyersHsmKey,
   parseFyersNiftyIndexSnapshot,
+  parseFyersNiftyIndexFullUpdate,
   buildFyersHsmAuthFrame,
   buildFyersHsmModeFrame,
   buildFyersHsmSubscribeFrame,
@@ -126,4 +127,23 @@ test("resolves the official NIFTY 50 HSM token from FYERS symbol-token response"
 test("rejects failed or unexpected symbol-token responses", () => {
   assert.throws(() => resolveFyersNiftyHsmToken({ s: "error", message: "bad symbol" }), /bad symbol/);
   assert.throws(() => resolveFyersNiftyHsmToken({ s: "ok", validSymbol: { "NSE:NIFTY50-INDEX": "1011-123" } }), /NSE cash-market/);
+});
+
+function fullUpdate(topicId = 7, fields = [-2147483648, -2147483648, 1796200012]) {
+  const body = [6, 0, 0, 0, 2, ...u16(1), 85, ...u16(topicId), fields.length, ...fields.flatMap(i32)];
+  return new Uint8Array([...u16(body.length), ...body]);
+}
+
+test("parses HSM full updates using the topic ID learned from snapshot", () => {
+  const update = parseFyersNiftyIndexFullUpdate(fullUpdate(), 7);
+  assert.equal(update?.topicId, 7);
+  assert.equal(update?.exchFeedTime, 1796200012);
+  assert.equal(update?.ltpRaw, undefined);
+  assert.equal(parseFyersNiftyIndexFullUpdate(fullUpdate(8), 7), null);
+});
+
+test("full updates preserve omitted fields and reject malformed timestamps", () => {
+  assert.equal(parseFyersNiftyIndexFullUpdate(fullUpdate(7, [2250000]), 7)?.ltpRaw, 2250000);
+  assert.throws(() => parseFyersNiftyIndexFullUpdate(fullUpdate(7, [-2147483648, -2147483648, 0]), 7), /timestamp/);
+  assert.throws(() => parseFyersNiftyIndexFullUpdate(fullUpdate().slice(0, 12), 7));
 });
