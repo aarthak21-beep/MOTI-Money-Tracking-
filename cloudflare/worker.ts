@@ -1420,14 +1420,37 @@ export default {
           if (!hsmResponse.ok || !(Number(hsmBody?.exchFeedTime) > 0)) {
             throw new Error(String(hsmBody?.error || 'FYERS HSM index timestamp unavailable.'));
           }
+          const multiplier = Number(hsmBody.multiplier);
+          const precision = Number(hsmBody.precision);
+          const rawLtp = Number(hsmBody.ltpRaw);
+          const scale = multiplier * Math.pow(10, precision);
+          if (!(rawLtp > 0) || !Number.isFinite(scale) || scale <= 0 || !Number.isInteger(precision) || precision < 0 || precision > 8) {
+            throw new Error('FYERS HSM returned an invalid NIFTY index price or precision metadata.');
+          }
+          const hsmLtp = rawLtp / scale;
+          if (!Number.isFinite(hsmLtp) || hsmLtp <= 0) throw new Error('FYERS HSM NIFTY index price is invalid after scaling.');
+          const rawPreviousClose = Number(hsmBody.prevCloseRaw);
+          const hsmPreviousClose = rawPreviousClose > 0 ? rawPreviousClose / scale : null;
           const cashQuote = quotes['NSE:NIFTY50-INDEX'];
           if (cashQuote) {
+            // Price and exchange timestamp now come from the SAME HSM snapshot.
+            cashQuote.ltp = hsmLtp;
+            if (hsmPreviousClose && Number.isFinite(hsmPreviousClose)) {
+              cashQuote.previousClose = hsmPreviousClose;
+              cashQuote.change = hsmLtp - hsmPreviousClose;
+              cashQuote.changePercent = cashQuote.change / hsmPreviousClose * 100;
+            }
+            const scaled = (raw) => Number(raw) > 0 ? Number(raw) / scale : null;
+            cashQuote.open = scaled(hsmBody.openRaw) ?? cashQuote.open;
+            cashQuote.high = scaled(hsmBody.highRaw) ?? cashQuote.high;
+            cashQuote.low = scaled(hsmBody.lowRaw) ?? cashQuote.low;
             cashQuote.lastTradeAt = Number(hsmBody.exchFeedTime);
             cashQuote.timestampFields = {
-              ...(cashQuote.timestampFields || {}),
               source: 'hsm-websocket',
               hsmExchFeedTime: Number(hsmBody.exchFeedTime),
-              hsmSymbol: hsmBody.symbol || 'NSE:NIFTY50-INDEX'
+              hsmSymbol: hsmBody.symbol || 'NSE:NIFTY50-INDEX',
+              multiplier,
+              precision
             };
           }
         } catch (hsmError) {
@@ -2621,6 +2644,12 @@ export class FyersCoordinator {
                   symbol: snapshot.symbol,
                   exchFeedTime: snapshot.exchFeedTime,
                   ltpRaw: snapshot.ltpRaw,
+                  prevCloseRaw: snapshot.prevCloseRaw,
+                  highRaw: snapshot.highRaw,
+                  lowRaw: snapshot.lowRaw,
+                  openRaw: snapshot.openRaw,
+                  multiplier: snapshot.multiplier,
+                  precision: snapshot.precision,
                   topicId: snapshot.topicId,
                   source: 'fyers-hsm-websocket'
                 });
