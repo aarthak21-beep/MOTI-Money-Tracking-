@@ -237,3 +237,7 @@ export const loadNiftyFuturesEod = async <T,>(): Promise<T | null> => {
   const result = await request<{ data: T | null }>('/api/nifty-futures-eod');
   return result.data;
 };
+
+export const saveNiftyFuturesEod = async <T,>(data: T): Promise<void> => {
+  await request('/api/nifty-futures-eod', { method: 'PUT', body: JSON.stringify({ data }) });
+};
