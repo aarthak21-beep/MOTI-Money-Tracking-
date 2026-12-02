@@ -232,3 +232,8 @@ export const saveScannerDataSnapshot = async <T extends { date?: string }>(scann
     if (scannerSaveQueues.get(scanner) === next) scannerSaveQueues.delete(scanner);
   }
 };
+
+export const loadNiftyFuturesEod = async <T,>(): Promise<T | null> => {
+  const result = await request<{ data: T | null }>('/api/nifty-futures-eod');
+  return result.data;
+};
