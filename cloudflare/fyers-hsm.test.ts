@@ -41,6 +41,26 @@ test("parses NIFTY index exchange feed timestamp", () => {
   assert.equal(result?.topic, "if|nse_cm|Nifty 50");
 });
 
+test("parses a snapshot and following full update in one mixed feed frame", () => {
+  const snapshot = frame();
+  const update = [85, ...u16(7), 8, ...[2210000, -2147483648, 1796200005, -2147483648, -2147483648, -2147483648, -2147483648, -2147483648].flatMap(i32)];
+  const body = [...snapshot.slice(2), ...update];
+  body[5] = 0;
+  body[6] = 2; // two DATA_FEED records
+  const mixed = new Uint8Array([...u16(body.length), ...body]);
+
+  const parsedSnapshot = parseFyersNiftyIndexSnapshot(mixed);
+  assert.equal(parsedSnapshot?.topicId, 7);
+  assert.equal(parsedSnapshot?.exchFeedTime, 1796200000);
+
+  const parsedUpdate = parseFyersNiftyIndexFullUpdate(mixed, 7);
+  assert.equal(parsedUpdate?.ltpRaw, 2210000);
+  assert.equal(parsedUpdate?.exchFeedTime, 1796200005);
+  const applied = applyFyersNiftyIndexFullUpdate(parsedSnapshot!, parsedUpdate!);
+  assert.equal(applied?.ltpRaw, 2210000);
+  assert.equal(applied?.exchFeedTime, 1796200005);
+});
+
 test("rejects truncated and length-mismatched frames", () => {
   assert.throws(() => parseFyersNiftyIndexSnapshot(frame().slice(0, 12)));
   const bad = frame(); bad[1]--;
