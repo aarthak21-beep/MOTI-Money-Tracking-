@@ -1,3 +1,5 @@
+import { applyFyersNiftyIndexFullUpdate, buildFyersNiftyHsmModeFrame, buildFyersNiftyHsmSubscribeFrame, extractFyersHsmKey, FYERS_HSM_PING_FRAME, parseFyersHsmAcknowledgement, parseFyersNiftyIndexSnapshot, resolveFyersNiftyHsmToken } from "./fyers-hsm";
+
 const SCANNERS = new Set(['swing', 'nifty-options', 'smart-money']);
 
 // NSE F&O holidays from NSE circular NSE/FAOP/71777 (2026).
@@ -1401,6 +1403,35 @@ export default {
             previousClose: v.prev_close_price ?? null
           };
         }
+        // FYERS Quotes API may omit a usable exchange timestamp for cash indices.
+        // Ask the official HSM WebSocket for an exchange-timestamped NIFTY snapshot.
+        let cashHsmError = '';
+        try {
+          const coordinatorId = env.FYERS_COORDINATOR.idFromName('fyers-primary-account');
+          const coordinator = env.FYERS_COORDINATOR.get(coordinatorId);
+          const hsmResponse = await coordinator.fetch('https://fyers-coordinator.internal/hsm-index', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ action: 'nifty-index-hsm', accessToken })
+          });
+          const hsmBody = await hsmResponse.json();
+          if (!hsmResponse.ok || !(Number(hsmBody?.exchFeedTime) > 0)) {
+            throw new Error(String(hsmBody?.error || 'FYERS HSM index timestamp unavailable.'));
+          }
+          const cashQuote = quotes['NSE:NIFTY50-INDEX'];
+          if (cashQuote) {
+            cashQuote.lastTradeAt = Number(hsmBody.exchFeedTime);
+            cashQuote.timestampFields = {
+              ...(cashQuote.timestampFields || {}),
+              source: 'hsm-websocket',
+              hsmExchFeedTime: Number(hsmBody.exchFeedTime),
+              hsmSymbol: hsmBody.symbol || 'NSE:NIFTY50-INDEX'
+            };
+          }
+        } catch (hsmError) {
+          cashHsmError = String(hsmError?.message || 'FYERS HSM index timestamp unavailable.');
+        }
+
         let niftyFuture = null;
         let niftyFutureError = '';
         try {
@@ -1459,6 +1490,7 @@ export default {
             quoteDiagnostics:{
               fetchedAt:new Date().toISOString(),
               cash:{symbol:'NSE:NIFTY50-INDEX',lastTradeAt:cashTimestamp||null,ageSeconds:cashAgeSeconds,stale:staleCash,hasLtp:Number(quotes['NSE:NIFTY50-INDEX']?.ltp)>0,timestampFields:quotes['NSE:NIFTY50-INDEX']?.timestampFields||null},
+              cashHsmError:cashHsmError||null,
               futures:{symbol:niftyFuture?.symbol||null,lastTradeAt:futuresTimestamp||null,ageSeconds:futuresAgeSeconds,stale:staleFutures,hasLtp:Number(niftyFuture?.ltp)>0,timestampFields:niftyFuture?.timestampFields||null,error:niftyFutureError||null}
             }
           },409,origin);
@@ -2463,6 +2495,29 @@ export class FyersCoordinator {
     if (request.method !== 'POST') return new Response('Method not allowed', { status: 405 });
     let payload;
     try { payload = await request.json(); } catch { return new Response('Invalid request', { status: 400 }); }
+    if (payload.action === 'nifty-index-hsm') {
+      try {
+        const accessToken = String(payload.accessToken || '');
+        if (!accessToken) return Response.json({ error: 'FYERS access token is required for HSM authentication.' }, { status: 400 });
+        const hsmKey = extractFyersHsmKey(accessToken);
+        const symbolResponse = await fetch('https://api-t1.fyers.in/data/symbol-token', {
+          method: 'POST',
+          headers: {
+            'Authorization': this.env.FYERS_APP_ID + ':' + accessToken,
+            'content-type': 'application/json'
+          },
+          body: JSON.stringify({ symbols: ['NSE:NIFTY50-INDEX'] })
+        });
+        const symbolBody = await symbolResponse.json();
+        if (!symbolResponse.ok) throw new Error(String(symbolBody?.message || 'FYERS HSM symbol-token request failed.'));
+        const hsmToken = resolveFyersNiftyHsmToken(symbolBody);
+        const snapshot = await this.readNiftyHsmSnapshot(hsmKey, hsmToken);
+        return Response.json(snapshot);
+      } catch (error) {
+        return Response.json({ error: String(error?.message || 'FYERS HSM snapshot failed.') }, { status: 502 });
+      }
+    }
+
     if (payload.action === 'usage') {
       const now = Date.now();
       const indiaDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(now));
@@ -2508,6 +2563,78 @@ export class FyersCoordinator {
     return new Response(result.body, {
       status: result.status,
       headers: { 'content-type': result.contentType || 'application/json' }
+    });
+  }
+
+  async readNiftyHsmSnapshot(hsmKey, hsmToken) {
+    return await new Promise((resolve, reject) => {
+      let settled = false;
+      let authenticated = false;
+      let subscribed = false;
+      let socket;
+      const timeout = setTimeout(() => finish(new Error('FYERS HSM snapshot timed out before an exchange timestamp arrived.')), 8000);
+      const finish = (error, snapshot) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timeout);
+        try { if (socket && socket.readyState < WebSocket.CLOSING) socket.close(1000, 'snapshot complete'); } catch {}
+        if (error) reject(error);
+        else resolve(snapshot);
+      };
+      try {
+        socket = new WebSocket('wss://socket.fyers.in/hsm/v1-5/prod');
+        socket.binaryType = 'arraybuffer';
+        socket.addEventListener('open', () => {
+          socket.send(buildFyersHsmAuthFrame(hsmKey));
+        });
+        socket.addEventListener('message', (event) => {
+          try {
+            if (!(event.data instanceof ArrayBuffer)) throw new Error('FYERS HSM returned a non-binary message.');
+            const bytes = new Uint8Array(event.data);
+            if (bytes.length >= 3 && bytes[2] === 1) {
+              const ack = parseFyersHsmAcknowledgement(bytes, 1);
+              if (!ack.ok) throw new Error('FYERS HSM authentication rejected: ' + ack.status);
+              if (!authenticated) {
+                authenticated = true;
+                socket.send(buildFyersNiftyHsmModeFrame('F'));
+                socket.send(buildFyersNiftyHsmSubscribeFrame([hsmToken]));
+              }
+              return;
+            }
+            if (bytes.length >= 3 && bytes[2] === 4) {
+              const ack = parseFyersHsmAcknowledgement(bytes, 4);
+              if (!ack.ok) throw new Error('FYERS HSM NIFTY subscription rejected: ' + ack.status);
+              subscribed = true;
+              return;
+            }
+            if (bytes.length >= 3 && bytes[2] === 6) {
+              const snapshot = parseFyersNiftyIndexSnapshot(bytes);
+              if (snapshot && snapshot.exchFeedTime > 0) {
+                if (!subscribed) {
+                  // The feed may publish its initial snapshot before the subscription ACK.
+                  // The authenticated subscription frame was already sent; the symbol match
+                  // and exchange timestamp are the required proof for this one-shot read.
+                }
+                finish(null, {
+                  symbol: snapshot.symbol,
+                  exchFeedTime: snapshot.exchFeedTime,
+                  ltpRaw: snapshot.ltpRaw,
+                  topicId: snapshot.topicId,
+                  source: 'fyers-hsm-websocket'
+                });
+              }
+            }
+          } catch (error) {
+            finish(error instanceof Error ? error : new Error(String(error)));
+          }
+        });
+        socket.addEventListener('error', () => finish(new Error('FYERS HSM WebSocket connection failed.')));
+        socket.addEventListener('close', (event) => {
+          if (!settled) finish(new Error('FYERS HSM WebSocket closed before snapshot (' + event.code + ').'));
+        });
+      } catch (error) {
+        finish(error instanceof Error ? error : new Error(String(error)));
+      }
     });
   }
 
