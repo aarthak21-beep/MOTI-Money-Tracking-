@@ -7,11 +7,6 @@ type GlobalQuote = { region:string; name:string; symbol:string|null; price:numbe
 const money = (value:number, currency:string) => new Intl.NumberFormat('en-IN',{maximumFractionDigits:2}).format(value)+(currency?' '+currency:'');
 const signalRules = [
   {name:'GIFT NIFTY',weight:25,direction:1,threshold:1},
-  {name:'S&P 500',weight:15,direction:1,threshold:1},
-  {name:'NASDAQ 100',weight:10,direction:1,threshold:1.5},
-  {name:'Dow Jones',weight:5,direction:1,threshold:1},
-  {name:'Nikkei 225',weight:8,direction:1,threshold:1.5},
-  {name:'Hang Seng',weight:7,direction:1,threshold:1.5},
   {name:'USD/INR',weight:8,direction:-1,threshold:0.5},
   {name:'WTI Crude Oil',weight:7,direction:-1,threshold:2},
   {name:'INDIA VIX',weight:5,direction:-1,threshold:10},
@@ -68,14 +63,12 @@ export const GlobalMarketsPanel: React.FC = () => {
   };
   const sections=[
     {title:'India opening & domestic cues',items:['GIFT NIFTY','NIFTY BANK','INDIA VIX']},
-    {title:'US overnight cues',items:['S&P 500','NASDAQ 100','Dow Jones']},
-    {title:'Asian session cues',items:['Nikkei 225','Hang Seng']},
     {title:'Macro pressure',items:['USD/INR','WTI Crude Oil']}
   ];
   const scoreLabel=impact.score==null?'Not enough verified signals':impact.score>=60?'Positive bias':impact.score<=40?'Negative bias':'Neutral / mixed';
   return <section className="rounded-2xl border border-cyan-300/20 bg-[#0d1527] p-4 sm:p-5">
     <div className="flex flex-wrap items-center justify-between gap-3">
-      <div><div className="flex items-center gap-2"><Globe2 className="h-4 w-4 text-cyan-300"/><h2 className="text-sm font-bold text-white">NIFTY Impact Dashboard</h2></div><p className="mt-1 text-xs text-slate-400">Only the major global and domestic signals that can influence NIFTY 50.</p></div>
+      <div><div className="flex items-center gap-2"><Globe2 className="h-4 w-4 text-cyan-300"/><h2 className="text-sm font-bold text-white">NIFTY Impact Dashboard</h2></div><p className="mt-1 text-xs text-slate-400">Only the major domestic and macro signals that can influence NIFTY 50.</p></div>
       <button type="button" onClick={()=>void refresh()} disabled={busy} className="inline-flex items-center gap-2 rounded-xl bg-cyan-300 px-3 py-2 text-xs font-bold text-slate-950 disabled:opacity-50"><RefreshCw className={`h-4 w-4 ${busy?'animate-spin':''}`}/>{busy?'Refreshing…':'Refresh Cues'}</button>
     </div>
     {error&&<p role="alert" className="mt-3 text-xs text-rose-300">{error}</p>}
@@ -86,7 +79,7 @@ export const GlobalMarketsPanel: React.FC = () => {
         <div className="text-right"><p className="text-xs text-slate-300">Signal coverage</p><p className="text-sm font-bold text-white">{impact.coverage}/100 weight</p></div>
       </div>
       <div className="mt-3 h-2 overflow-hidden rounded-full bg-slate-700"><div className="h-full rounded-full bg-cyan-300" style={{width:`${impact.score??0}%`}}/></div>
-      <p className="mt-3 text-[10px] leading-relaxed text-slate-400">Directional heuristic from available daily percentage changes and FII net flow. It is not a statistical correlation, probability, forecast, or trading signal. Missing sources are excluded and remaining weights are normalized.</p>
+      <p className="mt-3 text-[10px] leading-relaxed text-slate-400">Directional heuristic from available domestic and macro percentage changes and FII net flow. It is not a statistical correlation, probability, forecast, or trading signal. Missing sources are excluded and remaining weights are normalized.</p>
     </div>
     <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
       {sections.map(section=><article key={section.title} className="rounded-xl border border-white/10 bg-[#080f1b] p-3">
@@ -103,7 +96,7 @@ export const GlobalMarketsPanel: React.FC = () => {
       </article>
       <article className="rounded-xl border border-white/10 bg-[#080f1b] p-3">
         <div className="flex items-center gap-2"><ShieldAlert className="h-4 w-4 text-cyan-300"/><h3 className="text-xs font-bold text-slate-100">How to read this panel</h3></div>
-        <ul className="mt-2 space-y-1.5 text-[10px] leading-relaxed text-slate-300"><li>• GIFT NIFTY is the strongest pre-open indicator when a verified quote is available.</li><li>• US indices and Asian indices provide global risk sentiment.</li><li>• A stronger USD/INR or rising crude can add pressure; rising India VIX indicates higher expected volatility.</li><li>• Bank Nifty and FII flows are domestic confirmation signals.</li></ul>
+        <ul className="mt-2 space-y-1.5 text-[10px] leading-relaxed text-slate-300"><li>• GIFT NIFTY is the strongest pre-open indicator when a verified quote is available.</li><li>• A stronger USD/INR or rising crude can add pressure; rising India VIX indicates higher expected volatility.</li><li>• Bank Nifty and FII flows are domestic confirmation signals.</li></ul>
       </article>
     </div>
     {updatedAt&&<p className="mt-3 text-[10px] text-slate-500">Fetched: {new Date(updatedAt).toLocaleString('en-IN')} · Auto refresh: 5 min · Quote source currently configured in Worker: Yahoo Finance · FII/DII: NSE India. Quotes may be delayed or last close.</p>}
