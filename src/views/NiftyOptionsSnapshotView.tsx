@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { loadNiftyOptionsHistory, saveNiftyOptionsSnapshot } from '../services/cloudScannerStorage';
-import { CalendarClock, RefreshCw } from 'lucide-react';
+import { CalendarClock, RefreshCw, Download, Upload } from 'lucide-react';
 
 type SnapshotRow = { expiry: string; strike: number; type: 'CE' | 'PE'; ltp: number; oi: number; changeOi?: number; volume?: number; iv?: number };
 type DailySnapshot = { date: string; expiry?: string; spot: number; updatedAt?: string | null; source?: string; rows: SnapshotRow[] };
@@ -24,6 +24,8 @@ export const NiftyOptionsSnapshotView: React.FC = () => {
   const [uploadSpot, setUploadSpot] = useState('');
   const [uploading, setUploading] = useState(false);
   const [uploadMessage, setUploadMessage] = useState('');
+  const [backupBusy, setBackupBusy] = useState(false);
+  const [backupMessage, setBackupMessage] = useState('');
   const refresh = async () => {
     setLoading(true); setError('');
     try {
@@ -124,6 +126,85 @@ export const NiftyOptionsSnapshotView: React.FC = () => {
     } catch (e) {
       setError(e instanceof Error ? e.message : 'CSV upload करता आला नाही.');
     } finally { setUploading(false); }
+  };
+
+  const downloadBackup = () => {
+    if (!history.length) { setBackupMessage('Backup साठी saved CSV snapshots उपलब्ध नाहीत.'); return; }
+    const backup = {
+      app: 'MOTI NIFTY Snapshot Scanner',
+      schemaVersion: 1,
+      exportedAt: new Date().toISOString(),
+      snapshotCount: history.length,
+      snapshots: history
+    };
+    const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = 'moti-nifty-snapshot-backup-' + indiaTodayKey() + '.json';
+    anchor.click();
+    URL.revokeObjectURL(url);
+    setBackupMessage(history.length + ' saved expiry snapshots चा backup तयार झाला.');
+  };
+
+  const restoreBackup = async (file?: File) => {
+    if (!file) return;
+    setBackupBusy(true); setBackupMessage(''); setError('');
+    try {
+      if (file.size > 25 * 1024 * 1024) throw new Error('Backup फाइल 25 MB पेक्षा मोठी आहे.');
+      const parsed = JSON.parse(await file.text()) as { schemaVersion?: number; snapshots?: DailySnapshot[] };
+      if (parsed?.schemaVersion !== 1 || !Array.isArray(parsed.snapshots) || !parsed.snapshots.length || parsed.snapshots.length > 2000) {
+        throw new Error('ही MOTI Snapshot Backup JSON फाइल नाही किंवा तिचा format समर्थित नाही.');
+      }
+      const incoming = parsed.snapshots;
+      let incomingRows = 0;
+      for (const snap of incoming) {
+        if (!snap || !/^\\d{4}-\\d{2}-\\d{2}$/.test(String(snap.date || '')) ||
+            !Array.isArray(snap.rows) || snap.rows.length > 200000 ||
+            !snap.rows.every(row => row && /^\\d{4}-\\d{2}-\\d{2}$/.test(String(row.expiry || '')) &&
+              Number.isFinite(Number(row.strike)) && Number(row.strike) > 0 &&
+              (row.type === 'CE' || row.type === 'PE') &&
+              Number.isFinite(Number(row.ltp)) && Number(row.ltp) >= 0 &&
+              Number.isFinite(Number(row.oi)) && Number(row.oi) >= 0)) {
+          throw new Error('Backup मध्ये invalid date, expiry किंवा option row आहे. Cloud data बदललेला नाही.');
+        }
+        incomingRows += snap.rows.length;
+      }
+      if (!incomingRows) throw new Error('Backup मध्ये restore करण्यासाठी option rows नाहीत.');
+      const existing = await loadNiftyOptionsHistory<DailySnapshot>();
+      const byDate = new Map<string, DailySnapshot[]>();
+      for (const snap of [...existing, ...incoming]) {
+        const list = byDate.get(snap.date) || [];
+        list.push(snap);
+        byDate.set(snap.date, list);
+      }
+      let restoredDates = 0;
+      for (const [date, snapshots] of byDate) {
+        const rowMap = new Map<string, SnapshotRow>();
+        let spot = 0;
+        let updatedAt: string | null = null;
+        for (const snap of snapshots) {
+          if (snap.source === 'CSV IMPORT' && Number(snap.spot) > 0) spot = Number(snap.spot);
+          if (snap.updatedAt && (!updatedAt || snap.updatedAt > updatedAt)) updatedAt = snap.updatedAt;
+          for (const row of snap.rows || []) {
+            const key = row.expiry + '|' + row.strike + '|' + row.type;
+            rowMap.set(key, row);
+          }
+        }
+        const mergedRows = Array.from(rowMap.values());
+        if (!mergedRows.length) continue;
+        await saveNiftyOptionsSnapshot({
+          date, spot, source: 'CSV IMPORT', updatedAt: updatedAt || new Date().toISOString(), rows: mergedRows
+        } satisfies DailySnapshot);
+        restoredDates++;
+      }
+      setBackupMessage('Restore merge पूर्ण: ' + incomingRows.toLocaleString('en-IN') + ' backup rows तपासले; ' + restoredDates + ' dates cloud मध्ये merge केल्या. आधीचे वेगळे contracts जतन केले.');
+      await refresh();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Backup restore करता आला नाही.');
+    } finally {
+      setBackupBusy(false);
+    }
   };
 
   const downloadTemplate = () => {
@@ -289,8 +370,15 @@ export const NiftyOptionsSnapshotView: React.FC = () => {
           <input type="file" accept=".csv,text/csv" disabled={uploading} className="hidden" onChange={e => { void handleSnapshotUpload(e.target.files?.[0]); e.currentTarget.value = ''; }} />
         </label>
         <button onClick={downloadTemplate} className="rounded-lg border border-slate-600 px-3 py-2 text-xs font-bold text-slate-200">CSV Template</button>
+        <button onClick={downloadBackup} disabled={backupBusy || !history.length} className="inline-flex items-center gap-2 rounded-lg border border-sky-300/30 px-3 py-2 text-xs font-bold text-sky-100 disabled:opacity-50"><Download className="h-4 w-4" /> JSON Backup</button>
+        <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-violet-300/30 px-3 py-2 text-xs font-bold text-violet-100 hover:bg-violet-300/10">
+          <Upload className="h-4 w-4" /> {backupBusy ? 'Restoring…' : 'Restore Backup'}
+          <input type="file" accept=".json,application/json" disabled={backupBusy} className="hidden" onChange={e => { void restoreBackup(e.target.files?.[0]); e.currentTarget.value = ''; }} />
+        </label>
       </div>
       {uploadMessage && <p className="mt-2 text-xs text-emerald-300">{uploadMessage}</p>}
+      {backupMessage && <p className="mt-2 text-xs text-sky-200">{backupMessage}</p>}
+      <p className="mt-2 text-[10px] text-slate-500">Backup = JSON export of currently loaded saved snapshots. Restore validates file and merges contracts; it does not clear existing cloud history.</p>
       <p className="mt-3 text-[10px] text-slate-400">{history.length} saved expiry snapshots · {dates.length} dates · last loaded {lastLoaded ? new Date(lastLoaded).toLocaleTimeString('en-IN') : '—'}</p>
     </div>
     {error && <div className="rounded-xl border border-rose-400/20 bg-rose-400/5 p-3 text-xs text-rose-200">{error}</div>}
