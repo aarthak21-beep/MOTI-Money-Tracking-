@@ -1432,7 +1432,7 @@ export default {
         const staleFutures=futuresAgeSeconds!==null&&(futuresAgeSeconds<0||futuresAgeSeconds>180);
         if(staleCash||staleFutures||!cashTimestamp||!futuresTimestamp) {
           return response({
-            error:'FYERS quote timestamp check failed; cached live quote was not overwritten.',
+            error:'FYERS quote timestamp check failed; cached live quote was not overwritten. Cash age='+(cashAgeSeconds===null?'missing':cashAgeSeconds+'s')+', futures age='+(futuresAgeSeconds===null?'missing':futuresAgeSeconds+'s')+', max age=180s; futures error='+(niftyFutureError||'none')+'.',
             stale:true,
             maxAgeSeconds:180,
             quoteDiagnostics:{
