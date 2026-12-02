@@ -687,7 +687,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
         const price = number(cells[closeIdx] || '');
         const tradeDate = dateIdx >= 0 ? parseDate(cells[dateIdx] || '') : todayKey;
         return { instrument, symbol, expiry, price, tradeDate };
-      }).filter(x => (x.instrument === 'FUTIDX' || x.instrument === 'FUTURE' || x.instrument === 'FUTURES') && x.symbol === 'NIFTY' && x.expiry >= todayKey && x.price > 0)
+      }).filter(x => (x.instrument === 'IDF' || x.instrument === 'FUTIDX' || x.instrument === 'FUTURE' || x.instrument === 'FUTURES') && x.symbol === 'NIFTY' && x.expiry >= todayKey && x.price > 0)
         .sort((a, b) => a.expiry.localeCompare(b.expiry));
       if (!candidates.length) throw new Error('या Bhavcopy मध्ये पुढील expiry चा NIFTY FUTIDX contract सापडला नाही.');
       const selected = candidates[0];
