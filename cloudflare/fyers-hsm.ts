@@ -166,6 +166,65 @@ export function parseFyersNiftyIndexSnapshot(
 }
 
 
+/**
+ * Parses HSM full-mode (85) updates for a topic ID learned from its snapshot.
+ * The SDK format is topic_id (u16), field_count (u8), then signed BE int32
+ * values in the index_val order. INT32_MIN means "field not updated".
+ * This parser never treats receipt time as an exchange timestamp.
+ */
+export type FyersIndexFullUpdate = {
+  topicId: number;
+  ltpRaw?: number;
+  exchFeedTime?: number;
+};
+
+export function parseFyersNiftyIndexFullUpdate(
+  input: ArrayBuffer | Uint8Array,
+  expectedTopicId: number,
+): FyersIndexFullUpdate | null {
+  if (!Number.isInteger(expectedTopicId) || expectedTopicId < 0 || expectedTopicId > 0xffff) {
+    throw new Error("Invalid expected HSM topic ID");
+  }
+  const bytes = input instanceof Uint8Array ? input : new Uint8Array(input);
+  if (bytes.length < 9) throw new Error("HSM frame is too short");
+  if (readU16(bytes, 0) !== bytes.length - 2) throw new Error("HSM frame length mismatch");
+  if (bytes[2] !== MSG_DATA_FEED) return null;
+
+  const recordCount = readU16(bytes, 7);
+  let offset = 9;
+  let match: FyersIndexFullUpdate | null = null;
+  for (let record = 0; record < recordCount; record++) {
+    if (offset + 3 > bytes.length) throw new Error("Truncated HSM full-update header");
+    const dataType = bytes[offset++];
+    if (dataType !== 85) throw new Error("Unsupported HSM record type; expected full update");
+    const topicId = readU16(bytes, offset);
+    offset += 2;
+    const fieldCount = bytes[offset++];
+    if (fieldCount > INDEX_FIELDS.length) throw new Error("Unexpected HSM index update field count");
+    const end = offset + fieldCount * 4;
+    if (end > bytes.length) throw new Error("Truncated HSM index full-update fields");
+
+    if (topicId === expectedTopicId) {
+      const update: FyersIndexFullUpdate = { topicId };
+      for (let i = 0; i < fieldCount; i++) {
+        const value = readI32(bytes, offset + i * 4);
+        if (value === -2147483648) continue;
+        if (i === 0) update.ltpRaw = value;
+        if (i === 2) {
+          if (!Number.isSafeInteger(value) || value <= 0) {
+            throw new Error("Invalid index exchange feed timestamp");
+          }
+          update.exchFeedTime = value;
+        }
+      }
+      match = update;
+    }
+    offset = end;
+  }
+  if (offset !== bytes.length) throw new Error("Unexpected trailing bytes in HSM frame");
+  return match;
+}
+
 const DEFAULT_HSM_SOURCE = "CSDK-3.1.8";
 const MAX_FRAME_LENGTH = 0xffff;
 
