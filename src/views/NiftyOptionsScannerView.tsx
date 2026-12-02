@@ -426,8 +426,13 @@ export const NiftyOptionsScannerView: React.FC = () => {
   const previousSnapshot = latestSnapshot
     ? expirySnapshots.filter(h => h.date < latestSnapshot.date).sort((a, b) => b.date.localeCompare(a.date))[0] || null
     : null;
-  const comparisonSnapshot = expirySnapshots.filter(h => h.source === 'CSV IMPORT' && h.date < localDateKey()).sort((a, b) => b.date.localeCompare(a.date))[0] || null;
-  const previousCsvRows = useMemo(() => { const priorDates = history.filter(h => h.source === 'CSV IMPORT' && h.date < localDateKey()).map(h => h.date).sort(); const priorDate = priorDates[priorDates.length - 1]; return priorDate ? history.filter(h => h.source === 'CSV IMPORT' && h.date === priorDate).flatMap(h => h.rows || []) : []; }, [history, todayKey]);
+  const comparisonSnapshot = previousSnapshot;
+  const latestCsvDate = useMemo(() => history.filter(h => h.source === 'CSV IMPORT').map(h => h.date).sort().slice(-1)[0] || '', [history]);
+  const previousCsvRows = useMemo(() => {
+    const priorDates = history.filter(h => h.source === 'CSV IMPORT' && h.date < latestCsvDate).map(h => h.date).sort();
+    const priorDate = priorDates[priorDates.length - 1];
+    return priorDate ? history.filter(h => h.source === 'CSV IMPORT' && h.date === priorDate).flatMap(h => h.rows || []) : [];
+  }, [history, latestCsvDate]);
   const activeExpirySet = useMemo(() => new Set(expiries), [expiries]);
   const activeHistory = useMemo(() => history.filter(snapshot => snapshot.rows.some(row => activeExpirySet.has(row.expiry))), [history, activeExpirySet]);
   const historyDays = useMemo(() => new Set(activeHistory.map(h => h.date)).size, [activeHistory]);
@@ -437,7 +442,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
     [comparisonSnapshot, selectedExpiry]
   );
   const priceOiComparisonLabel = comparisonSnapshot && dailyComparisonRows.length
-    ? `CSV EOD ${localDateKey()} vs ${comparisonSnapshot.date}`
+    ? `CSV EOD ${latestSnapshot?.date || '—'} vs ${comparisonSnapshot.date}`
     : 'CSV DAY-WISE · मागील दिवसाचा CSV उपलब्ध नाही';
   const priorByContract = useMemo(() => new Map(dailyComparisonRows.map(r => [`${r.strike}-${r.type}`, r])), [dailyComparisonRows]);
   const priceOiSignals = useMemo(() => chain.map(r => {
