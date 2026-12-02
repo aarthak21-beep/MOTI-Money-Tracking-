@@ -685,39 +685,8 @@ async function runNiftyEodSnapshot(env) {
 export default {
   async scheduled(controller, env, ctx) {
     ctx.waitUntil((async () => {
-      if (controller.cron === '10 11 * * 1-5') {
-        try {
-          await runNiftyEodSnapshot(env);
-        } catch (error) {
-          try {
-            await env.MOTI_DB.prepare(`CREATE TABLE IF NOT EXISTS nifty_options_eod_runs (
-              id INTEGER PRIMARY KEY AUTOINCREMENT, snapshot_date TEXT NOT NULL,
-              ran_at TEXT NOT NULL, status TEXT NOT NULL, summary_json TEXT NOT NULL
-            )`).run();
-            const ranAt = new Date().toISOString();
-            const date = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
-            const summary = { ranAt, status: 'failed', errors: [String(error?.message || error)] };
-            const update = await env.MOTI_DB.prepare(
-              "UPDATE nifty_options_eod_runs SET status = 'failed', summary_json = ?1 WHERE id = (SELECT id FROM nifty_options_eod_runs WHERE snapshot_date = ?2 AND status = 'running' ORDER BY id DESC LIMIT 1)"
-            ).bind(JSON.stringify(summary), date).run();
-            if (!(update.meta?.changes > 0)) {
-              await env.MOTI_DB.prepare(
-                'INSERT INTO nifty_options_eod_runs (snapshot_date, ran_at, status, summary_json) VALUES (?1, ?2, ?3, ?4)'
-              ).bind(date, ranAt, 'failed', JSON.stringify(summary)).run();
-            }
-          } catch (logError) { console.error('NIFTY EOD failure logging failed:', logError); }
-          console.error('NIFTY EOD snapshot failed:', error);
-        }
-        try {
-          const futuresSummary = await runNiftyFuturesBhavcopy(env);
-          console.log('NIFTY futures Bhavcopy imported:', futuresSummary);
-        } catch (error) {
-          console.error('NIFTY futures Bhavcopy import failed:', error);
-        }
-        return;
-      }
       try {
-        // Weekday 16:40 IST cron captures the NIFTY EOD option chain; Saturday 07:30 IST imports NSE Bhavcopy.
+        // Saturday 07:30 IST imports NSE Bhavcopy.
         await runWeeklyNseImport(env);
       } catch (error) {
         try {
