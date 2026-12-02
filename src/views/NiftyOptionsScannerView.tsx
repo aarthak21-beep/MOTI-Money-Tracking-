@@ -365,11 +365,20 @@ export const NiftyOptionsScannerView: React.FC = () => {
     return expiries.filter(expiry => getExpiryBucket(expiry) === expiryGroup);
   }, [expiries, expiryGroup, todayKey]);
   const selectedExpiry = groupExpiries.includes(expiryChoice) ? expiryChoice : groupExpiries[0] || '';
+  const csvRows = useMemo(() => rows.filter(r => r.source === 'CSV IMPORT'), [rows]);
   const selectedLiveRows = useMemo(() => freshLiveRows.filter(r => r.expiry === selectedExpiry), [freshLiveRows, selectedExpiry]);
+  const selectedCsvRows = useMemo(() => csvRows.filter(r => r.expiry === selectedExpiry), [csvRows, selectedExpiry]);
   const selectedArchivedRows = useMemo(() => archivedRows.filter(r => r.expiry === selectedExpiry), [archivedRows, selectedExpiry]);
-  // LIVE scanner is strictly live-only: never substitute EOD/archive rows when FYERS is stale or unavailable.
-  const chain = selectedLiveRows;
-  const analyticsRows = freshLiveRows.filter(row => expiries.includes(row.expiry));
+  // Prefer verified fresh live rows when present; otherwise let the uploaded NSE CSV power the scanner.
+  // Archived snapshots remain separate and are never silently presented as current uploaded data.
+  const chain = selectedLiveRows.length ? selectedLiveRows : selectedCsvRows;
+  const analyticsRows = useMemo(() => {
+    const availableExpiries = Array.from(new Set([...freshLiveRows, ...csvRows].map(row => row.expiry).filter(expiry => expiries.includes(expiry))));
+    return availableExpiries.flatMap(expiry => {
+      const liveForExpiry = freshLiveRows.filter(row => row.expiry === expiry);
+      return liveForExpiry.length ? liveForExpiry : csvRows.filter(row => row.expiry === expiry);
+    });
+  }, [freshLiveRows, csvRows, expiries]);
   const oiIncreaseLeaders = useMemo(() => {
     const grouped = new Map<string, { expiry: string; strike: number; type: 'CE' | 'PE'; oi: number; changeOi: number; volume: number; spot: number; source?: string; updatedAt?: string }>();
     analyticsRows.forEach(row => {
@@ -863,12 +872,12 @@ export const NiftyOptionsScannerView: React.FC = () => {
               <input type="number" min="1" step="0.05" value={manualSpot} onChange={e => setManualSpot(e.target.value)} placeholder="उदा. 25144.30" className="w-44 rounded-xl border border-slate-600 bg-[#080f1b] px-3 py-3 text-sm text-white placeholder:text-slate-500" />
             </label>
             <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-cyan-300 px-4 py-3 text-xs font-black text-slate-950 hover:bg-cyan-200">
-              <Upload className="h-4 w-4" /> {loading ? 'Reading CSV...' : 'Import Backup CSV'}
+              <Upload className="h-4 w-4" /> {loading ? 'Reading CSV...' : 'Import NSE Option Chain CSV'}
               <input type="file" accept=".csv,text/csv" className="hidden" disabled={loading} onChange={e => { handleUpload(e.target.files?.[0]); e.currentTarget.value = ''; }} />
             </label>
             <button onClick={downloadTemplate} className="inline-flex items-center gap-2 rounded-xl border border-slate-600 px-4 py-3 text-xs font-bold text-slate-200 hover:bg-white/5"><Download className="h-4 w-4" /> CSV Template</button>
           </div>
-          <p className="mt-2 text-[10px] text-slate-500">Spot रिकामा ठेवल्यास CE-PE premium parity वरून अंदाज वापरला जाईल. Full Option Chain CSV मध्ये सर्व strikes scan होतात. अंदाजित Spot ला FYERS LIVE म्हणून दाखवले जाणार नाही.</p>
+          <p className="mt-2 text-[10px] text-slate-500">NSE Option Chain मधील Download CSV फाइल upload करा. Spot रिकामा ठेवल्यास CE-PE premium parity वरून अंदाज वापरला जाईल. Full Option Chain CSV मधील सर्व strikes scan होतील. Upload केलेला डेटा EOD/CSV म्हणूनच दाखवला जाईल; तो LIVE quote नाही.</p>
         </details>
       </div>
     </div>
