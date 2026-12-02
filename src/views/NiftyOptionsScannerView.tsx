@@ -15,8 +15,11 @@ type DailySnapshot = { date: string; expiry?: string; spot: number; updatedAt?: 
 const normalize = (v: string) => v.toLowerCase().replace(/[^a-z0-9]/g, '');
 const number = (v?: string) => {
   if (!v || v.trim() === '-' || v.trim() === '—') return 0;
-  const n = Number(v.replace(/[,₹%\s]/g, '').replace(/[()]/g, ''));
-  return Number.isFinite(n) ? n : 0;
+  const raw = v.replace(/[,₹%\s]/g, '').trim();
+  const accountingNegative = /^\(.*\)$/.test(raw);
+  const normalized = accountingNegative ? raw.slice(1, -1) : raw;
+  const parsed = Number(normalized);
+  return Number.isFinite(parsed) ? (accountingNegative ? -Math.abs(parsed) : parsed) : 0;
 };
 const parseDate = (v: string) => {
   const s = v.trim();
@@ -261,6 +264,10 @@ export const NiftyOptionsScannerView: React.FC = () => {
   const [loading, setLoading] = useState(false);
   const [selectedCsvFile, setSelectedCsvFile] = useState<File | null>(null);
   const [uploadStatus, setUploadStatus] = useState('');
+  const [csvValidation, setCsvValidation] = useState<{
+    file: string; total: number; saved: number; duplicates: number; expired: number;
+    expiries: string[]; ce: number; pe: number; unmatched: number; spot: number;
+  } | null>(null);
   const [strategyType, setStrategyType] = useState<'BULL_CALL_SPREAD' | 'BEAR_PUT_SPREAD' | 'IRON_CONDOR'>('BULL_CALL_SPREAD');
   const [strategyWidth, setStrategyWidth] = useState(100);
 
@@ -615,51 +622,86 @@ export const NiftyOptionsScannerView: React.FC = () => {
 
   const handleUpload = async (file?: File) => {
     if (!file) return;
-    setLoading(true); setError(''); setMessage(''); setUploadStatus(`\"${file.name}\" वाचत आहे...`);
+    setLoading(true); setError(''); setMessage(''); setCsvValidation(null); setUploadStatus(`"${file.name}" वाचत आहे...`);
     try {
-      const suppliedSpot = Number(manualSpot.replace(/[,₹\s]/g, ''));
+      const suppliedSpot = Number(manualSpot.replace(/[,₹\\s]/g, ''));
       if (manualSpot.trim() && (!Number.isFinite(suppliedSpot) || suppliedSpot <= 0)) throw new Error('NIFTY Spot योग्य आकड्यात भरा.');
       const parsedRows = parseCsv(await file.text(), file.name, suppliedSpot);
       if (!parsedRows.length) throw new Error('वाचता येणाऱ्या NIFTY option rows सापडल्या नाहीत.');
       const csvTimestamp = new Date().toISOString();
-      const parsed = parsedRows.map(r => ({ ...r, ...(suppliedSpot > 0 ? { spot: suppliedSpot } : {}), source: 'CSV IMPORT' as const, sourceUpdatedAt: csvTimestamp }));
+      const parsedAll = parsedRows.map(r => ({ ...r, ...(suppliedSpot > 0 ? { spot: suppliedSpot } : {}), source: 'CSV IMPORT' as const, sourceUpdatedAt: csvTimestamp }));
+      const contractKey = (row: OptionRow) => `${row.expiry}|${row.strike}|${row.type}`;
+      const parsedByContract = new Map<string, OptionRow>();
+      for (const row of parsedAll) parsedByContract.set(contractKey(row), row);
+      const duplicateCount = parsedAll.length - parsedByContract.size;
+      const parsed = Array.from(parsedByContract.values());
+      const expiredCount = parsed.filter(row => !isEligiblePositionalExpiry(row.expiry)).length;
+      const eligibleParsed = parsed.filter(row => isEligiblePositionalExpiry(row.expiry));
+      if (!eligibleParsed.length) throw new Error('या CSV मध्ये positional scanner साठी eligible expiry नाही. Expiry किमान 7 दिवस पुढे असावी.');
 
-      // Keep other expiries already uploaded today; replace only expiries present in this CSV.
       const cloudRows = await loadScannerData<OptionRow[]>('nifty-options');
       const existingRows = (cloudRows || rows).filter(row => row.source === 'CSV IMPORT' && isEligiblePositionalExpiry(row.expiry));
-      const eligibleParsed = parsed.filter(row => isEligiblePositionalExpiry(row.expiry));
-      // Preserve every eligible expiry from this upload and any other expiry already stored in D1.
-      const retainedExpiryDates = new Set([...existingRows, ...eligibleParsed].map(row => row.expiry));
-      const retainedExistingRows = existingRows.filter(row => retainedExpiryDates.has(row.expiry));
-      const retainedParsedRows = eligibleParsed;
-      const uploadedExpiries = new Set(retainedParsedRows.map(r => r.expiry));
+      // SAFE MERGE: update matching contracts, preserve contracts omitted from a partial CSV.
       const mergedByContract = new Map<string, OptionRow>();
-      for (const row of retainedExistingRows) {
-        if (!uploadedExpiries.has(row.expiry)) mergedByContract.set(`${row.expiry}|${row.strike}|${row.type}`, row);
-      }
-      for (const row of retainedParsedRows) mergedByContract.set(`${row.expiry}|${row.strike}|${row.type}`, row);
+      for (const row of existingRows) mergedByContract.set(contractKey(row), row);
+      for (const row of eligibleParsed) mergedByContract.set(contractKey(row), row);
       const mergedRows = Array.from(mergedByContract.values()).sort((a, b) =>
         a.expiry.localeCompare(b.expiry) || a.strike - b.strike || a.type.localeCompare(b.type)
       );
-      setRows(mergedRows);
+      const ceCount = eligibleParsed.filter(row => row.type === 'CE').length;
+      const peCount = eligibleParsed.filter(row => row.type === 'PE').length;
+      const uploadedPairs = new Set(eligibleParsed.map(row => `${row.expiry}|${row.strike}`));
+      const unmatchedCount = Array.from(uploadedPairs).filter(key => {
+        const [expiry, strike] = key.split('|');
+        return !(eligibleParsed.some(row => row.expiry === expiry && String(row.strike) === strike && row.type === 'CE')
+          && eligibleParsed.some(row => row.expiry === expiry && String(row.strike) === strike && row.type === 'PE'));
+      }).length;
       const now = new Date();
       const snapshotDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
-      const snapshot: DailySnapshot = { date: snapshotDate, spot: parsed[0]?.spot || 0, source: 'CSV IMPORT', rows: parsed.map(r => ({ expiry: r.expiry, strike: r.strike, type: r.type, ltp: r.ltp, oi: r.oi, changeOi: r.changeOi, volume: r.volume, iv: r.iv, bid: r.bid, ask: r.ask })) };
-      // Worker stores each expiry independently under (upload date + expiry).
-      await saveNiftyOptionsSnapshot(snapshot);
-      window.dispatchEvent(new Event('moti-nifty-options-updated'));
       const cloudHistory = await loadNiftyOptionsHistory<DailySnapshot>();
-      const nextHistory = [...cloudHistory].sort((a, b) => a.date.localeCompare(b.date) || String(a.expiry || '').localeCompare(String(b.expiry || '')));
+      const uploadedExpiries = Array.from(new Set(eligibleParsed.map(row => row.expiry)));
+      // Save one expiry at a time. Merge same-day contracts so partial files cannot erase
+      // previously uploaded strikes; keep each expiry's own Spot value.
+      for (const expiry of uploadedExpiries) {
+        const sameDaySnapshot = cloudHistory.find(snapshot => snapshot.date === snapshotDate
+          && String(snapshot.expiry || snapshot.rows?.[0]?.expiry || '') === expiry);
+        const expiryRows = new Map<string, DailySnapshot['rows'][number]>();
+        for (const row of (sameDaySnapshot?.rows || []).filter(row => row.expiry === expiry)) {
+          expiryRows.set(`${row.strike}|${row.type}`, row);
+        }
+        for (const row of eligibleParsed.filter(item => item.expiry === expiry)) {
+          expiryRows.set(`${row.strike}|${row.type}`, {
+            expiry: row.expiry, strike: row.strike, type: row.type, ltp: row.ltp, oi: row.oi,
+            changeOi: row.changeOi, volume: row.volume, iv: row.iv, bid: row.bid, ask: row.ask
+          });
+        }
+        const expirySpot = eligibleParsed.find(row => row.expiry === expiry && row.spot > 0)?.spot
+          || sameDaySnapshot?.spot || eligibleParsed[0]?.spot || 0;
+        await saveNiftyOptionsSnapshot({
+          date: snapshotDate, expiry, spot: expirySpot, source: 'CSV IMPORT', updatedAt: csvTimestamp,
+          rows: Array.from(expiryRows.values())
+        } satisfies DailySnapshot);
+      }
+      setRows(mergedRows);
+      window.dispatchEvent(new Event('moti-nifty-options-updated'));
+      const nextHistory = [...await loadNiftyOptionsHistory<DailySnapshot>()]
+        .sort((a, b) => a.date.localeCompare(b.date) || String(a.expiry || '').localeCompare(String(b.expiry || '')));
       setHistory(nextHistory);
       localStorage.setItem(HISTORY_KEY, JSON.stringify(nextHistory));
       localStorage.setItem(STORAGE_KEY, JSON.stringify(mergedRows));
       setExpiryChoice('');
-      const successText = `${parsed.length} option rows (${new Set(parsed.map(r => r.expiry)).size} expiries) D1 मध्ये save केले; Main Scanner update झाला. ${suppliedSpot > 0 ? `तुम्ही दिलेला NIFTY Spot ₹${fmt(suppliedSpot)} वापरला.` : 'NIFTY Spot CE-PE premium parity वरून अंदाजे काढला आहे.'} Daily CSV snapshot save झाला.`;
+      const report = {
+        file: file.name, total: parsedRows.length, saved: eligibleParsed.length, duplicates: duplicateCount,
+        expired: expiredCount, expiries: uploadedExpiries, ce: ceCount, pe: peCount,
+        unmatched: unmatchedCount, spot: eligibleParsed[0]?.spot || 0
+      };
+      setCsvValidation(report);
+      const successText = `${eligibleParsed.length} unique contracts (${uploadedExpiries.length} expiries) D1 मध्ये save केले. ${duplicateCount} duplicate rows वगळले; ${expiredCount} expired / non-positional rows scanner मधून वगळले. Missing contracts सुरक्षित ठेवले.`;
       setMessage(successText); setUploadStatus(successText);
     } catch (e) { const reason = e instanceof Error ? e.message : 'CSV वाचता आला नाही.'; setError(reason); setUploadStatus(`Import अयशस्वी: ${reason}`); }
     finally { setLoading(false); }
   };
-  const downloadTemplate = () => {
+    const downloadTemplate = () => {
     const url = URL.createObjectURL(new Blob([csvTemplate], { type: 'text/csv;charset=utf-8' }));
     const a = document.createElement('a'); a.href = url; a.download = 'moti-nifty-option-chain-template.csv'; a.click(); URL.revokeObjectURL(url);
   };
@@ -847,6 +889,21 @@ export const NiftyOptionsScannerView: React.FC = () => {
             <button onClick={downloadTemplate} className="inline-flex items-center gap-2 rounded-xl border border-slate-600 px-4 py-3 text-xs font-bold text-slate-200 hover:bg-white/5"><Download className="h-4 w-4" /> CSV Template</button>
           </div>
           {uploadStatus && <p role="status" aria-live="polite" className="mt-3 break-words rounded-lg border border-cyan-300/20 bg-cyan-300/5 p-3 text-xs text-cyan-100">{uploadStatus}</p>}
+          {csvValidation && <div className="mt-3 rounded-xl border border-cyan-300/20 bg-[#080f1b] p-3 text-xs text-slate-200">
+            <p className="font-bold text-cyan-200">CSV Validation Report · {csvValidation.file}</p>
+            <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
+              <div><span className="text-slate-500">Parsed rows</span><p className="font-bold">{fmt(csvValidation.total)}</p></div>
+              <div><span className="text-slate-500">Saved unique</span><p className="font-bold">{fmt(csvValidation.saved)}</p></div>
+              <div><span className="text-slate-500">Duplicates skipped</span><p className="font-bold">{fmt(csvValidation.duplicates)}</p></div>
+              <div><span className="text-slate-500">Expired / excluded</span><p className="font-bold">{fmt(csvValidation.expired)}</p></div>
+              <div><span className="text-slate-500">CE / PE rows</span><p className="font-bold">{fmt(csvValidation.ce)} / {fmt(csvValidation.pe)}</p></div>
+              <div><span className="text-slate-500">Unpaired strikes</span><p className={csvValidation.unmatched ? "font-bold text-amber-200" : "font-bold text-emerald-200"}>{fmt(csvValidation.unmatched)}</p></div>
+              <div><span className="text-slate-500">Spot used</span><p className="font-bold">{csvValidation.spot > 0 ? "₹" + fmt(csvValidation.spot) : "Unavailable"}</p></div>
+              <div><span className="text-slate-500">Expiry dates</span><p className="font-bold">{csvValidation.expiries.join(", ")}</p></div>
+            </div>
+            {csvValidation.unmatched > 0 && <p className="mt-2 text-amber-200">काही strikes मध्ये CE किंवा PE पैकी एक बाजू उपलब्ध नाही. हा data अपूर्ण असू शकतो.</p>}
+            <p className="mt-2 text-[10px] text-slate-500">Partial CSV असल्यास आधीचे न आलेले contracts जतन केले आहेत. Snapshot CSV upload वेळेचा आहे; live data नाही.</p>
+          </div>}
           {error && <p role="alert" className="mt-2 break-words rounded-lg border border-rose-400/20 bg-rose-400/5 p-3 text-xs text-rose-200">{error}</p>}
           <p className="mt-2 text-[10px] text-slate-500">NSE Option Chain CSV मधून NIFTY 50 Underlying Value मिळेल. हा EOD data आहे, LIVE नाही.</p>
         </div>
