@@ -1424,9 +1424,23 @@ export default {
         }
         const cashLtp=Number(quotes['NSE:NIFTY50-INDEX']?.ltp||0), futureLtp=Number(niftyFuture?.ltp||0);
         const nowSeconds=Math.floor(Date.now()/1000);
-        const timestampAges=[quotes['NSE:NIFTY50-INDEX']?.lastTradeAt,niftyFuture?.lastTradeAt].filter(value=>Number(value)>0).map(value=>nowSeconds-Number(value));
-        const staleTimestampAge=timestampAges.find(age=>age<0||age>180);
-        if(staleTimestampAge!==undefined) return response({error:'FYERS Cash/Futures quote timestamp stale ('+staleTimestampAge+' seconds); cached live quote was not overwritten.',stale:true,ageSeconds:staleTimestampAge,maxAgeSeconds:180},409,origin);
+        const cashTimestamp=Number(quotes['NSE:NIFTY50-INDEX']?.lastTradeAt||0);
+        const futuresTimestamp=Number(niftyFuture?.lastTradeAt||0);
+        const cashAgeSeconds=cashTimestamp?nowSeconds-cashTimestamp:null;
+        const futuresAgeSeconds=futuresTimestamp?nowSeconds-futuresTimestamp:null;
+        const staleCash=cashAgeSeconds!==null&&(cashAgeSeconds<0||cashAgeSeconds>180);
+        const staleFutures=futuresAgeSeconds!==null&&(futuresAgeSeconds<0||futuresAgeSeconds>180);
+        if(staleCash||staleFutures||!cashTimestamp||!futuresTimestamp) {
+          return response({
+            error:'FYERS quote timestamp check failed; cached live quote was not overwritten.',
+            stale:true,
+            maxAgeSeconds:180,
+            quoteDiagnostics:{
+              cash:{symbol:'NSE:NIFTY50-INDEX',lastTradeAt:cashTimestamp||null,ageSeconds:cashAgeSeconds,stale:staleCash,hasLtp:Number(quotes['NSE:NIFTY50-INDEX']?.ltp)>0},
+              futures:{symbol:niftyFuture?.symbol||null,lastTradeAt:futuresTimestamp||null,ageSeconds:futuresAgeSeconds,stale:staleFutures,hasLtp:Number(niftyFuture?.ltp)>0,error:niftyFutureError||null}
+            }
+          },409,origin);
+        }
         const basis=cashLtp>0&&futureLtp>0?futureLtp-cashLtp:null; let basisChange=null;
         if (basis!==null) {
           await env.MOTI_DB.prepare(`CREATE TABLE IF NOT EXISTS nifty_market_basis_history (id INTEGER PRIMARY KEY AUTOINCREMENT, session_date TEXT NOT NULL, basis REAL NOT NULL, cash_ltp REAL NOT NULL, future_ltp REAL NOT NULL, captured_at TEXT NOT NULL)`).run();
