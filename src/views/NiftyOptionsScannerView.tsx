@@ -865,6 +865,39 @@ export const NiftyOptionsScannerView: React.FC = () => {
       vixText: vixFresh && indiaVix ? indiaVix.value.toFixed(2) + ' · volatility only' : 'Unavailable / stale'
     };
   }, [chain, selectedExpirySource, summary, maxPainAnalytics, indiaVix, futuresBuildup, vwapFresh, vwapSpotFresh, futuresVwap, liveFreshnessNow]);
+  const exportStrategyCsv = () => {
+    if (!strategyMetrics || !strategyLegs.length) return;
+    const quote = (value: string | number) => '"' + String(value).replace(/"/g, '""') + '"';
+    const lines = [
+      ['MOTI NIFTY Strategy Expiry Payoff'],
+      ['Expiry', selectedExpiry],
+      ['Spot', summary.spot],
+      ['Strategy', strategyType],
+      ['Lot size', lotSize],
+      ['Net debit / credit per unit', strategyMetrics.netDebit],
+      ['Max profit in shown range per lot', strategyMetrics.maxProfit],
+      ['Max loss in shown range per lot', strategyMetrics.maxLoss],
+      ['Capital at risk in shown range per lot', strategyMetrics.maxLossCapital],
+      ['Risk reward', strategyMetrics.riskReward === null ? 'N/A' : '1:' + strategyMetrics.riskReward],
+      ['Break-even(s)', strategyMetrics.breakevens.join(' | ')],
+      [],
+      ['Leg', 'Option type', 'Strike', 'Side', 'Premium'],
+      ...strategyLegs.map((leg, index) => [index + 1, leg.type, leg.strike, leg.side > 0 ? 'BUY' : 'SELL', leg.premium]),
+      [],
+      ['NIFTY at expiry', 'Move vs spot %', 'Estimated P&L per lot'],
+      ...strategyMetrics.scenarios.map(point => [point.spot, ((point.spot / summary.spot - 1) * 100).toFixed(2), point.pnl]),
+      [],
+      ['Note', 'Expiry intrinsic-value estimate only; excludes brokerage, taxes, slippage and early exit. Risk metrics and break-evens are limited to Spot +/-10%.']
+    ];
+    const csv = '\\uFEFF' + lines.map(row => row.map(value => quote(value ?? '')).join(',')).join('\\r\\n');
+    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'MOTI_NIFTY_Strategy_' + selectedExpiry + '.csv';
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
   const clearData = () => {
     if (window.confirm('Saved NIFTY option-chain data delete करायचा?')) {
       void (async () => { try { await deleteNiftyOptionsHistory(); setRows([]); setHistory([]); localStorage.removeItem(STORAGE_KEY); localStorage.removeItem(HISTORY_KEY); setMessage('Option-chain data clear केला.'); } catch (e) { setError(e instanceof Error ? e.message : 'Cloud delete failed.'); } })();
@@ -1140,7 +1173,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
     </section>
 
     <div className="rounded-2xl border border-violet-300/20 bg-[#0d1527] p-4 sm:p-5">
-      <div className="flex flex-wrap items-center justify-between gap-2"><div><h2 className="text-sm font-bold text-white">Options Strategy Builder · Expiry Payoff</h2><p className="mt-1 text-[11px] text-slate-400">Premiums निवडलेल्या chain data मधून; expiry payoff मध्ये charges, slippage आणि early exercise समाविष्ट नाहीत.</p></div><select value={strategyType} onChange={e=>setStrategyType(e.target.value as typeof strategyType)} className="rounded-lg border border-slate-600 bg-[#080f1b] px-3 py-2 text-xs text-white"><option value="BULL_CALL_SPREAD">Bull Call Spread</option><option value="BEAR_PUT_SPREAD">Bear Put Spread</option><option value="IRON_CONDOR">Iron Condor</option></select></div>
+      <div className="flex flex-wrap items-center justify-between gap-2"><div><h2 className="text-sm font-bold text-white">Options Strategy Builder · Expiry Payoff</h2><p className="mt-1 text-[11px] text-slate-400">Premiums निवडलेल्या chain data मधून; expiry payoff मध्ये charges, slippage आणि early exercise समाविष्ट नाहीत.</p></div><div className="flex flex-wrap items-center gap-2">{strategyMetrics && <button onClick={exportStrategyCsv} className="rounded-lg border border-cyan-300/40 px-3 py-2 text-xs font-bold text-cyan-200 hover:bg-cyan-300/10">Export Strategy CSV</button>}<select value={strategyType} onChange={e=>setStrategyType(e.target.value as typeof strategyType)} className="rounded-lg border border-slate-600 bg-[#080f1b] px-3 py-2 text-xs text-white"><option value="BULL_CALL_SPREAD">Bull Call Spread</option><option value="BEAR_PUT_SPREAD">Bear Put Spread</option><option value="IRON_CONDOR">Iron Condor</option></select></div></div>
       <label className="mt-3 inline-flex items-center gap-2 text-xs text-slate-300">Wing width <input type="number" min="50" step="50" value={strategyWidth} onChange={e=>setStrategyWidth(Math.max(50,Number(e.target.value)||50))} className="w-24 rounded border border-slate-600 bg-[#080f1b] px-2 py-1.5 text-white"/> points</label>
       {strategyMetrics ? <><div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">{[['Net debit / credit',`₹${fmt(strategyMetrics.netDebit*lotSize)}`],['Max profit in shown range',`₹${fmt(strategyMetrics.maxProfit)}`],['Max loss in shown range',`₹${fmt(strategyMetrics.maxLoss)}`],['Capital at risk · shown range',`₹${fmt(strategyMetrics.maxLossCapital)}`],['Risk / reward',strategyMetrics.riskReward===null?'No downside in range':`1 : ${fmt(strategyMetrics.riskReward)}`],['Lot size',String(lotSize)]].map(([k,v])=><div key={k} className="rounded-lg bg-[#080f1b] p-3"><p className="text-[10px] text-slate-400">{k}</p><p className="mt-1 text-sm font-bold text-white">{v}</p></div>)}</div><div className="mt-3 overflow-x-auto"><table className="w-full min-w-[500px] text-left text-xs"><thead className="text-slate-400"><tr><th className="p-2">Leg</th><th className="p-2">Strike</th><th className="p-2">Side</th><th className="p-2">Market premium</th></tr></thead><tbody>{strategyLegs.map((x,i)=><tr key={i} className="border-t border-slate-700"><td className="p-2">{x.type}</td><td className="p-2">{fmt(x.strike)}</td><td className="p-2">{x.side>0?'BUY':'SELL'}</td><td className="p-2">₹{fmt(x.premium)}</td></tr>)}</tbody></table></div><div className="mt-3 rounded-lg bg-[#080f1b] p-3"><p className="text-[10px] font-bold uppercase text-slate-400">Estimated break-even at expiry</p><p className="mt-1 text-sm font-bold text-cyan-200">{strategyMetrics.breakevens.length ? strategyMetrics.breakevens.map(x=>'₹'+fmt(x)).join(' · ') : 'या ±10% range मध्ये break-even नाही'}</p></div><div className="mt-3 overflow-x-auto"><table className="w-full min-w-[440px] text-left text-xs"><thead className="text-slate-400"><tr><th className="p-2">NIFTY at expiry</th><th className="p-2">Move vs Spot</th><th className="p-2">Estimated P&L / lot</th></tr></thead><tbody>{strategyMetrics.scenarios.map((point,index)=><tr key={index} className="border-t border-slate-700"><td className="p-2">₹{fmt(point.spot)}</td><td className="p-2">{((point.spot/summary.spot-1)*100).toFixed(0)}%</td><td className={'p-2 font-bold '+(point.pnl>=0?'text-emerald-300':'text-rose-300')}>{point.pnl>=0?'+':''}₹{fmt(point.pnl)}</td></tr>)}</tbody></table></div><p className="mt-2 text-[10px] text-slate-500">Payoff expiry intrinsic-value estimate आहे; brokerage, taxes, slippage आणि early exit समाविष्ट नाहीत. Max profit/loss आणि break-even फक्त Spot ±10% displayed range मध्ये मोजले आहेत; बाहेरील payoff वेगळा असू शकतो.</p></> : <p className="mt-3 text-xs text-amber-200">Strategy payoff साठी निवडलेल्या expiry मध्ये सर्व आवश्यक CE/PE strikes चे LTP उपलब्ध असणे आवश्यक आहे. FYERS live chain किंवा optional full-chain CSV वापरा.</p>}
     </div>
