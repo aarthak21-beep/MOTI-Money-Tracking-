@@ -1397,11 +1397,15 @@ export default {
             depthLtt = depth?.ltt ?? null;
             depthTimestamp = Number(depthLtt || 0);
           } catch (_) {}
+          // Index depth responses may omit ltt. FYERS index feed exposes exch_feed_time;
+          // use it as the exchange-feed freshness timestamp, never Quotes API tt (day start).
+          const quoteFeedTimestamp = Number(v.exch_feed_time || v.last_traded_time || v.ltt || 0);
+          const lastTradeTimestamp = depthTimestamp > 0 ? depthTimestamp : quoteFeedTimestamp;
           quotes[symbol] = {
             symbol,
             ltp: v.lp ?? null,
-            lastTradeAt: depthTimestamp || null,
-            timestampFields: { source: 'market-depth', ltt: depthLtt, quoteApiTt: v.tt ?? null },
+            lastTradeAt: lastTradeTimestamp || null,
+            timestampFields: { source: depthTimestamp > 0 ? 'market-depth' : (quoteFeedTimestamp > 0 ? 'quote-feed-fallback' : 'missing'), ltt: depthLtt, exchFeedTime: v.exch_feed_time ?? null, lastTradedTime: v.last_traded_time ?? null, quoteApiTt: v.tt ?? null },
             change: v.ch ?? null,
             changePercent: v.chp ?? null,
             open: v.open_price ?? null,
