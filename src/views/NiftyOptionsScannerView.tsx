@@ -278,7 +278,6 @@ export const NiftyOptionsScannerView: React.FC = () => {
 
   const [connectionStatus, setConnectionStatus] = useState('FYERS connection status तपासत आहे…');
   const [liveStatus, setLiveStatus] = useState('LIVE REFRESH अजून झालेला नाही · FYERS refresh ची वाट पाहत आहे…');
-  const [liveUpdatedAt, setLiveUpdatedAt] = useState<string | null>(null);
   const [manualRefreshing, setManualRefreshing] = useState(false);
   const manualLiveRefreshRef = useRef<(() => void) | null>(null);
   const [fyersExpiryDates, setFyersExpiryDates] = useState<string[]>([]);
@@ -515,7 +514,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
           const oiScore = supportiveOi ? 20 : 0;
           const old = intradayByContract.get(`${option.strike}-${option.type}`);
           const volumeDelta = option.volume;
-          const volumeScore = Math.min(15, volumeDelta / Math.max(1, ...eligibleOptions.map(x => x.volume)) * 15);
+          const volumeScore = Math.min(15, volumeDelta / maxVolume * 15);
           const priceUp = Boolean(old && option.ltp > old.ltp);
           const oiUp = Boolean(old && option.oi > old.oi);
           const priceDown = Boolean(old && option.ltp < old.ltp);
