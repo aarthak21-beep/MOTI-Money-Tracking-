@@ -810,7 +810,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
           <p className="text-[10px] leading-4 text-slate-300">Futures OI / VWAP: not part of this CSV workflow</p>
         </div>
       </div>
-      <div className="mt-4 rounded-xl border border-slate-700 bg-[#080f1b] p-3">
+      <div className="nifty-csv-upload-panel mt-4 rounded-xl border border-slate-700 bg-[#080f1b] p-3">
         <div className="flex flex-wrap items-center gap-2 text-xs">
           <span className="rounded-md bg-cyan-300/15 px-2 py-1 font-black text-cyan-200">PRIMARY · EOD / CSV DATA</span>
           <span className="text-slate-300">Live market data वापरले जात नाही. Scanner manually uploaded NSE Option Chain CSV वर चालतो.</span>
