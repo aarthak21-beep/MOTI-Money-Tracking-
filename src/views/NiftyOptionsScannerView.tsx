@@ -837,9 +837,9 @@ export const NiftyOptionsScannerView: React.FC = () => {
       <div className="mt-3 rounded-xl border border-cyan-300/20 bg-[#080f1b] px-3 py-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="text-xs font-bold text-cyan-200">CASH–FUTURES EOD BASIS · {futuresEodQuote?.expiry || 'NEAR MONTH'}</span>
-          <span className="text-sm font-black text-white">{summary.spot > 0 && (futuresEodQuote?.price || 0) > 0 ? ((futuresEodQuote!.price - summary.spot) >= 0 ? '+' : '') + fmt(futuresEodQuote!.price - summary.spot) + ' pts' : 'Basis unavailable'}</span>
+          <span className="text-sm font-black text-white">{summary.spot > 0 && (futuresEodQuote?.price || 0) > 0 && latestSnapshot?.date === futuresEodQuote?.tradeDate ? ((futuresEodQuote!.price - summary.spot) >= 0 ? '+' : '') + fmt(futuresEodQuote!.price - summary.spot) + ' pts' : 'Basis unavailable'}</span>
         </div>
-        <p className="mt-1 text-[10px] text-slate-400">Uploaded Option Chain Spot आणि NSE Bhavcopy Futures Close मधील EOD फरक. Positive = premium; negative = discount. दोन्ही data एकाच trading date चे असतील तेव्हाच तुलना अर्थपूर्ण आहे; standalone directional signal नाही.</p>
+        <p className="mt-1 text-[10px] text-slate-400">Uploaded Option Chain Spot आणि NSE Bhavcopy Futures Close मधील EOD फरक. फक्त दोन्हींची trade date समान असेल तेव्हाच basis दाखवला जातो. Positive = premium; negative = discount. हा standalone directional signal नाही.</p>
       </div>
 
       <div className="mt-3 rounded-xl border border-cyan-300/20 bg-[#080f1b] px-3 py-2 text-[11px] text-cyan-100">
