@@ -36,9 +36,6 @@ export const NiftyOptionsSnapshotView: React.FC = () => {
   const [eodStatus, setEodStatus] = useState<any>(null);
   const [eodStatusError, setEodStatusError] = useState('');
   const [eodStatusLoading, setEodStatusLoading] = useState(false);
-  const [marketQuotes, setMarketQuotes] = useState<any>(null);
-  const [marketQuoteBusy, setMarketQuoteBusy] = useState(false);
-  const [marketQuoteError, setMarketQuoteError] = useState('');
   const refresh = async () => {
     setLoading(true); setError('');
     try {
@@ -163,30 +160,6 @@ export const NiftyOptionsSnapshotView: React.FC = () => {
     const a = document.createElement('a'); a.href = url; a.download = 'moti-nifty-snapshot-template.csv'; a.click(); URL.revokeObjectURL(url);
   };
 
-  const refreshMarketQuotes = async () => {
-    if (marketQuoteBusy) return;
-    setMarketQuoteBusy(true);
-    try {
-      const jwt = await getCloudSessionToken();
-      const response = await fetch(`${CLOUD_WORKER_URL}/api/fyers/quote`, {
-        headers: { authorization: `Bearer ${jwt}`, 'x-finova-feature': 'nifty-options-scanner' },
-        cache: 'no-store'
-      });
-      const body = await response.json();
-      if (!response.ok) throw new Error(body.error || 'Market index quotes unavailable.');
-      setMarketQuotes({ ...(body.quotes || {}), niftyFuture: body.niftyFuture || null, updatedAt: body.updatedAt || new Date().toISOString() });
-      setMarketQuoteError(body.niftyFutureError || '');
-    } catch (e) {
-      setMarketQuoteError(e instanceof Error ? e.message : 'Market index quotes unavailable.');
-    } finally { setMarketQuoteBusy(false); }
-  };
-
-  useEffect(() => {
-    void refreshMarketQuotes();
-    const timer = window.setInterval(() => { if (isNseMarketHoursNow()) void refreshMarketQuotes(); }, 60_000);
-    return () => window.clearInterval(timer);
-  }, []);
-
   useEffect(() => { void refresh(); }, []);
   useEffect(() => { void refreshEodStatus(); }, []);
 
@@ -199,7 +172,7 @@ export const NiftyOptionsSnapshotView: React.FC = () => {
     return prior ? { ...prior, rows: prior.rows.filter(r => r.expiry === selectedExpiry) } : undefined;
   }, [history, selectedDate, selectedExpiry]);
   const rows = selectedSnapshot?.rows || [];
-  const currentSpot = Number(marketQuotes?.['NSE:NIFTY50-INDEX']?.ltp || 0) || Number(selectedSnapshot?.spot || 0);
+  const currentSpot = Number(selectedSnapshot?.spot || 0);
   const comparisonRows = useMemo(() => currentSpot > 0 ? rows.filter(row => row.strike >= currentSpot - 1500 && row.strike <= currentSpot + 1500) : rows, [rows, currentSpot]);
   const previousByKey = useMemo(() => new Map((previousSnapshot?.rows || []).map(r => [r.strike + '|' + r.type, r])), [previousSnapshot]);
   const metrics = useMemo(() => dates.map(date => {
@@ -349,7 +322,7 @@ export const NiftyOptionsSnapshotView: React.FC = () => {
     <section className="rounded-2xl border border-cyan-300/20 bg-[#0d1527] p-4 sm:p-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-sm font-bold text-white">Automatic FYERS EOD Capture · 3:40 PM IST</h2>
+          <h2 className="text-sm font-bold text-white">Automatic NIFTY EOD Snapshot · 4:40 PM IST</h2>
           <p className="mt-1 text-[11px] text-slate-400">Weekdays Cloud Worker job · Snapshot Scanner साठी daily expiry-wise archive.</p>
         </div>
         <button onClick={() => void refreshEodStatus()} disabled={eodStatusLoading} className="inline-flex items-center gap-2 rounded-lg border border-cyan-300/30 px-3 py-2 text-xs font-bold text-cyan-100 disabled:opacity-50"><RefreshCw className={'h-3.5 w-3.5 ' + (eodStatusLoading ? 'animate-spin' : '')} /> Refresh EOD status</button>
@@ -373,7 +346,7 @@ export const NiftyOptionsSnapshotView: React.FC = () => {
       <p className="mt-2 text-[10px] text-slate-500">Coverage = दोन्ही CE आणि PE LTP उपलब्ध असलेले समान strikes ÷ सर्व उपलब्ध unique strikes. कमी coverage असल्यास PCR, OI wall आणि historical comparisons अपूर्ण chain मुळे दिशाभूल करू शकतात; हा quality check आहे, trading signal नाही.</p>
     </section>
     {loading && !history.length && <div className="rounded-xl border border-slate-700 bg-[#0d1527] p-5 text-sm text-slate-300">Saved snapshots load होत आहेत…</div>}
-    {!loading && !history.length && <div className="rounded-xl border border-amber-300/20 bg-amber-300/5 p-5 text-sm text-amber-100">अजून cloud मध्ये daily snapshots नाहीत. Live scanner मध्ये FYERS EOD refresh किंवा CSV import झाल्यावर इथे history दिसेल.</div>}
+    {!loading && !history.length && <div className="rounded-xl border border-amber-300/20 bg-amber-300/5 p-5 text-sm text-amber-100">अजून cloud मध्ये daily snapshots नाहीत. 4:40 PM scheduled EOD capture किंवा तुमचा manual CSV upload झाल्यावर इथे history दिसेल.</div>}
     {history.length > 0 && <>
       <div className="grid gap-3 sm:grid-cols-4">
         <div className="rounded-xl bg-[#0d1527] p-4"><p className="text-[10px] text-slate-400">Selected date</p><p className="mt-1 text-lg font-black text-white">{selectedDate || '—'}</p></div>
