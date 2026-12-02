@@ -395,7 +395,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
     const updatedAt = timestamps[timestamps.length - 1] || '';
     const ageMs = updatedAt ? liveFreshnessNow - new Date(updatedAt).getTime() : Number.POSITIVE_INFINITY;
     const storedSpotSource = chain[0]?.spotSource;
-    const spotSource = source === 'HISTORICAL SNAPSHOT' ? 'OLD DATA' : ageMs > LIVE_DATA_MAX_AGE_MS ? 'OLD DATA' : storedSpotSource || (source === 'CSV IMPORT' ? 'CSV IMPORT' : source === 'FYERS LIVE' ? 'FYERS LIVE' : 'OLD DATA');
+    const spotSource = source === 'HISTORICAL SNAPSHOT' ? 'OLD DATA' : source === 'CSV IMPORT' ? 'CSV IMPORT' : ageMs > LIVE_DATA_MAX_AGE_MS ? 'OLD DATA' : storedSpotSource || (source === 'FYERS LIVE' ? 'FYERS LIVE' : 'OLD DATA');
     return { source: source || 'LEGACY / UNKNOWN', updatedAt, spotSource };
   }, [chain, liveFreshnessNow]);
   const summary = useMemo(() => {
@@ -444,7 +444,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
     : 'LIVE DATA · PRIOR LIVE REFRESH उपलब्ध नाही';
   const priorByContract = useMemo(() => new Map(intradayComparisonRows.map(r => [`${r.strike}-${r.type}`, r])), [intradayComparisonRows]);
   const priceOiSignals = useMemo(() => chain.map(r => {
-    const old = priorByContract.get(`${r.strike}-${r.type}`);
+    const old = r.source === 'FYERS LIVE' ? priorByContract.get(`${r.strike}-${r.type}`) : undefined;
     // FYERS volume is cumulative for the session. Compare consecutive refreshes to measure fresh traded lots.
     const volumeDelta = old ? Math.max(0, r.volume - old.volume) : 0;
     const peerVolumes = chain.map(x => {
@@ -522,7 +522,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
           const nearAtmScore = Math.max(0, 10 - distance * 8);
           const pcrScore = type === 'CE' ? (pcr >= 1.2 ? 15 : pcr >= 1.05 ? 10 : 0) : (pcr <= 0.8 ? 15 : pcr <= 0.95 ? 10 : 0);
           const oiScore = supportiveOi ? 20 : 0;
-          const liveOld = intradayByContract.get(`${option.strike}-${option.type}`);
+          const liveOld = option.source === 'FYERS LIVE' ? intradayByContract.get(`${option.strike}-${option.type}`) : undefined;
           const old = liveOld;
           const volumeDelta = old ? Math.max(0, option.volume - old.volume) : 0;
           const volumeScore = Math.min(15, volumeDelta / maxVolume * 15);
@@ -553,7 +553,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
           const strength = !hasPriorSnapshot ? 'UNCONFIRMED' : signal === 'NO CLEAR CHANGE' ? 'NO CLEAR CHANGE' : !thresholdsMet || volumeDelta <= 0 ? 'WEAK' : strengthScore >= 75 && volumeConfirmed ? 'STRONG' : strengthScore >= 50 ? 'MEDIUM' : 'WEAK';
           const alignedMomentum = signal === 'LONG BUILDUP' || signal === 'SHORT COVERING';
           const optionAge = option.sourceUpdatedAt ? liveFreshnessNow - new Date(option.sourceUpdatedAt).getTime() : Number.POSITIVE_INFINITY;
-          const liveDataFresh = optionAge >= 0 && optionAge <= LIVE_DATA_MAX_AGE_MS;
+          const liveDataFresh = option.source === 'FYERS LIVE' && optionAge >= 0 && optionAge <= LIVE_DATA_MAX_AGE_MS;
           const decision = !liveDataFresh || !hasPriorSnapshot || bias === 'WAIT' || !volumeConfirmed || !spreadValid || !ivValid || !alignedMomentum || score < 75 ? ((spreadPct !== null && spreadPct > 3) || (option.iv && option.iv > 60) ? 'AVOID' : 'WAIT') : 'BUY';
           return { ...option, bias, score, distance, signal, hasPriorSnapshot, priceChangePct, oiChangePct, medianVolume, volumeDelta, volumeConfirmed, strength, strengthScore, spreadPct, spreadValid, ivValid, decision, intradayCompared: Boolean(liveOld) };
         }).sort((a, b) => b.score - a.score).slice(0, 3).map(option => ({ ...option, expiry }));
