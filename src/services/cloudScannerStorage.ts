@@ -62,7 +62,8 @@ export const loadScannerData = async <T,>(scanner: string): Promise<T | null> =>
     for (const item of rows as Array<{ date?: string; symbol?: string }>) {
       if (!item?.symbol) continue;
       const key = String(item.date || (scanner === 'smart-money' ? 'undated' : '')) + '|' + String(item.symbol);
-      merged.set(key, { ...merged.get(key), ...item });
+      const previous = merged.get(key);
+      merged.set(key, { ...(previous && typeof previous === 'object' ? previous as Record<string, unknown> : {}), ...item });
     }
     return Array.from(merged.values()).sort((a, b) =>
       String((a as { date?: string }).date || '').localeCompare(String((b as { date?: string }).date || '')) ||
