@@ -181,7 +181,7 @@ test("accumulator rejects invalid updates without changing snapshot", async () =
 test("parses FYERS HSM AUTH and SUBSCRIBE acknowledgements", () => {
   const ack = (type: number, status: string) => {
     const value = [...new TextEncoder().encode(status)];
-    const body = [type, 0, 0, 1, 1, ...u16(value.length), ...value];
+    const body = [type, 0, 0, 0, ...u16(value.length), ...value];
     return new Uint8Array([...u16(body.length), ...body]);
   };
   assert.deepEqual(parseFyersHsmAcknowledgement(ack(1, "K"), 1), { ok: true, status: "K" });
