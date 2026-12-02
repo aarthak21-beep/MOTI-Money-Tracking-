@@ -52,6 +52,22 @@ function readString(bytes: Uint8Array, offset: number): { value: string; next: n
   return { value: new TextDecoder("utf-8", { fatal: true }).decode(bytes.subarray(start, end)), next: end };
 }
 
+function skipSnapshotRecord(bytes: Uint8Array, offset: number): number {
+  if (offset + 3 > bytes.length) throw new Error("Truncated HSM snapshot header");
+  offset += 2; // topic ID
+  const topic = readString(bytes, offset); offset = topic.next;
+  if (offset >= bytes.length) throw new Error("Missing HSM snapshot field count");
+  const fieldCount = bytes[offset++];
+  if (fieldCount > INDEX_FIELDS.length) throw new Error("Unexpected HSM index field count");
+  const fieldsEnd = offset + fieldCount * 4;
+  if (fieldsEnd + 5 > bytes.length) throw new Error("Truncated HSM index fields");
+  offset = fieldsEnd + 5; // values, reserved bytes, multiplier, precision
+  for (let i = 0; i < 3; i++) {
+    const value = readString(bytes, offset); offset = value.next;
+  }
+  return offset;
+}
+
 /**
  * Extracts the HSM key from a FYERS JWT. This decodes claims but does not
  * verify the JWT signature; callers must only pass the token retrieved from
@@ -154,10 +170,17 @@ export function parseFyersNiftyIndexSnapshot(
           exchFeedTime,
         };
       }
+    } else if (dataType === 85) {
+      // Full updates have a fixed, length-delimited layout and can safely be
+      // skipped here; the matching update parser applies them after snapshot.
+      if (offset + 3 > bytes.length) throw new Error("Truncated HSM full-update header");
+      offset += 2; // topic ID
+      const fieldCount = bytes[offset++];
+      if (fieldCount > INDEX_FIELDS.length) throw new Error("Unexpected HSM index update field count");
+      offset += fieldCount * 4;
+      if (offset > bytes.length) throw new Error("Truncated HSM index full-update fields");
     } else {
-      // Unknown/full/lite layouts cannot be safely skipped without their
-      // topic context and field count. Fail closed instead of desynchronizing.
-      throw new Error("Unsupported HSM record type; expected index snapshot");
+      throw new Error("Unsupported HSM record type; expected snapshot or full update");
     }
   }
 
@@ -196,7 +219,13 @@ export function parseFyersNiftyIndexFullUpdate(
   for (let record = 0; record < recordCount; record++) {
     if (offset + 3 > bytes.length) throw new Error("Truncated HSM full-update header");
     const dataType = bytes[offset++];
-    if (dataType !== 85) throw new Error("Unsupported HSM record type; expected full update");
+    if (dataType === 83) {
+      // Snapshot records establish topic IDs and may share a packet with
+      // subsequent incremental updates. Skip their complete known layout.
+      offset = skipSnapshotRecord(bytes, offset);
+      continue;
+    }
+    if (dataType !== 85) throw new Error("Unsupported HSM record type; expected snapshot or full update");
     const topicId = readU16(bytes, offset);
     offset += 2;
     const fieldCount = bytes[offset++];
