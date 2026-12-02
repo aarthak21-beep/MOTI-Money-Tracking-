@@ -51,7 +51,7 @@ export const loadScannerData = async <T,>(scanner: string): Promise<T | null> =>
       source: 'CSV IMPORT',
       sourceUpdatedAt: snapshot.updatedAt || new Date(snapshot.date + 'T15:40:00+05:30').toISOString()
     })));
-    return rows as T;
+    return rows as unknown as T;
   }
 
   if (scanner === 'swing' || scanner === 'smart-money') {
