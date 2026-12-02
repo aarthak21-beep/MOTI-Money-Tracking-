@@ -1409,13 +1409,24 @@ export default {
           if (!futuresResponse.ok || futuresBody.s !== 'ok' || !contract) {
             niftyFutureError = String(futuresBody.message || 'Active NIFTY futures quote unavailable.');
           } else {
-            const futureLastTradeAt = fyersEpochSeconds(contract.tt ?? contract.exch_feed_time ?? contract.last_traded_time ?? contract.ltt);
+            // The futures-chain endpoint can omit trade timestamps. Fetch the selected
+            // contract through /data/quotes, which exposes the quote timestamp fields.
+            const futureQuoteUrl = new URL('https://api-t1.fyers.in/data/quotes');
+            futureQuoteUrl.searchParams.set('symbols', contract.symbol);
+            const futureQuoteResponse = await fyersRequest(env, futureQuoteUrl, { 'Authorization': env.FYERS_APP_ID + ':' + accessToken }, 15, usageFeature);
+            const futureQuoteBody = await futureQuoteResponse.json();
+            const futureQuoteItem = (futureQuoteBody.d || []).find(item => item.n === contract.symbol || item.v?.symbol === contract.symbol);
+            const futureQuote = futureQuoteItem?.v;
+            const futureLastTradeAt = fyersEpochSeconds(
+              futureQuote?.tt ?? futureQuote?.exch_feed_time ?? futureQuote?.last_traded_time ?? futureQuote?.ltt ??
+              contract.tt ?? contract.exch_feed_time ?? contract.last_traded_time ?? contract.ltt
+            );
             niftyFuture = {
               symbol: contract.symbol,
-              ltp: contract.lp ?? null,
+              ltp: futureQuote?.lp ?? contract.lp ?? null,
               lastTradeAt: futureLastTradeAt || null,
-              change: contract.ch ?? null,
-              changePercent: contract.chp ?? null,
+              change: futureQuote?.ch ?? contract.ch ?? null,
+              changePercent: futureQuote?.chp ?? contract.chp ?? null,
               expiry: contract.expiry ? new Date(Number(contract.expiry) * 1000).toISOString().slice(0, 10) : null
             };
           }
