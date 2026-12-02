@@ -90,7 +90,7 @@ function response(body, status, origin) {
       'content-type': 'application/json; charset=utf-8',
       'cache-control': 'no-store',
       'access-control-allow-origin': origin,
-      'access-control-allow-methods': 'GET, POST, PUT, OPTIONS',
+      'access-control-allow-methods': 'GET, POST, PUT, DELETE, OPTIONS',
       'access-control-allow-headers': 'content-type, authorization, x-finova-feature',
       'vary': 'Origin',
     },
@@ -2045,6 +2045,14 @@ export default {
         await env.MOTI_DB.prepare('ALTER TABLE nifty_options_history_by_expiry ADD COLUMN source TEXT').run();
       } catch (error) {
         if (!String(error?.message || error).toLowerCase().includes('duplicate column')) throw error;
+      }
+
+      if (request.method === 'DELETE') {
+        const authorizedUserId = await authorizeFinovaUser(request, env);
+        if (!authorizedUserId) return response({ error: 'Sign in with an approved MOTI Finova account to continue.' }, 401, origin);
+        await env.MOTI_DB.prepare('DELETE FROM nifty_options_history_by_expiry').run();
+        await env.MOTI_DB.prepare('DELETE FROM nifty_options_history').run();
+        return response({ ok: true, cleared: true }, 200, origin);
       }
 
       // Import any legacy snapshots that are not already present in the new table.
