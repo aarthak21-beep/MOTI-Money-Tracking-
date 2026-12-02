@@ -225,7 +225,7 @@ export const NiftyOptionsSnapshotView: React.FC = () => {
     const byExpiry = new Map<string, DailySnapshot[]>();
     for (const snapshot of history) {
       // Unknown legacy provenance must not be included in measured signal accuracy.
-      if (snapshot.source !== 'FYERS LIVE' && snapshot.source !== 'CSV IMPORT') continue;
+      if (snapshot.source !== 'FYERS LIVE' && snapshot.source !== 'FYERS EOD' && snapshot.source !== 'CSV IMPORT') continue;
       for (const expiry of new Set(snapshot.rows.map(r => r.expiry).filter(expiry => activeExpirySet.has(expiry)))) {
       const list = byExpiry.get(expiry) || [];
       list.push({ ...snapshot, rows: snapshot.rows.filter(r => r.expiry === expiry) });
