@@ -2551,6 +2551,10 @@ export class FyersCoordinator {
       if (!upstream.ok) await this.recordUsage(feature, target.pathname, 'errors');
       if (upstream.ok && ttl > 0) {
         await this.state.storage.put(cacheKey, { ...result, expiresAt: Date.now() + ttl * 1000 });
+      } else if (upstream.status === 429) {
+        // Briefly cache FYERS rate-limit responses so repeated UI refreshes do not
+        // immediately hammer the same endpoint while its limit window is active.
+        await this.state.storage.put(cacheKey, { ...result, expiresAt: Date.now() + 15000 });
       }
       return result;
     } catch (error) {
