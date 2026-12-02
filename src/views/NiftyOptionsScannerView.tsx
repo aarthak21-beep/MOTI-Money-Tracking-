@@ -338,10 +338,25 @@ export const NiftyOptionsScannerView: React.FC = () => {
     // Keep every uploaded eligible expiry visible; do not hide later expiries in the same week bucket.
     return all;
   }, [fyersExpiryDates, freshLiveRows, archivedRows, history, todayKey]);
+  // Add projected Tuesday NIFTY weekly dates to the selector even before their contracts
+  // appear in an uploaded CSV. These dates are selectable placeholders, never fabricated data.
+  const selectorExpiries = useMemo(() => {
+    const projected: string[] = [];
+    const cursor = today();
+    for (let offset = 1; offset <= 70; offset += 1) {
+      const date = new Date(cursor);
+      date.setUTCDate(date.getUTCDate() + offset);
+      if (date.getUTCDay() === 2) {
+        const key = date.toISOString().slice(0, 10);
+        if (isEligiblePositionalExpiry(key)) projected.push(key);
+      }
+    }
+    return Array.from(new Set([...expiries, ...projected])).sort();
+  }, [expiries, todayKey]);
   const groupExpiries = useMemo(() => {
-    // Classify every expiry by its actual calendar distance, not by its position in the uploaded file.
-    return expiries.filter(expiry => getExpiryBucket(expiry) === expiryGroup);
-  }, [expiries, expiryGroup, todayKey]);
+    // Classify actual and projected expiry dates by their calendar distance.
+    return selectorExpiries.filter(expiry => getExpiryBucket(expiry) === expiryGroup);
+  }, [selectorExpiries, expiryGroup, todayKey]);
   const selectedExpiry = groupExpiries.includes(expiryChoice) ? expiryChoice : groupExpiries[0] || '';
   const csvRows = useMemo(() => rows.filter(r => r.source === 'CSV IMPORT'), [rows]);
   const selectedLiveRows = useMemo(() => freshLiveRows.filter(r => r.expiry === selectedExpiry), [freshLiveRows, selectedExpiry]);
@@ -839,7 +854,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
           <label className="block">
             <span className="mb-1.5 block text-[10px] font-bold uppercase tracking-wider text-slate-400">Choose exact expiry</span>
             <select value={selectedExpiry} onChange={e => setExpiryChoice(e.target.value)} className="w-full rounded-xl border border-cyan-300/30 bg-[#071321] px-3 py-3 text-sm font-bold text-white outline-none focus:border-cyan-200 focus:ring-2 focus:ring-cyan-300/20">
-              {groupExpiries.length ? groupExpiries.map(e => <option key={e} value={e}>{e}</option>) : <option value="">या गटात expiry उपलब्ध नाही</option>}
+              {groupExpiries.length ? groupExpiries.map(e => <option key={e} value={e}>{e}{expiries.includes(e) ? '' : ' · PROJECTED / CSV PENDING'}</option>) : <option value="">या गटात expiry उपलब्ध नाही</option>}
             </select>
           </label>
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
