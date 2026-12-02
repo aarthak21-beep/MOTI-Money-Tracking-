@@ -259,6 +259,8 @@ export const NiftyOptionsScannerView: React.FC = () => {
   const [expiryGroup, setExpiryGroup] = useState<'next' | 'two-weeks' | 'three-weeks' | 'four-weeks' | 'five-plus'>('next');
   const [expiryMenuOpen, setExpiryMenuOpen] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [selectedCsvFile, setSelectedCsvFile] = useState<File | null>(null);
+  const [uploadStatus, setUploadStatus] = useState('');
   const [strategyType, setStrategyType] = useState<'BULL_CALL_SPREAD' | 'BEAR_PUT_SPREAD' | 'IRON_CONDOR'>('BULL_CALL_SPREAD');
   const [strategyWidth, setStrategyWidth] = useState(100);
 
@@ -611,7 +613,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
 
   const handleUpload = async (file?: File) => {
     if (!file) return;
-    setLoading(true); setError(''); setMessage(`\"${file.name}\" निवडली — CSV वाचत आहे...`);
+    setLoading(true); setError(''); setMessage(''); setUploadStatus(`\"${file.name}\" वाचत आहे...`);
     try {
       const suppliedSpot = Number(manualSpot.replace(/[,₹\s]/g, ''));
       if (manualSpot.trim() && (!Number.isFinite(suppliedSpot) || suppliedSpot <= 0)) throw new Error('NIFTY Spot योग्य आकड्यात भरा.');
@@ -650,8 +652,9 @@ export const NiftyOptionsScannerView: React.FC = () => {
       localStorage.setItem(HISTORY_KEY, JSON.stringify(nextHistory));
       localStorage.setItem(STORAGE_KEY, JSON.stringify(mergedRows));
       setExpiryChoice('');
-      setMessage(`${parsed.length} option rows (${new Set(parsed.map(r => r.expiry)).size} expiries) D1 मध्ये save केले; Main Scanner update झाला. ${suppliedSpot > 0 ? `तुम्ही दिलेला NIFTY Spot ₹${fmt(suppliedSpot)} वापरला.` : 'NIFTY Spot CE-PE premium parity वरून अंदाजे काढला आहे.'} Daily CSV snapshot save झाला.`);
-    } catch (e) { setError(e instanceof Error ? e.message : 'CSV वाचता आला नाही.'); }
+      const successText = `${parsed.length} option rows (${new Set(parsed.map(r => r.expiry)).size} expiries) D1 मध्ये save केले; Main Scanner update झाला. ${suppliedSpot > 0 ? `तुम्ही दिलेला NIFTY Spot ₹${fmt(suppliedSpot)} वापरला.` : 'NIFTY Spot CE-PE premium parity वरून अंदाजे काढला आहे.'} Daily CSV snapshot save झाला.`;
+      setMessage(successText); setUploadStatus(successText);
+    } catch (e) { const reason = e instanceof Error ? e.message : 'CSV वाचता आला नाही.'; setError(reason); setUploadStatus(`Import अयशस्वी: ${reason}`); }
     finally { setLoading(false); }
   };
   const downloadTemplate = () => {
@@ -828,15 +831,23 @@ export const NiftyOptionsScannerView: React.FC = () => {
               aria-label="Import NSE Option Chain CSV"
               disabled={loading}
               onChange={e => {
-                const input = e.currentTarget;
-                const file = input.files?.item(0);
-                if (!file) return;
-                void handleUpload(file).finally(() => { input.value = ''; });
+                const file = e.currentTarget.files?.item(0) || null;
+                setSelectedCsvFile(file);
+                setUploadStatus(file ? `\"${file.name}\" निवडली. आता Import CSV दाबा.` : '');
+                setError(''); setMessage('');
               }}
               className="block max-w-full cursor-pointer rounded-xl border border-cyan-300/40 bg-[#080f1b] text-xs text-slate-200 file:mr-3 file:cursor-pointer file:border-0 file:bg-cyan-300 file:px-4 file:py-3 file:text-xs file:font-black file:text-slate-950 hover:file:bg-cyan-200 disabled:cursor-not-allowed disabled:opacity-60"
             />
+            <button
+              type="button"
+              disabled={!selectedCsvFile || loading}
+              onClick={() => { if (selectedCsvFile) void handleUpload(selectedCsvFile); }}
+              className="rounded-xl bg-cyan-300 px-4 py-3 text-xs font-black text-slate-950 disabled:cursor-not-allowed disabled:opacity-40"
+            >{loading ? 'Import सुरू आहे...' : 'Import CSV'}</button>
             <button onClick={downloadTemplate} className="inline-flex items-center gap-2 rounded-xl border border-slate-600 px-4 py-3 text-xs font-bold text-slate-200 hover:bg-white/5"><Download className="h-4 w-4" /> CSV Template</button>
           </div>
+          {uploadStatus && <p role="status" aria-live="polite" className="mt-3 break-words rounded-lg border border-cyan-300/20 bg-cyan-300/5 p-3 text-xs text-cyan-100">{uploadStatus}</p>}
+          {error && <p role="alert" className="mt-2 break-words rounded-lg border border-rose-400/20 bg-rose-400/5 p-3 text-xs text-rose-200">{error}</p>}
           <p className="mt-2 text-[10px] text-slate-500">NSE Option Chain CSV मधून NIFTY 50 Underlying Value मिळेल. हा EOD data आहे, LIVE नाही.</p>
         </div>
       </div>
