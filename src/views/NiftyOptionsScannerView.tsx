@@ -835,18 +835,13 @@ export const NiftyOptionsScannerView: React.FC = () => {
                 onChange={e => {
                   const file = e.currentTarget.files?.item(0) || null;
                   setSelectedCsvFile(file);
-                  setUploadStatus(file ? `"${file.name}" निवडली. आता Import CSV दाबा.` : '');
                   setError(''); setMessage('');
+                  if (file) void handleUpload(file);
+                  else setUploadStatus('');
                 }}
                 className="nifty-csv-picker-input"
               />
             </label>
-            <button
-              type="button"
-              disabled={!selectedCsvFile || loading}
-              onClick={() => { if (selectedCsvFile) void handleUpload(selectedCsvFile); }}
-              className="rounded-xl bg-cyan-300 px-4 py-3 text-xs font-black text-slate-950 disabled:cursor-not-allowed disabled:opacity-40"
-            >{loading ? 'Import सुरू आहे...' : 'Import CSV'}</button>
             <button onClick={downloadTemplate} className="inline-flex items-center gap-2 rounded-xl border border-slate-600 px-4 py-3 text-xs font-bold text-slate-200 hover:bg-white/5"><Download className="h-4 w-4" /> CSV Template</button>
           </div>
           {uploadStatus && <p role="status" aria-live="polite" className="mt-3 break-words rounded-lg border border-cyan-300/20 bg-cyan-300/5 p-3 text-xs text-cyan-100">{uploadStatus}</p>}
