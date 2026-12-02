@@ -1654,6 +1654,8 @@ export default {
     }
 
     if (url.pathname === '/api/fyers/option-chain/cache' && ['GET', 'PUT'].includes(request.method)) {
+      const authorizedUserId = await authorizeFinovaUser(request, env);
+      if (!authorizedUserId) return response({ error: 'Sign in with an approved MOTI Finova account to access saved option-chain data.' }, 401, origin);
       try {
         const indexKey = (url.searchParams.get('index') || 'NIFTY').toUpperCase();
         if (indexKey !== 'NIFTY') return response({ error: 'Unsupported option-chain cache index.' }, 400, origin);
