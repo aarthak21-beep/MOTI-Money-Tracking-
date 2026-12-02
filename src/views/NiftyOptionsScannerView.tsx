@@ -23,7 +23,7 @@ const isNseMarketHoursNow = () => {
     && !NSE_FO_HOLIDAYS_2026.has(indiaDateKey())
     && minute >= 9 * 60 + 15 && minute < 15 * 60 + 30;
 };
-type DailySnapshot = { date: string; expiry?: string; spot: number; updatedAt?: string | null; source?: 'FYERS LIVE' | 'CSV IMPORT'; rows: Array<{ expiry: string; strike: number; type: 'CE' | 'PE'; ltp: number; oi: number; changeOi?: number; volume?: number; iv?: number }> };
+type DailySnapshot = { date: string; expiry?: string; spot: number; updatedAt?: string | null; source?: 'FYERS LIVE' | 'FYERS EOD' | 'CSV IMPORT'; rows: Array<{ expiry: string; strike: number; type: 'CE' | 'PE'; ltp: number; oi: number; changeOi?: number; volume?: number; iv?: number }> };
 const normalize = (v: string) => v.toLowerCase().replace(/[^a-z0-9]/g, '');
 const number = (v?: string) => {
   if (!v || v.trim() === '-' || v.trim() === '—') return 0;
@@ -437,7 +437,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
   const activeExpirySet = useMemo(() => new Set(expiries), [expiries]);
   const activeHistory = useMemo(() => history.filter(snapshot => snapshot.rows.some(row => activeExpirySet.has(row.expiry))), [history, activeExpirySet]);
   const historyDays = useMemo(() => new Set(activeHistory.map(h => h.date)).size, [activeHistory]);
-  const historySourceCounts = useMemo(() => ({ live: activeHistory.filter(h => h.source === 'FYERS LIVE').length, csv: activeHistory.filter(h => h.source === 'CSV IMPORT').length, legacy: activeHistory.filter(h => !h.source).length }), [activeHistory]);
+  const historySourceCounts = useMemo(() => ({ live: activeHistory.filter(h => h.source === 'FYERS LIVE' || h.source === 'FYERS EOD').length, csv: activeHistory.filter(h => h.source === 'CSV IMPORT').length, legacy: activeHistory.filter(h => !h.source).length }), [activeHistory]);
   const intradayComparisonRows = useMemo(() => intradayPreviousRows.filter(r => r.expiry === selectedExpiry), [intradayPreviousRows, selectedExpiry]);
   const priceOiComparisonLabel = intradayComparisonRows.length
     ? 'LIVE REFRESH vs मागील LIVE REFRESH'
