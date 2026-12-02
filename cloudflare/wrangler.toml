@@ -19,4 +19,4 @@ new_sqlite_classes = ["FyersCoordinator"]
 
 # Weekly Swing / Smart Money import; Penny Stock history persistence is disabled.
 [triggers]
-crons = ["0 2 * * 6", "10 11 * * 1-5"]
+crons = ["0 2 * * 6"]
