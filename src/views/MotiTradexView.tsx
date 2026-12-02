@@ -48,8 +48,11 @@ export const MotiTradexView: React.FC = () => {
   const [optionChain, setOptionChain] = useState<OptionChainData | null>(null);
   const [optionChainUpdatedAt, setOptionChainUpdatedAt] = useState<string | null>(null);
   const [optionChainError, setOptionChainError] = useState('');
+  const [chainRefreshKey, setChainRefreshKey] = useState(0);
   useEffect(() => {
     let active = true;
+    const handleSharedUpload = () => setChainRefreshKey(value => value + 1);
+    window.addEventListener('moti-nifty-options-updated', handleSharedUpload);
     (async () => {
       try {
         const history = await loadNiftyOptionsHistory<Array<{ date: string; expiry?: string; source?: string; updatedAt?: string | null; rows: Array<{ expiry: string; strike: number; type: 'CE' | 'PE'; ltp: number; oi: number; changeOi?: number; volume?: number; iv?: number; bid?: number; ask?: number }> }>();
@@ -83,8 +86,8 @@ export const MotiTradexView: React.FC = () => {
         if (active) setOptionChainError(error instanceof Error ? error.message : 'Shared NSE CSV data load अयशस्वी.');
       }
     })();
-    return () => { active = false; };
-  }, []);
+    return () => { active = false; window.removeEventListener('moti-nifty-options-updated', handleSharedUpload); };
+  }, [chainRefreshKey]);
   const [paperPrefillNote, setPaperPrefillNote] = useState('');
   const [tradeFilter, setTradeFilter] = useState<'ALL' | 'OPEN' | 'CLOSED'>('ALL');
   const [tradeSearch, setTradeSearch] = useState('');
