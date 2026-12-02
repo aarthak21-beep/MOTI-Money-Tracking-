@@ -85,10 +85,10 @@ export const MotiTradexView: React.FC = () => {
          const expiries = Array.from(new Set(validChain.map(row => String(row.expiry || '')))).filter(Boolean).sort();
         const timestamps = validSnapshots.map(s => s.updatedAt || (s.date ? s.date + 'T15:40:00+05:30' : '')).filter(Boolean).sort();
         if (active) {
-          setOptionChain(chain.length ? {
-            optionsChain: chain, expiryData: expiries.map(expiry => ({ date: expiry, expiry })),
-            callOi: chain.filter(row => row.option_type === 'CE').reduce((sum, row) => sum + (row.oi || 0), 0),
-            putOi: chain.filter(row => row.option_type === 'PE').reduce((sum, row) => sum + (row.oi || 0), 0)
+          setOptionChain(validChain.length ? {
+            optionsChain: validChain, expiryData: expiries.map(expiry => ({ date: expiry, expiry })),
+            callOi: validChain.filter(row => row.option_type === 'CE').reduce((sum, row) => sum + (row.oi || 0), 0),
+            putOi: validChain.filter(row => row.option_type === 'PE').reduce((sum, row) => sum + (row.oi || 0), 0)
           } : null);
           setOptionChainUpdatedAt(timestamps[timestamps.length - 1] || null);
           setOptionExpiry(current => expiries.includes(current) ? current : expiries[0] || '');
