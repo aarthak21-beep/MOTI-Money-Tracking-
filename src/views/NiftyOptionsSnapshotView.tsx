@@ -137,7 +137,7 @@ export const NiftyOptionsSnapshotView: React.FC = () => {
       const sameDateRows = existing.filter(s => s.date === uploadDate).flatMap(s => s.rows || []);
       const replaceKeys = new Set(parsed.map(r => r.expiry + '|' + r.strike + '|' + r.type));
       const mergedRows = [...sameDateRows.filter(r => !replaceKeys.has(r.expiry + '|' + r.strike + '|' + r.type)), ...parsed];
-      // Manual uploads are explicitly tagged as CSV IMPORT; scheduled captures are tagged FYERS EOD by the Worker.
+      // Manual uploads are explicitly tagged as CSV IMPORT; this view evaluates only CSV history.
       await saveNiftyOptionsSnapshot({ date: uploadDate, spot, source: 'CSV IMPORT', updatedAt: new Date().toISOString(), rows: mergedRows } satisfies DailySnapshot);
       setUploadMessage(uploadDate + ' साठी ' + parsed.length + ' contracts upload झाले.');
       await refresh();
@@ -283,7 +283,7 @@ export const NiftyOptionsSnapshotView: React.FC = () => {
     <div className="rounded-2xl border border-amber-300/20 bg-gradient-to-br from-[#302516] via-[#171b2b] to-[#0d1527] p-5 sm:p-7">
       <div className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-[0.2em] text-amber-200"><CalendarClock className="h-4 w-4" /> MOTI · Historical Data Module</div>
       <h1 className="mt-3 text-2xl font-black text-white sm:text-3xl">NIFTY Snapshot Scanner</h1>
-      <p className="mt-2 max-w-3xl text-sm text-slate-300">इथे फक्त Cloud मध्ये जतन केलेले daily snapshots दिसतात. Live FYERS refresh किंवा live trading signals या module मध्ये चालत नाहीत.</p>
+      <p className="mt-2 max-w-3xl text-sm text-slate-300">इथे फक्त Cloud D1 मध्ये जतन केलेले manually uploaded CSV daily snapshots दिसतात. Live quotes किंवा trading signals या module मध्ये नाहीत.</p>
       <div className="mt-4 flex flex-wrap items-end gap-3">
         <label className="flex flex-col gap-1 text-[10px] font-bold text-slate-300">Snapshot date
           <select value={selectedDate} onChange={e => setSelectedDate(e.target.value)} className="min-w-40 rounded-lg border border-slate-600 bg-[#080f1b] px-3 py-2 text-sm text-white">
