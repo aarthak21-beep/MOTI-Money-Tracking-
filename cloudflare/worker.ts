@@ -729,12 +729,31 @@ export default {
       return await authenticatePin(request, env, origin);
     }
 
-    if (url.pathname === '/api/nifty-futures-eod' && request.method === 'GET') {
+    if (url.pathname === '/api/nifty-futures-eod' && ['GET', 'PUT'].includes(request.method)) {
       const authorizedUserId = await authorizeFinovaUser(request, env);
       if (!authorizedUserId) return response({ error: 'Sign in with an approved MOTI Finova account to continue.' }, 401, origin);
+      if (!env.MOTI_DB) return response({ error: 'Cloud database is unavailable.' }, 503, origin);
       try {
-        const latest = await env.MOTI_DB.prepare('SELECT trade_date, expiry_date, close_price, updated_at, source FROM nifty_futures_eod ORDER BY trade_date DESC LIMIT 1').first();
-        return response({ data: latest ? { tradeDate: latest.trade_date, expiry: latest.expiry_date, price: Number(latest.close_price), updatedAt: latest.updated_at, source: latest.source } : null }, 200, origin);
+        await env.MOTI_DB.prepare(`CREATE TABLE IF NOT EXISTS nifty_futures_eod (
+          trade_date TEXT PRIMARY KEY, expiry_date TEXT NOT NULL, close_price REAL NOT NULL,
+          updated_at TEXT NOT NULL, source TEXT NOT NULL
+        )`).run();
+        if (request.method === 'GET') {
+          const latest = await env.MOTI_DB.prepare('SELECT trade_date, expiry_date, close_price, updated_at, source FROM nifty_futures_eod ORDER BY trade_date DESC LIMIT 1').first();
+          return response({ data: latest ? { tradeDate: latest.trade_date, expiry: latest.expiry_date, price: Number(latest.close_price), updatedAt: latest.updated_at, source: latest.source } : null }, 200, origin);
+        }
+        const payload = await request.json().catch(() => null);
+        const data = payload?.data;
+        const tradeDate = String(data?.tradeDate || '');
+        const expiry = String(data?.expiry || '');
+        const price = Number(data?.price);
+        if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(tradeDate) || !/^\\d{4}-\\d{2}-\\d{2}$/.test(expiry) || !(Number.isFinite(price) && price > 0) || expiry < tradeDate) {
+          return response({ error: 'Invalid NIFTY Futures EOD data. Trade date, expiry and positive close price are required.' }, 400, origin);
+        }
+        const updatedAt = new Date().toISOString();
+        await env.MOTI_DB.prepare('INSERT INTO nifty_futures_eod (trade_date, expiry_date, close_price, updated_at, source) VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT(trade_date) DO UPDATE SET expiry_date=excluded.expiry_date, close_price=excluded.close_price, updated_at=excluded.updated_at, source=excluded.source')
+          .bind(tradeDate, expiry, price, updatedAt, 'MANUAL NSE F&O BHAVCOPY CSV UPLOAD').run();
+        return response({ ok: true, data: { tradeDate, expiry, price, updatedAt, source: 'MANUAL NSE F&O BHAVCOPY CSV UPLOAD' } }, 200, origin);
       } catch (error) { return response({ error: String(error?.message || error) }, 500, origin); }
     }
 
