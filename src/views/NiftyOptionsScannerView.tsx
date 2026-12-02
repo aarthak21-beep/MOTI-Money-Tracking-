@@ -365,7 +365,6 @@ export const NiftyOptionsScannerView: React.FC = () => {
     return expiries.filter(expiry => getExpiryBucket(expiry) === expiryGroup);
   }, [expiries, expiryGroup, todayKey]);
   const selectedExpiry = groupExpiries.includes(expiryChoice) ? expiryChoice : groupExpiries[0] || '';
-  selectedExpiryForLiveRef.current = selectedExpiry;
   const selectedLiveRows = useMemo(() => freshLiveRows.filter(r => r.expiry === selectedExpiry), [freshLiveRows, selectedExpiry]);
   const selectedArchivedRows = useMemo(() => archivedRows.filter(r => r.expiry === selectedExpiry), [archivedRows, selectedExpiry]);
   // LIVE scanner is strictly live-only: never substitute EOD/archive rows when FYERS is stale or unavailable.
@@ -783,7 +782,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
         return <div className="mt-2 space-y-2">
           <div className="flex flex-wrap items-center gap-2 text-[10px] text-slate-400">
             <span>{marketQuoteBusy ? 'Updating market quotes…' : updated ? 'Last updated: ' + updated.toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata' }) : 'Market quotes not loaded'}</span>
-            <button type="button" onClick={() => void refreshMarketQuotes()} disabled={marketQuoteBusy || !marketOpen} className="rounded border border-cyan-300/30 px-2 py-1 font-bold text-cyan-200 disabled:opacity-50">↻ Refresh indices</button>
+            <button type="button" disabled className="rounded border border-cyan-300/30 px-2 py-1 font-bold text-cyan-200 disabled:opacity-50">LIVE DISABLED</button>
             {marketQuoteError && <span className="text-amber-300">{marketQuoteError}</span>}
             <span>· {marketLabel}</span>
             {!marketOpen && quoteAgeMinutes !== null && <span>· Last quote {Math.floor(quoteAgeMinutes)} min old</span>}
