@@ -825,19 +825,22 @@ export const NiftyOptionsScannerView: React.FC = () => {
             <label className="flex flex-col gap-1 text-[10px] font-bold text-slate-300">NIFTY Spot (optional)
               <input type="number" min="1" step="0.05" value={manualSpot} onChange={e => setManualSpot(e.target.value)} placeholder="उदा. 25144.30" className="w-44 rounded-xl border border-slate-600 bg-[#080f1b] px-3 py-3 text-sm text-white placeholder:text-slate-500" />
             </label>
-            <input
-              type="file"
-              accept=".csv,text/csv"
-              aria-label="Import NSE Option Chain CSV"
-              disabled={loading}
-              onChange={e => {
-                const file = e.currentTarget.files?.item(0) || null;
-                setSelectedCsvFile(file);
-                setUploadStatus(file ? `\"${file.name}\" निवडली. आता Import CSV दाबा.` : '');
-                setError(''); setMessage('');
-              }}
-              className="block max-w-full cursor-pointer rounded-xl border border-cyan-300/40 bg-[#080f1b] text-xs text-slate-200 file:mr-3 file:cursor-pointer file:border-0 file:bg-cyan-300 file:px-4 file:py-3 file:text-xs file:font-black file:text-slate-950 hover:file:bg-cyan-200 disabled:cursor-not-allowed disabled:opacity-60"
-            />
+            <label className="relative inline-flex min-h-12 min-w-44 cursor-pointer items-center justify-center overflow-hidden rounded-xl border border-cyan-300/50 bg-cyan-300 px-5 py-3 text-sm font-black text-slate-950 active:bg-cyan-200">
+              <span aria-hidden="true">CSV फाइल निवडा</span>
+              <input
+                type="file"
+                accept=".csv,text/csv"
+                aria-label="CSV फाइल निवडा"
+                disabled={loading}
+                onChange={e => {
+                  const file = e.currentTarget.files?.item(0) || null;
+                  setSelectedCsvFile(file);
+                  setUploadStatus(file ? `"${file.name}" निवडली. आता Import CSV दाबा.` : '');
+                  setError(''); setMessage('');
+                }}
+                className="nifty-csv-picker-input"
+              />
+            </label>
             <button
               type="button"
               disabled={!selectedCsvFile || loading}
