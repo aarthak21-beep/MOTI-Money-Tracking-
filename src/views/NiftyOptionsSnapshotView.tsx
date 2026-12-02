@@ -315,7 +315,7 @@ export const NiftyOptionsSnapshotView: React.FC = () => {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-sm font-bold text-white">Automatic NIFTY EOD Snapshot · 4:40 PM IST</h2>
-          <p className="mt-1 text-[11px] text-slate-400">Trading days Cloud Worker job · 4:40 PM IST ला EOD option-chain snapshot. Live quote polling बंद आहे.</p>
+          <p className="mt-1 text-[11px] text-slate-400">Trading days ला 4:40 PM IST scheduled EOD capture (existing backend FYERS token आवश्यक); live-screen quote polling बंद आहे. Token/API fail झाल्यास इथून NSE CSV upload करा.</p>
         </div>
         <button onClick={() => void refreshEodStatus()} disabled={eodStatusLoading} className="inline-flex items-center gap-2 rounded-lg border border-cyan-300/30 px-3 py-2 text-xs font-bold text-cyan-100 disabled:opacity-50"><RefreshCw className={'h-3.5 w-3.5 ' + (eodStatusLoading ? 'animate-spin' : '')} /> Refresh EOD status</button>
       </div>
