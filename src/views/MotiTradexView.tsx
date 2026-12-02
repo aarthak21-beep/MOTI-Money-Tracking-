@@ -527,7 +527,7 @@ export const MotiTradexView: React.FC = () => {
               <p className="mt-2 text-2xl font-black text-white">{q.ltp == null ? '—' : money(q.ltp)}</p>
               <p className={`mt-1 text-xs font-bold ${(q.change ?? 0) >= 0 ? 'text-emerald-300' : 'text-rose-300'}`}>{q.error || (q.change == null ? '—' : `${q.change} (${q.changePercent ?? 0}%)`)}</p>
               <div className="mt-3 grid grid-cols-2 gap-2 text-xs"><div><p className="text-slate-500">Day High / Low</p><p className="mt-1 text-slate-200">{q.high == null ? '—' : money(q.high)} / {q.low == null ? '—' : money(q.low)}</p></div><div><p className="text-slate-500">Previous Close</p><p className="mt-1 text-slate-200">{q.previousClose == null ? '—' : money(q.previousClose)}</p></div></div>
-            </> : <p className="mt-3 text-xs text-slate-500">{fyersConnected ? 'Quote मिळवत आहे…' : 'FYERS connect करा.'}</p>}
+            </> : <p className="mt-3 text-xs text-slate-500">{quoteError ? quoteError : fyersConnected ? 'Quote मिळवत आहे…' : 'FYERS connect करा.'}</p>}
           </div>;
         })}
       </div>
