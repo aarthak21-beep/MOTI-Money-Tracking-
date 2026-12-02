@@ -16,7 +16,7 @@ function frame(timestamp = 1796200000): Uint8Array {
   const symbol = "NSE:NIFTY50-INDEX";
   const fields = [2200000, 2180000, timestamp, 2210000, 2170000, 2185000, 1, 0];
   const body = [
-    6, 0, 0, 0, 1, 0, 0, ...u16(1),
+    6, 0, 0, 0, 1, ...u16(1),
     83, ...u16(7), ...str(topic), fields.length,
     ...fields.flatMap(i32), 0, 0, ...u16(100), 2,
     ...str("NSE"), ...str("Nifty 50"), ...str(symbol),
