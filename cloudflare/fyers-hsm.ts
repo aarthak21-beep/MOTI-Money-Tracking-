@@ -343,6 +343,18 @@ export function buildFyersHsmSubscribeFrame(tokens: string[], channel: number): 
   return finishHsmFrame(body);
 }
 
+/** Official FYERS C SDK assigns the default NIFTY symbol-update channel to 11. */
+export const FYERS_HSM_NIFTY_CHANNEL = 11;
+
+/** NIFTY-specific wrappers keep the verified SDK channel out of call sites. */
+export function buildFyersNiftyHsmModeFrame(mode: "F" | "L" = "F"): Uint8Array {
+  return buildFyersHsmModeFrame(FYERS_HSM_NIFTY_CHANNEL, mode);
+}
+
+export function buildFyersNiftyHsmSubscribeFrame(tokens: string[]): Uint8Array {
+  return buildFyersHsmSubscribeFrame(tokens, FYERS_HSM_NIFTY_CHANNEL);
+}
+
 /** FYERS HSM application-level ping frame (send every 10 seconds). */
 export const FYERS_HSM_PING_FRAME = new Uint8Array([0, 1, 11]);
 
