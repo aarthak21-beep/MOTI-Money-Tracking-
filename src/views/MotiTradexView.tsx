@@ -10,21 +10,22 @@ const STARTING_CAPITAL = 100000;
 // NSE index-option market lots currently applicable (NIFTY/BANKNIFTY).
 const INDEX_LOT_SIZES: Record<'NIFTY' | 'BANKNIFTY', number> = { NIFTY: 65, BANKNIFTY: 30 };
 const money = (n: number) => new Intl.NumberFormat('en-IN', { maximumFractionDigits: 2 }).format(n);
+type OptionChainData = { callOi?: number; putOi?: number; expiryData?: Array<{ date: string; expiry: string }>; indiavixData?: { ltp?: number; ltpchp?: number }; optionsChain?: Array<{ strike_price: number; option_type: string; expiry?: string; ltp?: number; ltpch?: number; ltpchp?: number; oi?: number; oich?: number; oichp?: number; volume?: number; bid?: number; ask?: number; greeks?: { iv?: number; delta?: number; gamma?: number; theta?: number; vega?: number } }> };
 const TRADEX_CHAIN_KEY = 'moti_tradex_nse_option_chain_v1';
 const csvNormalize = (value: string) => value.toLowerCase().replace(/[^a-z0-9]/g, '');
-const csvNumber = (value?: string) => { if (!value || ['-', '—'].includes(value.trim())) return 0; const n = Number(value.replace(/[,₹%\\s]/g, '').replace(/[()]/g, '')); return Number.isFinite(n) ? n : 0; };
-const csvDate = (value: string) => { const v=value.trim(); if (/^\\d{4}-\\d{2}-\\d{2}$/.test(v)) return v; const m=v.match(/^(\\d{1,2})[-/](\\d{1,2})[-/](\\d{4})$/); if(m) return m[3]+'-'+m[2].padStart(2,'0')+'-'+m[1].padStart(2,'0'); const n=v.match(/^(\\d{1,2})[-/ ]([A-Za-z]{3})[-/ ](\\d{4})$/); if(n){const months:Record<string,string>={jan:'01',feb:'02',mar:'03',apr:'04',may:'05',jun:'06',jul:'07',aug:'08',sep:'09',oct:'10',nov:'11',dec:'12'};const mm=months[n[2].toLowerCase()];if(mm)return n[3]+'-'+mm+'-'+n[1].padStart(2,'0');} return ''; };
+const csvNumber = (value?: string) => { if (!value || ['-', '—'].includes(value.trim())) return 0; const n = Number(value.replace(/[,₹%\s]/g, '').replace(/[()]/g, '')); return Number.isFinite(n) ? n : 0; };
+const csvDate = (value: string) => { const v=value.trim(); if (/^\d{4}-\d{2}-\d{2}$/.test(v)) return v; const m=v.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})$/); if(m) return m[3]+'-'+m[2].padStart(2,'0')+'-'+m[1].padStart(2,'0'); const n=v.match(/^(\d{1,2})[-/ ]([A-Za-z]{3})[-/ ](\d{4})$/); if(n){const months:Record<string,string>={jan:'01',feb:'02',mar:'03',apr:'04',may:'05',jun:'06',jul:'07',aug:'08',sep:'09',oct:'10',nov:'11',dec:'12'};const mm=months[n[2].toLowerCase()];if(mm)return n[3]+'-'+mm+'-'+n[1].padStart(2,'0');} return ''; };
 const csvSplit = (line: string) => { const out:string[]=[]; let value='',quoted=false; for(let i=0;i<line.length;i++){const c=line[i];if(c==='"'){if(quoted&&line[i+1]==='"'){value+='"';i++;}else quoted=!quoted;}else if(c===','&&!quoted){out.push(value.trim());value='';}else value+=c;}out.push(value.trim());return out; };
 const parseNseTradexCsv = (rawText:string, filename:string):OptionChainData => {
- const lines=rawText.replace(/^\\uFEFF/,'').replace(/\\0/g,'').split(/\\r\\n|\\n|\\r/).filter(line=>line.trim()); if(lines.length<3) throw new Error('NSE Option Chain CSV मध्ये rows उपलब्ध नाहीत.');
+ const lines=rawText.replace(/^\uFEFF/,'').replace(/\0/g,'').split(/\r\n|\n|\r/).filter(line=>line.trim()); if(lines.length<3) throw new Error('NSE Option Chain CSV मध्ये rows उपलब्ध नाहीत.');
  const headers=csvSplit(lines[1]).map(csvNormalize); const indexes=(key:string)=>headers.map((h,i)=>h===key?i:-1).filter(i=>i>=0);
  const strikeIndex=headers.indexOf('strike'); const expiryIndex=headers.findIndex(h=>h==='expirydate'||h==='expiry'); const oi=indexes('oi'); const coi=['chnginoi','changeinoi','chginoi'].flatMap(k=>indexes(k)).sort((a,b)=>a-b); const volume=indexes('volume'); const iv=indexes('iv'); const ltp=indexes('ltp'); const bid=indexes('bidprice'); const ask=indexes('askprice');
- if(strikeIndex<0||ltp.length<2||oi.length<2||coi.length<2||volume.length<2||iv.length<2) throw new Error('हा NSE Option Chain CSV format ओळखता आला नाही. NSE Option Chain मधील Download (.csv) वापरा.');
- const fm=filename.match(/(\\d{1,2})[-_ ]([A-Za-z]{3})[-_ ](\\d{4})/); const months:Record<string,string>={jan:'01',feb:'02',mar:'03',apr:'04',may:'05',jun:'06',jul:'07',aug:'08',sep:'09',oct:'10',nov:'11',dec:'12'}; const fallbackExpiry=fm&&months[fm[2].toLowerCase()]?fm[3]+'-'+months[fm[2].toLowerCase()]+'-'+fm[1].padStart(2,'0'):'';
+ if(strikeIndex<0||ltp.length<2||oi.length<2||coi.length<2||volume.length<2||iv.length<2||chng.length<2) throw new Error('हा NSE Option Chain CSV format ओळखता आला नाही. NSE Option Chain मधील Download (.csv) वापरा.');
+ const fm=filename.match(/(\d{1,2})[-_ ]([A-Za-z]{3})[-_ ](\d{4})/); const months:Record<string,string>={jan:'01',feb:'02',mar:'03',apr:'04',may:'05',jun:'06',jul:'07',aug:'08',sep:'09',oct:'10',nov:'11',dec:'12'}; const fallbackExpiry=fm&&months[fm[2].toLowerCase()]?fm[3]+'-'+months[fm[2].toLowerCase()]+'-'+fm[1].padStart(2,'0'):'';
  const chain:NonNullable<OptionChainData['optionsChain']>=[];
  for(const line of lines.slice(2)){const c=csvSplit(line),strike_price=csvNumber(c[strikeIndex]);const exp=expiryIndex>=0?csvDate(c[expiryIndex]||'')||fallbackExpiry:fallbackExpiry;if(!(strike_price>0)||!exp)continue;const ce=csvNumber(c[ltp[0]]),pe=csvNumber(c[ltp[ltp.length-1]]);
- if(ce>0)chain.push({strike_price,option_type:'CE',expiry:exp,ltp:ce,ltpch:csvNumber(c[ltp[0]-1]),oi:csvNumber(c[oi[0]]),oich:csvNumber(c[coi[0]]),volume:csvNumber(c[volume[0]]),bid:bid.length?csvNumber(c[bid[0]]):undefined,ask:ask.length?csvNumber(c[ask[0]]):undefined,greeks:{iv:csvNumber(c[iv[0]])}});
- if(pe>0)chain.push({strike_price,option_type:'PE',expiry:exp,ltp:pe,ltpch:csvNumber(c[ltp[ltp.length-1]-1]),oi:csvNumber(c[oi[oi.length-1]]),oich:csvNumber(c[coi[coi.length-1]]),volume:csvNumber(c[volume[volume.length-1]]),bid:bid.length?csvNumber(c[bid[bid.length-1]]):undefined,ask:ask.length?csvNumber(c[ask[ask.length-1]]):undefined,greeks:{iv:csvNumber(c[iv[iv.length-1]])}}); }
+ if(ce>0)chain.push({strike_price,option_type:'CE',expiry:exp,ltp:ce,ltpch:csvNumber(c[chng[0]]),oi:csvNumber(c[oi[0]]),oich:csvNumber(c[coi[0]]),volume:csvNumber(c[volume[0]]),bid:bid.length?csvNumber(c[bid[0]]):undefined,ask:ask.length?csvNumber(c[ask[0]]):undefined,greeks:{iv:csvNumber(c[iv[0]])}});
+ if(pe>0)chain.push({strike_price,option_type:'PE',expiry:exp,ltp:pe,ltpch:csvNumber(c[chng[chng.length-1]]),oi:csvNumber(c[oi[oi.length-1]]),oich:csvNumber(c[coi[coi.length-1]]),volume:csvNumber(c[volume[volume.length-1]]),bid:bid.length?csvNumber(c[bid[bid.length-1]]):undefined,ask:ask.length?csvNumber(c[ask[ask.length-1]]):undefined,greeks:{iv:csvNumber(c[iv[iv.length-1]])}}); }
  if(!chain.length)throw new Error('CSV मध्ये CE/PE rows सापडले नाहीत. Filename मध्ये expiry DD-MMM-YYYY द्या किंवा CSV मध्ये Expiry column असू द्या.');
  const expiries=Array.from(new Set(chain.map(r=>String(r.expiry)))).sort(); return {optionsChain:chain,expiryData:expiries.map(expiry=>({date:expiry,expiry})),callOi:chain.filter(r=>r.option_type==='CE').reduce((n,r)=>n+(r.oi||0),0),putOi:chain.filter(r=>r.option_type==='PE').reduce((n,r)=>n+(r.oi||0),0)};
 };
@@ -59,7 +60,7 @@ export const MotiTradexView: React.FC = () => {
   const [buyPrice, setBuyPrice] = useState('');
   const [quantity, setQuantity] = useState('');
   const [currentPrice, setCurrentPrice] = useState('');
-  type OptionChainData = { callOi?: number; putOi?: number; expiryData?: Array<{ date: string; expiry: string }>; indiavixData?: { ltp?: number; ltpchp?: number }; optionsChain?: Array<{ strike_price: number; option_type: string; expiry?: string; ltp?: number; ltpch?: number; ltpchp?: number; oi?: number; oich?: number; oichp?: number; volume?: number; bid?: number; ask?: number; greeks?: { iv?: number; delta?: number; gamma?: number; theta?: number; vega?: number } }> };
+  
   const [optionExpiry, setOptionExpiry] = useState('');
   const [optionChain, setOptionChain] = useState<OptionChainData | null>(() => { try { return JSON.parse(localStorage.getItem(TRADEX_CHAIN_KEY) || 'null') as OptionChainData | null; } catch { return null; } });
   const [optionChainUpdatedAt, setOptionChainUpdatedAt] = useState<string | null>(() => localStorage.getItem(TRADEX_CHAIN_KEY + '_updated_at'));
@@ -75,56 +76,6 @@ export const MotiTradexView: React.FC = () => {
   const backupInputRef = useRef<HTMLInputElement>(null);
   const [portfolioCloudReady, setPortfolioCloudReady] = useState(false);
   const [portfolioCloudStatus, setPortfolioCloudStatus] = useState('Cloud backup तपासत आहे…');
-
-
-  const fetchCachedOptionChain = async () => {
-    try {
-      const jwt = await getCloudSessionToken();
-      const res = await fetch(`${CLOUD_WORKER_URL}/api/fyers/option-chain/cache?index=NIFTY`, {
-        headers: { authorization: `Bearer ${jwt}`, 'x-finova-feature': 'moti-tradex' }, cache: 'no-store'
-      });
-      const body = await res.json();
-      if (!res.ok) throw new Error(body.error || 'Saved option chain load failed.');
-      let cachedData = body.data || null;
-      let cachedAt = body.updatedAt || null;
-      // One-time migration: recover the legacy browser snapshot into shared D1
-      // only when D1 has no saved chain yet. No market-data API request is made.
-      if (!cachedData) {
-        try {
-          const legacyRaw = localStorage.getItem('moti_tradex_option_chain');
-          if (legacyRaw) {
-            const legacyData = JSON.parse(legacyRaw) as OptionChainData;
-            if (legacyData && typeof legacyData === 'object' && Array.isArray(legacyData.optionsChain) && legacyData.optionsChain.length) {
-              cachedAt = localStorage.getItem('moti_tradex_option_chain_updated_at') || new Date().toISOString();
-              const migration = await fetch(`${CLOUD_WORKER_URL}/api/fyers/option-chain/cache?index=NIFTY`, {
-                method: 'PUT',
-                headers: { authorization: `Bearer ${jwt}`, 'x-finova-feature': 'moti-tradex', 'content-type': 'application/json' },
-                body: JSON.stringify({ index: 'NIFTY', data: legacyData, updatedAt: cachedAt })
-              });
-              const migrationBody = await migration.json();
-              if (!migration.ok) throw new Error(migrationBody.error || 'Legacy option chain migration failed.');
-              cachedData = legacyData;
-            }
-          }
-        } catch (migrationError) {
-          console.warn('Legacy Option Chain migration skipped:', migrationError);
-        }
-      }
-      if (cachedData) {
-        setOptionChain(cachedData);
-        setOptionChainUpdatedAt(cachedAt);
-        const firstExpiry = cachedData.expiryData?.[0]?.expiry;
-        if (firstExpiry) setOptionExpiry(String(firstExpiry));
-      } else {
-        setOptionChain(null);
-        setOptionChainUpdatedAt(cachedAt);
-      }
-    } catch (error) {
-      setOptionChainError(error instanceof Error ? error.message : 'Saved option chain load failed.');
-    } finally {
-      setOptionChainCacheChecked(true);
-    }
-  };
 
 
   useEffect(() => { localStorage.setItem(STORAGE_KEY, JSON.stringify(holdings)); }, [holdings]);
@@ -351,7 +302,7 @@ export const MotiTradexView: React.FC = () => {
       {optionChain?.optionsChain && <div className="mt-4 overflow-x-auto"><table className="w-full min-w-[1050px] text-right text-[11px]">
         <thead className="text-slate-400"><tr>
           <th className="p-2 text-left">CE LTP</th><th className="p-2">CE Chg (₹)</th><th className="p-2">CE OI</th><th className="p-2">CE OI Chg</th><th className="p-2">CE Vol</th><th className="p-2">CE IV</th><th className="bg-slate-800 p-2 text-center text-white">STRIKE</th><th className="p-2">PE IV</th><th className="p-2">PE Vol</th><th className="p-2">PE OI Chg</th><th className="p-2">PE OI</th><th className="p-2">PE Chg (₹)</th><th className="p-2 text-right">PE LTP</th>
-        </tr></thead><tbody>{Array.from(new Set(optionChain.optionsChain.filter(x => x.strike_price >= 0).map(x => x.strike_price))).sort((a,b) => a-b).map(price => {
+        </tr></thead><tbody>{Array.from(new Set(optionChain.optionsChain.filter(x => x.strike_price >= 0 && (!optionExpiry || x.expiry === optionExpiry)).map(x => x.strike_price))).sort((a,b) => a-b).map(price => {
           const ce = optionChain.optionsChain?.find(x => x.strike_price === price && x.option_type === 'CE');
           const pe = optionChain.optionsChain?.find(x => x.strike_price === price && x.option_type === 'PE');
           return <tr key={price} className="border-t border-slate-700/70 text-slate-200">
