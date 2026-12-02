@@ -812,6 +812,45 @@ export const NiftyOptionsScannerView: React.FC = () => {
       <div className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-[0.2em] text-cyan-300"><Activity className="h-4 w-4" /> MOTI · Separate Options Module</div>
       <h1 className="mt-3 text-2xl font-black text-white sm:text-3xl">NIFTY Options Positional Scanner</h1>
       <p className="mt-2 max-w-3xl text-sm text-slate-300">Positional Scanner · या आठवड्याची expiry वगळली आहे. पुढील 1, 2, 3 किंवा 4 आठवड्यांतील expiry स्वतंत्रपणे निवडा; त्यापुढील expiry 5+ Weeks मध्ये दिसेल. OI हे positioning data आहे; ते एकटे buy signal नाही.</p>
+      <div className="mt-5 overflow-hidden rounded-2xl border border-cyan-300/30 bg-gradient-to-br from-[#102c43] via-[#0c1b2e] to-[#10182b] p-4 shadow-[0_16px_50px_rgba(0,0,0,0.25)] sm:p-5">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <div className="flex items-center gap-2 text-[10px] font-black uppercase tracking-[0.2em] text-cyan-300"><CalendarClock className="h-4 w-4" /> Expiry Control Center</div>
+            <h2 className="mt-1 text-lg font-black text-white sm:text-xl">Expiry Selection</h2>
+            <p className="mt-1 text-[11px] text-slate-300">या आठवड्याची expiry वगळली आहे · expiry बदलल्यावर सर्व analytics त्या expiry नुसार update होतील.</p>
+          </div>
+          <div className="rounded-xl border border-cyan-300/20 bg-cyan-300/10 px-3 py-2 text-right">
+            <p className="text-[9px] font-bold uppercase tracking-wider text-cyan-200">Selected expiry</p>
+            <p className="mt-0.5 text-base font-black text-white">{selectedExpiry || 'Not available'}</p>
+            <p className="text-[10px] text-slate-400">{chain.length} contracts</p>
+          </div>
+        </div>
+        <div className="mt-4 flex gap-2 overflow-x-auto pb-1">
+          {([{ id: 'next', label: 'Next Week' }, { id: 'two-weeks', label: '2 Weeks Ahead' }, { id: 'three-weeks', label: '3 Weeks Ahead' }, { id: 'four-weeks', label: '4 Weeks Ahead' }, { id: 'five-plus', label: '5+ Weeks Ahead' }] as const).map(g => <button key={g.id} onClick={() => { setExpiryGroup(g.id); setExpiryChoice(''); }} className={'shrink-0 rounded-xl border px-3.5 py-2.5 text-[11px] font-extrabold transition-all ' + (expiryGroup === g.id ? 'border-cyan-200 bg-cyan-300 text-[#061322] shadow-[0_0_20px_rgba(103,232,249,0.2)]' : 'border-white/10 bg-white/[0.04] text-slate-300 hover:border-cyan-300/40 hover:bg-cyan-300/10')}>{g.label}<span className="ml-2 opacity-70">{expiries.filter(e => getExpiryBucket(e) === g.id).length}</span></button>)}
+        </div>
+        <div className="mt-3 grid gap-3 sm:grid-cols-[minmax(220px,0.8fr)_1.2fr]">
+          <label className="block">
+            <span className="mb-1.5 block text-[10px] font-bold uppercase tracking-wider text-slate-400">Choose exact expiry</span>
+            <select value={selectedExpiry} onChange={e => setExpiryChoice(e.target.value)} className="w-full rounded-xl border border-cyan-300/30 bg-[#071321] px-3 py-3 text-sm font-bold text-white outline-none focus:border-cyan-200 focus:ring-2 focus:ring-cyan-300/20">
+              {groupExpiries.length ? groupExpiries.map(e => <option key={e} value={e}>{e}</option>) : <option value="">या गटात expiry उपलब्ध नाही</option>}
+            </select>
+          </label>
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            <div className="rounded-xl border border-white/5 bg-[#071321]/80 p-2.5"><p className="text-[9px] font-bold uppercase text-slate-500">CE OI Change</p><p className="mt-1 text-sm font-black text-emerald-300">{fmt(summary.ceChg)}</p></div>
+            <div className="rounded-xl border border-white/5 bg-[#071321]/80 p-2.5"><p className="text-[9px] font-bold uppercase text-slate-500">PE OI Change</p><p className="mt-1 text-sm font-black text-rose-300">{fmt(summary.peChg)}</p></div>
+            <div className="rounded-xl border border-white/5 bg-[#071321]/80 p-2.5"><p className="text-[9px] font-bold uppercase text-slate-500">All Expiries</p><p className="mt-1 text-sm font-black text-white">{expiries.length}</p></div>
+            <div className="rounded-xl border border-white/5 bg-[#071321]/80 p-2.5"><p className="text-[9px] font-bold uppercase text-slate-500">Contracts</p><p className="mt-1 text-sm font-black text-white">{chain.length}</p></div>
+          </div>
+        </div>
+        <div className="mt-3 flex flex-wrap items-center gap-2 rounded-xl border border-white/10 bg-[#071321]/70 px-3 py-2 text-[10px]">
+          <span className="font-bold text-slate-300">DATA SOURCE</span>
+          <span className={'rounded-md px-2 py-1 font-black ' + (selectedExpirySource.source === 'FYERS LIVE' ? 'bg-emerald-300/15 text-emerald-300' : selectedExpirySource.source === 'CSV IMPORT' || selectedExpirySource.source === 'HISTORICAL SNAPSHOT' ? 'bg-amber-300/15 text-amber-300' : 'bg-slate-500/20 text-slate-300')}>{selectedExpirySource.source}</span>
+          <span className="text-slate-400">{selectedExpirySource.updatedAt ? 'Updated: ' + new Date(selectedExpirySource.updatedAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) : 'Update time unavailable'}</span>
+          <span className="ml-auto text-cyan-200">Selected expiry only</span>
+        </div>
+        {!groupExpiries.length && <p className="mt-3 rounded-lg border border-amber-300/20 bg-amber-300/5 p-3 text-xs text-amber-100">या expiry गटासाठी eligible expiry उपलब्ध नाही. त्या expiry ची CSV D1 मध्ये save झाल्यावर ती इथे दिसेल.</p>}
+        {groupExpiries.length > 0 && !chain.length && <p className="mt-3 rounded-lg border border-amber-300/20 bg-amber-300/5 p-3 text-xs text-amber-100">Expiry {selectedExpiry} निवडली आहे, पण तिचा CSV option-chain data उपलब्ध नाही. दुसऱ्या expiry चा data दाखवलेला नाही.</p>}
+      </div>
       <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
         {[
           { label: 'NIFTY 50', quote: marketQuotes?.['NSE:NIFTY50-INDEX'], fallbackLtp: summary.spot, fallbackLabel: 'LAST EOD OPTION-CHAIN SPOT' },
@@ -882,31 +921,6 @@ export const NiftyOptionsScannerView: React.FC = () => {
       </div>
     </div>
 
-
-    <div className="rounded-2xl border border-[#1e2e4f] bg-[#0d1527] p-4 sm:p-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div><h2 className="text-sm font-bold text-white">Expiry Selection · या आठवड्याची expiry वगळलेली</h2><p className="mt-1 text-[11px] text-slate-400">या आठवड्याची expiry वगळली आहे. Expiry अंतरानुसार Next Week, 2 Weeks, 3 Weeks, 4 Weeks आणि 5+ Weeks असे स्वतंत्र गट आहेत.</p></div>
-        <div className="flex flex-wrap gap-2">
-          {([{ id: 'next', label: 'Next Week' }, { id: 'two-weeks', label: '2 Weeks Ahead' }, { id: 'three-weeks', label: '3 Weeks Ahead' }, { id: 'four-weeks', label: '4 Weeks Ahead' }, { id: 'five-plus', label: '5+ Weeks Ahead' }] as const).map(g => <button key={g.id} onClick={() => { setExpiryGroup(g.id); setExpiryChoice(''); }} className={'rounded-lg border px-3 py-2 text-xs font-bold ' + (expiryGroup === g.id ? 'border-cyan-300 bg-cyan-300 text-slate-950' : 'border-slate-600 text-slate-200 hover:bg-white/5')}>{g.label}</button>)}
-          <select value={selectedExpiry} onChange={e => setExpiryChoice(e.target.value)} className="rounded-lg border border-slate-600 bg-[#0a1220] px-3 py-2 text-sm text-white">
-            {groupExpiries.length ? groupExpiries.map(e => <option key={e} value={e}>{e}</option>) : <option value="">या गटात expiry उपलब्ध नाही</option>}
-          </select>
-        </div>
-      </div>
-      {!groupExpiries.length && <p className="mt-3 rounded-lg border border-amber-300/20 bg-amber-300/5 p-3 text-xs text-amber-100">या expiry गटासाठी सध्या eligible expiry उपलब्ध नाही. त्या expiry ची CSV D1 मध्ये save झाल्यावर ती इथे दिसेल.</p>}
-      {groupExpiries.length > 0 && !chain.length && <p className="mt-3 rounded-lg border border-amber-300/20 bg-amber-300/5 p-3 text-xs text-amber-100">Expiry {selectedExpiry} निवडली आहे, पण तिचा CSV option-chain data उपलब्ध नाही. दुसऱ्या expiry चा data दाखवलेला नाही. त्या expiry चा NSE Option Chain CSV upload करा.</p>}
-      <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-slate-700 bg-[#080f1b] px-3 py-2 text-[11px]">
-        <span className="font-bold text-slate-300">Selected Expiry Data Source:</span>
-        <span className={'rounded-md px-2 py-1 font-black ' + (selectedExpirySource.source === 'FYERS LIVE' ? 'bg-emerald-300/15 text-emerald-300' : selectedExpirySource.source === 'CSV IMPORT' || selectedExpirySource.source === 'HISTORICAL SNAPSHOT' ? 'bg-amber-300/15 text-amber-300' : 'bg-slate-500/20 text-slate-300')}>{selectedExpirySource.source}</span>
-        <span className="text-slate-400">{selectedExpirySource.updatedAt ? 'Updated: ' + new Date(selectedExpirySource.updatedAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) : 'Update time unavailable (older saved data)'}</span>
-      </div>
-      <div className="mt-4 grid gap-3 sm:grid-cols-4">
-        <div className="rounded-lg bg-[#080f1b] p-3"><p className="text-[10px] text-slate-400">CE OI Change</p><p className="mt-1 text-sm font-bold text-white">{fmt(summary.ceChg)}</p></div>
-        <div className="rounded-lg bg-[#080f1b] p-3"><p className="text-[10px] text-slate-400">PE OI Change</p><p className="mt-1 text-sm font-bold text-white">{fmt(summary.peChg)}</p></div>
-        <div className="rounded-lg bg-[#080f1b] p-3"><p className="text-[10px] text-slate-400">Eligible Expiries · All Groups</p><p className="mt-1 text-sm font-bold text-white">{expiries.length}</p></div>
-        <div className="rounded-lg bg-[#080f1b] p-3"><p className="text-[10px] text-slate-400">Contracts in selected expiry</p><p className="mt-1 text-sm font-bold text-white">{chain.length}</p></div>
-      </div>
-    </div>
 
     <section className="rounded-2xl border border-cyan-300/20 bg-[#0d1527] p-4 sm:p-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
