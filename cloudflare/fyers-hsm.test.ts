@@ -9,6 +9,7 @@ import {
   buildFyersHsmSubscribeFrame,
   resolveFyersNiftyHsmToken,
   parseFyersHsmAcknowledgement,
+  applyFyersNiftyIndexFullUpdate,
   FYERS_HSM_PING_FRAME,
 } from "./fyers-hsm.ts";
 
