@@ -316,8 +316,8 @@ export const NiftyOptionsScannerView: React.FC = () => {
     const timer = window.setInterval(() => setLiveFreshnessNow(Date.now()), 30_000);
     return () => window.clearInterval(timer);
   }, []);
-  // Main scanner analytics must use only verified FYERS rows refreshed within 3 minutes.
-  // Stored CSV rows and stale FYERS rows remain archived but cannot drive live decisions.
+  // Live FYERS fetching is disabled. Any legacy FYERS rows are not refreshed here;
+  // only manually uploaded CSV rows are eligible for current scanner analytics.
   const freshLiveRows = useMemo(() => rows.filter(r => {
     if (r.source !== 'FYERS LIVE' || !r.sourceUpdatedAt) return false;
     const age = liveFreshnessNow - new Date(r.sourceUpdatedAt).getTime();
@@ -809,9 +809,8 @@ export const NiftyOptionsScannerView: React.FC = () => {
       })() }
 
       <div className="mt-3 rounded-xl border border-cyan-300/20 bg-[#080f1b] px-3 py-2 text-[11px] text-cyan-100">
-        <div className="flex flex-wrap items-center justify-between gap-2"><span className="font-bold">LIVE DATA DISABLED · FYERS API removed</span><div className="flex flex-wrap items-center gap-2"><span className="flex flex-col gap-1"><span className="text-slate-300">{connectionStatus}</span><span>{liveStatus}</span></span><button type="button" onClick={() => manualLiveRefreshRef.current?.()} disabled={manualRefreshing || connectionStatus !== 'FYERS CONNECTED'} className="rounded-lg border border-cyan-300/40 bg-cyan-300/10 px-3 py-2 text-[10px] font-bold text-cyan-100 hover:bg-cyan-300/20 disabled:cursor-not-allowed disabled:opacity-40">LIVE DISABLED</button></div></div>
-        {liveUpdatedAt && <p className="mt-1 text-[10px] text-slate-400">Last response: {new Date(liveUpdatedAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })} · Cloud saved</p>}
-        <p className="mt-1 text-[10px] text-slate-500">LIVE ONLY = current, fresh FYERS option chain. Market बंद असताना किंवा live refresh stale/failed असल्यास analytics unavailable राहतील; EOD/archive data live scanner मध्ये वापरला जात नाही.</p>
+        <div className="flex flex-wrap items-center justify-between gap-2"><span className="font-bold">FYERS LIVE DISABLED · NO LIVE REQUESTS</span><span className="text-[10px] text-slate-300">Scanner live quotes किंवा live option-chain refresh करत नाही.</span></div>
+        <p className="mt-1 text-[10px] text-slate-500">खालील analytics फक्त uploaded NSE CSV / saved EOD data उपलब्ध असेल तेव्हाच चालतील. Data नसल्यास WAIT / UNAVAILABLE दाखवले जाईल; जुना data live म्हणून दाखवला जाणार नाही.</p>
         <p className={`mt-1 text-[10px] font-bold ${selectedLiveRows.length ? 'text-emerald-300' : selectedCsvRows.length ? 'text-cyan-200' : chain.length ? 'text-cyan-200' : 'text-amber-200'}`}>{selectedLiveRows.length ? `LIVE ANALYSIS ACTIVE · ${selectedLiveRows.length} fresh FYERS rows · 3 मिनिटांच्या आत` : selectedCsvRows.length ? `CSV ANALYSIS ACTIVE · ${selectedCsvRows.length} NSE CSV rows · uploaded EOD data, not live` : chain.length ? `LAST SAVED EOD DATA · ${chain.length} rows · ${selectedExpirySource.updatedAt ? new Date(selectedExpirySource.updatedAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) : 'timestamp unavailable'} · historical context only` : 'NO FRESH LIVE CHAIN · Live data बंद आहे · NSE Option Chain CSV upload करा.'}</p>
         <div className="mt-2 grid gap-1 border-t border-slate-700 pt-2 sm:grid-cols-2">{(['chain', 'quote', 'vwap', 'buildup'] as const).map(key => <p key={key} className="text-[10px] leading-4 text-slate-300">{liveDiagnostics[key]}</p>)}</div>
       </div>
@@ -861,12 +860,12 @@ export const NiftyOptionsScannerView: React.FC = () => {
       </section>
       <div className="mt-4 rounded-xl border border-slate-700 bg-[#080f1b] p-3">
         <div className="flex flex-wrap items-center gap-2 text-xs">
-          <span className="rounded-md bg-emerald-300/15 px-2 py-1 font-black text-emerald-300">PRIMARY · FYERS LIVE</span>
-          <span className="text-slate-300">Scanner चा मुख्य डेटा FYERS API मधून आपोआप येतो.</span>
+          <span className="rounded-md bg-cyan-300/15 px-2 py-1 font-black text-cyan-200">PRIMARY · EOD / CSV DATA</span>
+          <span className="text-slate-300">FYERS live बंद आहे. Scanner साठी saved EOD किंवा manually uploaded NSE CSV वापरा.</span>
         </div>
-        <details className="mt-3 rounded-lg border border-slate-700/80 p-3">
-          <summary className="cursor-pointer text-xs font-bold text-slate-300">Backup only · CSV Import (FYERS unavailable असल्यास)</summary>
-          <p className="mt-2 text-[10px] leading-5 text-slate-400">CSV हा फक्त fallback आहे; रोजचा मुख्य data source नाही. FYERS connect होत नसेल किंवा live refresh उपलब्ध नसेल तेव्हाच manual import करा. CSV import केल्यावर त्या CSV मधील expiry चा saved chain data replace होऊ शकतो.</p>
+        <details className="mt-3 rounded-lg border border-slate-700/80 p-3" open>
+          <summary className="cursor-pointer text-xs font-bold text-slate-300">Manual NSE Option Chain CSV Import</summary>
+          <p className="mt-2 text-[10px] leading-5 text-slate-400">Live refresh उपलब्ध नाही. Market close नंतरचा पूर्ण NSE Option Chain CSV upload करा. निवडलेल्या expiry चे आधीचे CSV rows नवीन upload मधील समान contracts ने update होतील; इतर expiry rows जतन राहतील.</p>
           <div className="mt-3 flex flex-wrap items-end gap-2">
             <label className="flex flex-col gap-1 text-[10px] font-bold text-slate-300">NIFTY Spot (optional)
               <input type="number" min="1" step="0.05" value={manualSpot} onChange={e => setManualSpot(e.target.value)} placeholder="उदा. 25144.30" className="w-44 rounded-xl border border-slate-600 bg-[#080f1b] px-3 py-3 text-sm text-white placeholder:text-slate-500" />
