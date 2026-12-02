@@ -257,3 +257,28 @@ export function buildFyersHsmSubscribeFrame(tokens: string[], channel: number): 
 
 /** FYERS HSM application-level ping frame (send every 10 seconds). */
 export const FYERS_HSM_PING_FRAME = new Uint8Array([0, 1, 11]);
+
+
+/**
+ * Resolves the HSM token for the NIFTY 50 index from FYERS' symbol-token API
+ * response. The mapping is intentionally narrow: do not guess unknown
+ * exchange segments or derive index labels from arbitrary user input.
+ */
+export function resolveFyersNiftyHsmToken(
+  payload: unknown,
+  expectedSymbol = "NSE:NIFTY50-INDEX",
+): string {
+  if (!payload || typeof payload !== "object") throw new Error("Invalid FYERS symbol-token response");
+  const response = payload as { s?: unknown; validSymbol?: unknown; message?: unknown };
+  if (response.s !== "ok" || !response.validSymbol || typeof response.validSymbol !== "object") {
+    throw new Error(typeof response.message === "string" ? response.message : "FYERS symbol-token lookup failed");
+  }
+  if (expectedSymbol !== "NSE:NIFTY50-INDEX") {
+    throw new Error("Only the NIFTY 50 index token is currently supported");
+  }
+  const fytoken = (response.validSymbol as Record<string, unknown>)[expectedSymbol];
+  if (typeof fytoken !== "string" || fytoken.slice(0, 4) !== "1010") {
+    throw new Error("FYERS did not return a valid NSE cash-market token for NIFTY 50");
+  }
+  return "if|nse_cm|Nifty 50";
+}
