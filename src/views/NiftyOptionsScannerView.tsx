@@ -425,7 +425,11 @@ export const NiftyOptionsScannerView: React.FC = () => {
           // Keep 65 only as a compatibility fallback if the Symbol Master lookup is temporarily unavailable.
           const conversionLotSize = chainLotSize > 0 ? chainLotSize : 65;
           if (expiry.date === (requestedExpiry || eligibleExpiries[0]?.date)) setLotSize(conversionLotSize);
-          const spotQuote = Number(marketQuotesRef.current?.['NSE:NIFTY50-INDEX']?.ltp || 0);
+          const cachedMarketQuotes = marketQuotesRef.current;
+          const cachedSpotQuote = Number(cachedMarketQuotes?.['NSE:NIFTY50-INDEX']?.ltp || 0);
+          const cachedQuoteUpdatedAt = Date.parse(String(cachedMarketQuotes?.updatedAt || ''));
+          const cachedSpotIsFresh = isNseMarketHoursNow() && Number.isFinite(cachedQuoteUpdatedAt) && cachedQuoteUpdatedAt > 0 && Date.now() - cachedQuoteUpdatedAt >= 0 && Date.now() - cachedQuoteUpdatedAt <= LIVE_DATA_MAX_AGE_MS;
+          const spotQuote = cachedSpotIsFresh ? cachedSpotQuote : 0;
           const chainUnderlyingSpot = Number(chainData?.underlyingValue || 0);
           const rawOptions = Array.isArray(chainData?.optionsChain) ? chainData.optionsChain : [];
           const converted: OptionRow[] = rawOptions.flatMap((item: any) => {
