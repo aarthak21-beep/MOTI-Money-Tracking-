@@ -1,4 +1,4 @@
-import { applyFyersNiftyIndexFullUpdate, buildFyersNiftyHsmModeFrame, buildFyersNiftyHsmSubscribeFrame, extractFyersHsmKey, FYERS_HSM_PING_FRAME, parseFyersHsmAcknowledgement, parseFyersNiftyIndexSnapshot, resolveFyersNiftyHsmToken } from "./fyers-hsm";
+import { buildFyersNiftyHsmModeFrame, buildFyersNiftyHsmSubscribeFrame, extractFyersHsmKey, parseFyersHsmAcknowledgement, parseFyersNiftyIndexSnapshot, resolveFyersNiftyHsmToken } from "./fyers-hsm";
 
 const SCANNERS = new Set(['swing', 'nifty-options', 'smart-money']);
 
