@@ -6,9 +6,7 @@ import { QuickAddModal } from './components/QuickAddModal';
 
 import { DashboardView } from './views/DashboardView';
 import { StockTradingView } from './views/StockTradingView';
-import { NiftyOptionsScannerView } from './views/NiftyOptionsScannerView';
-import { NiftyOptionsSnapshotView } from './views/NiftyOptionsSnapshotView';
-import { MotiTradexView } from './views/MotiTradexView';
+import { NiftyWorkspaceView } from './views/NiftyWorkspaceView';
 import { WeeklyIncomeView } from './views/WeeklyIncomeView';
 import { DailyEarningsView } from './views/DailyEarningsView';
 import { BusinessInvoicesView } from './views/BusinessInvoicesView';
@@ -398,9 +396,7 @@ function AuthenticatedApp() {
           )}
 
           {currentTab === 'swingScanner' && <SwingScannerView />}
-          {currentTab === 'niftyOptions' && <NiftyOptionsScannerView />}
-          {currentTab === 'niftySnapshot' && <NiftyOptionsSnapshotView />}
-          {currentTab === 'motiTradex' && <MotiTradexView />}
+          {currentTab === 'niftyWorkspace' && <NiftyWorkspaceView />}
           {currentTab === 'smartMoney' && <SmartMoneyScreenerView />}
           {currentTab === 'weeklyStrongStocks' && <WeeklyStrongStocksView />}
           {currentTab === 'nseDataStatus' && <NseDataStatusView />}
