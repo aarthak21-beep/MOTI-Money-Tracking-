@@ -683,3 +683,44 @@ nav, aside, header {
     pointer-events: auto !important;
   }
 }
+
+
+/* NIFTY CSV upload: disable the global 3D card transforms on every device.
+   Native file inputs need an untransformed, directly hit-testable surface,
+   particularly inside mobile browser/webview compositing layers. */
+.nifty-csv-upload-panel,
+.nifty-csv-upload-panel *,
+.nifty-csv-upload-panel:hover,
+.nifty-csv-upload-panel *:hover {
+  transform: none !important;
+  transform-style: flat !important;
+  backface-visibility: visible !important;
+  perspective: none !important;
+}
+.nifty-csv-upload-panel {
+  position: relative !important;
+  isolation: auto !important;
+  z-index: 1;
+}
+.nifty-csv-upload-panel input[type="file"] {
+  display: block;
+  position: relative !important;
+  z-index: 5 !important;
+  width: 100%;
+  min-height: 48px;
+  opacity: 1 !important;
+  pointer-events: auto !important;
+  touch-action: manipulation;
+  -webkit-appearance: auto;
+}
+.nifty-csv-upload-panel input[type="file"]::file-selector-button {
+  min-height: 42px;
+  margin-right: 12px;
+  padding: 8px 14px;
+  border: 0;
+  border-radius: 8px;
+  background: #67e8f9;
+  color: #071321;
+  font-weight: 800;
+  cursor: pointer;
+}
