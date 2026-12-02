@@ -335,10 +335,8 @@ export const NiftyOptionsScannerView: React.FC = () => {
       ...archivedRows.map(r => r.expiry),
       ...historyExpiryDates
     ].filter(isEligiblePositionalExpiry))).sort();
-    // Keep the nearest actual expiry in each positional distance bucket.
-    return all.filter((expiry, index) =>
-      all.findIndex(candidate => getExpiryBucket(candidate) === getExpiryBucket(expiry)) === index
-    );
+    // Keep every uploaded eligible expiry visible; do not hide later expiries in the same week bucket.
+    return all;
   }, [fyersExpiryDates, freshLiveRows, archivedRows, history, todayKey]);
   const groupExpiries = useMemo(() => {
     // Classify every expiry by its actual calendar distance, not by its position in the uploaded file.
@@ -804,7 +802,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
   }, [chain, selectedExpirySource, summary, maxPainAnalytics, indiaVix, futuresBuildup, vwapFresh, vwapSpotFresh, futuresVwap, liveFreshnessNow]);
   const clearData = () => {
     if (window.confirm('Saved NIFTY option-chain data delete करायचा?')) {
-      void (async () => { try { await deleteNiftyOptionsHistory(); setRows([]); localStorage.removeItem(STORAGE_KEY); setMessage('Option-chain data clear केला.'); } catch (e) { setError(e instanceof Error ? e.message : 'Cloud delete failed.'); } })();
+      void (async () => { try { await deleteNiftyOptionsHistory(); setRows([]); setHistory([]); localStorage.removeItem(STORAGE_KEY); localStorage.removeItem(HISTORY_KEY); setMessage('Option-chain data clear केला.'); } catch (e) { setError(e instanceof Error ? e.message : 'Cloud delete failed.'); } })();
     }
   };
 
