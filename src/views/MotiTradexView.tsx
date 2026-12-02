@@ -248,7 +248,6 @@ export const MotiTradexView: React.FC = () => {
     if (p * l * ls > totals.available) { alert('Available balance पुरेसा नाही.'); return; }
     if (dailyLossLimitReached) { alert('आजची Daily Loss Limit पूर्ण झाली आहे. नवीन Paper Trade घेता येणार नाही.'); return; }
     if (openTradeLimitReached) { alert('Maximum Open Trades limit पूर्ण झाली आहे. आधी एखादा trade close करा.'); return; }
-    if (optionChainStale) { alert('FYERS Option Chain डेटा 2 मिनिटांपेक्षा जुना आहे. Refresh होईपर्यंत नवीन Paper Buy बंद आहे.'); return; }
     setOptions(old => [...old, { id: crypto.randomUUID(), index, side, strike: s, expiry, premium: p, currentPremium: cp, lots: l, lotSize: ls, status: 'OPEN', strategy, entryNote: entryNote.trim() }]);
     setStrike(''); setExpiry(''); setPremium(''); setCurrentPremium(''); setLots('1'); setLotSize(''); setEntryNote('');
   };
