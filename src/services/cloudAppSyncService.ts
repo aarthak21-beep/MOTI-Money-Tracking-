@@ -74,7 +74,7 @@ function mergeRecordArrays(base: unknown[], local: unknown[], remote: unknown[])
 
 function mergeSnapshots(base: Record<string, unknown>, local: Record<string, unknown>, remote: Record<string, unknown>): Record<string, unknown> {
   const merged: Record<string, unknown> = { ...remote };
-  const arrayKeys = ['accounts', 'budgets', 'stockTrades', 'weeklyIncome', 'dailyEarnings', 'invoices', 'expenses', 'savingsGoals', 'notifications'];
+  const arrayKeys = ['accounts', 'accountTransactions', 'budgets', 'stockTrades', 'weeklyIncome', 'dailyEarnings', 'invoices', 'expenses', 'savingsGoals', 'notifications'];
   for (const key of arrayKeys) {
     if (Array.isArray(base[key]) && Array.isArray(local[key]) && Array.isArray(remote[key])) {
       merged[key] = mergeRecordArrays(base[key] as unknown[], local[key] as unknown[], remote[key] as unknown[]);
@@ -120,7 +120,7 @@ export const CloudAppSyncService = {
         // so records created locally before sign-in are not discarded by the cloud restore.
         const emptyBase: Record<string, unknown> = {
           profile: {},
-          accounts: [], budgets: [], stockTrades: [], weeklyIncome: [],
+          accounts: [], accountTransactions: [], budgets: [], stockTrades: [], weeklyIncome: [],
           dailyEarnings: [], invoices: [], expenses: [], savingsGoals: [], notifications: [],
         };
         const mergedData = mergeSnapshots(emptyBase, localData, cloudData);
