@@ -707,6 +707,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
       const snapshot: DailySnapshot = { date: snapshotDate, spot: parsed[0]?.spot || 0, source: 'CSV IMPORT', rows: parsed.map(r => ({ expiry: r.expiry, strike: r.strike, type: r.type, ltp: r.ltp, oi: r.oi, changeOi: r.changeOi, volume: r.volume, iv: r.iv, bid: r.bid, ask: r.ask })) };
       // Worker stores each expiry independently under (upload date + expiry).
       await saveNiftyOptionsSnapshot(snapshot);
+      window.dispatchEvent(new Event('moti-nifty-options-updated'));
       const cloudHistory = await loadNiftyOptionsHistory<DailySnapshot>();
       const nextHistory = [...cloudHistory].sort((a, b) => a.date.localeCompare(b.date) || String(a.expiry || '').localeCompare(String(b.expiry || '')));
       setHistory(nextHistory);
