@@ -1383,29 +1383,16 @@ export default {
             continue;
           }
           const v = item.v;
-          // Quotes API "tt" is the start of the current day, NOT the last-trade time.
-          // Get the actual last-traded timestamp from Market Depth (ltt).
-          let depthTimestamp = 0;
-          let depthLtt = null;
-          try {
-            const depthUrl = new URL('https://api-t1.fyers.in/data/depth');
-            depthUrl.searchParams.set('symbol', symbol);
-            depthUrl.searchParams.set('ohlcv_flag', '1');
-            const depthResponse = await fyersRequest(env, depthUrl, { 'Authorization': env.FYERS_APP_ID + ':' + accessToken }, 15, usageFeature);
-            const depthBody = await depthResponse.json();
-            const depth = depthBody?.d?.[symbol];
-            depthLtt = depth?.ltt ?? null;
-            depthTimestamp = Number(depthLtt || 0);
-          } catch (_) {}
-          // Index depth responses may omit ltt. FYERS index feed exposes exch_feed_time;
-          // use it as the exchange-feed freshness timestamp, never Quotes API tt (day start).
-          const quoteFeedTimestamp = Number(v.exch_feed_time || v.last_traded_time || v.ltt || 0);
-          const lastTradeTimestamp = depthTimestamp > 0 ? depthTimestamp : quoteFeedTimestamp;
+          // Use the timestamp fields from the FYERS quote payload for the cash index.
+          // Index Market Depth can omit ltt; Quotes API tt is the session start and is
+          // deliberately excluded from the live-freshness check.
+          const quoteFeedTimestamp = fyersQuoteTimestamp(v.exch_feed_time, v.last_traded_time, v.ltt);
+          const lastTradeTimestamp = quoteFeedTimestamp;
           quotes[symbol] = {
             symbol,
             ltp: v.lp ?? null,
             lastTradeAt: lastTradeTimestamp || null,
-            timestampFields: { source: depthTimestamp > 0 ? 'market-depth' : (quoteFeedTimestamp > 0 ? 'quote-feed-fallback' : 'missing'), ltt: depthLtt, exchFeedTime: v.exch_feed_time ?? null, lastTradedTime: v.last_traded_time ?? null, quoteApiTt: v.tt ?? null },
+            timestampFields: { source: quoteFeedTimestamp > 0 ? 'quote-feed' : 'missing', exchFeedTime: v.exch_feed_time ?? null, lastTradedTime: v.last_traded_time ?? null, ltt: v.ltt ?? null, quoteApiTt: v.tt ?? null },
             change: v.ch ?? null,
             changePercent: v.chp ?? null,
             open: v.open_price ?? null,
