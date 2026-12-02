@@ -12,19 +12,6 @@ const HISTORY_KEY = 'moti_nifty_options_history_v1';
 const FUTURES_EOD_KEY = 'moti_nifty_near_futures_eod_v1';
 type FuturesEodQuote = { price: number; expiry: string; tradeDate: string; updatedAt: string; source: 'NSE F&O BHAVCOPY' | 'MANUAL NSE F&O BHAVCOPY CSV UPLOAD' };
 const LIVE_DATA_MAX_AGE_MS = 3 * 60 * 1000; // Live scanner refreshes every minute; reject data older than three minutes.
-// NSE F&O holidays 2026 (NSE circular NSE/FAOP/71777). Update when the next
-// official calendar is published; Worker also accepts NSE_FO_HOLIDAYS override.
-const NSE_FO_HOLIDAYS_2026 = new Set(['2026-01-26','2026-03-03','2026-03-26','2026-03-31','2026-04-03','2026-04-14','2026-05-01','2026-05-28','2026-06-26','2026-09-14','2026-10-02','2026-10-20','2026-11-10','2026-11-24','2026-12-25']);
-const indiaDateKey = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
-const isNseMarketHoursNow = () => {
-  const parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date());
-  const get = (key: string) => parts.find(part => part.type === key)?.value || '';
-  const weekday = get('weekday');
-  const minute = Number(get('hour')) * 60 + Number(get('minute'));
-  return ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'].includes(weekday)
-    && !NSE_FO_HOLIDAYS_2026.has(indiaDateKey())
-    && minute >= 9 * 60 + 15 && minute < 15 * 60 + 30;
-};
 type DailySnapshot = { date: string; expiry?: string; spot: number; updatedAt?: string | null; source?: 'FYERS LIVE' | 'FYERS EOD' | 'CSV IMPORT'; rows: Array<{ expiry: string; strike: number; type: 'CE' | 'PE'; ltp: number; oi: number; changeOi?: number; volume?: number; iv?: number; bid?: number; ask?: number }> };
 const normalize = (v: string) => v.toLowerCase().replace(/[^a-z0-9]/g, '');
 const number = (v?: string) => {
