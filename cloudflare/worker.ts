@@ -1600,7 +1600,8 @@ export default {
           }, 409, origin);
         }
         const ageSeconds = nowSeconds - lastTradeAt;
-        if (ageSeconds < 0 || ageSeconds > 180) {
+        // FYERS timestamps can be a few seconds ahead of the Worker clock; tolerate small skew, not genuinely stale data.
+        if (ageSeconds < -5 || ageSeconds > 180) {
           return response({
             error: 'NIFTY Futures depth timestamp stale आहे (' + ageSeconds + ' seconds); 180 seconds च्या आत live data आवश्यक.',
             stale: true,
@@ -1708,7 +1709,7 @@ export default {
         chainUrl.searchParams.set('strikecount', String(strikecount));
         chainUrl.searchParams.set('greeks', '1');
         if (timestamp) chainUrl.searchParams.set('timestamp', timestamp);
-        const chainResponse = await fyersRequest(env, chainUrl, { 'Authorization': env.FYERS_APP_ID + ':' + accessToken }, 30, usageFeature);
+        const chainResponse = await fyersRequest(env, chainUrl, { 'Authorization': env.FYERS_APP_ID + ':' + accessToken }, 70, usageFeature);
         const chainBody = await chainResponse.json();
         if (!chainResponse.ok || chainBody.s !== 'ok' || !chainBody.data) {
           return response({
