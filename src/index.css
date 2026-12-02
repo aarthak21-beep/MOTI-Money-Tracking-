@@ -776,3 +776,27 @@ body:has(#moti-nifty-options-scanner) div:has(#moti-nifty-options-scanner),
   font-weight: 800;
   cursor: pointer;
 }
+
+/* Make the native picker itself cover the complete visible CSV selection control.
+   This keeps taps inside the real file input on touch devices and avoids overlay hit-test issues. */
+#moti-nifty-options-scanner label:has(> .nifty-csv-picker-input) {
+  position: relative !important;
+  isolation: auto !important;
+  transform: none !important;
+  -webkit-tap-highlight-color: transparent;
+}
+#moti-nifty-options-scanner .nifty-csv-picker-input {
+  position: absolute !important;
+  inset: 0 !important;
+  z-index: 20 !important;
+  display: block !important;
+  width: 100% !important;
+  height: 100% !important;
+  min-height: 100% !important;
+  margin: 0 !important;
+  opacity: 0 !important;
+  cursor: pointer !important;
+  pointer-events: auto !important;
+  touch-action: manipulation !important;
+  -webkit-appearance: none !important;
+}
