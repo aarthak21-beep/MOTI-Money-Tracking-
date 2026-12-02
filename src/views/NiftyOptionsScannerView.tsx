@@ -231,7 +231,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
     loadScannerData<OptionRow[]>('nifty-options').then(async data => {
       if (!active || !data) return;
       // Keep every uploaded positional expiry in D1; do not silently trim to five expiries.
-      const retainedRows = data.filter(row => isEligiblePositionalExpiry(row.expiry));
+      const retainedRows = data.filter(row => row.source === 'CSV IMPORT' && isEligiblePositionalExpiry(row.expiry));
       if (retainedRows.length !== data.length) await saveScannerData('nifty-options', retainedRows);
       if (active) {
         setRows(retainedRows);
@@ -339,7 +339,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
   const expiries = useMemo(() => {
     // Build the selector from every independent source. History rows are included
     // directly so a partially populated latest archive cannot hide older expiry dates.
-    const historyExpiryDates = history.flatMap(snapshot =>
+    const historyExpiryDates = history.filter(snapshot => snapshot.source === 'CSV IMPORT').flatMap(snapshot =>
       (snapshot.rows || []).map(row => row.expiry || snapshot.expiry || '')
     );
     const all = Array.from(new Set([
@@ -362,16 +362,9 @@ export const NiftyOptionsScannerView: React.FC = () => {
   const selectedLiveRows = useMemo(() => freshLiveRows.filter(r => r.expiry === selectedExpiry), [freshLiveRows, selectedExpiry]);
   const selectedCsvRows = useMemo(() => csvRows.filter(r => r.expiry === selectedExpiry), [csvRows, selectedExpiry]);
   const selectedArchivedRows = useMemo(() => archivedRows.filter(r => r.expiry === selectedExpiry), [archivedRows, selectedExpiry]);
-  // Prefer verified fresh live rows when present; otherwise let the uploaded NSE CSV power the scanner.
-  // Archived snapshots remain separate and are never silently presented as current uploaded data.
-  const chain = selectedLiveRows.length ? selectedLiveRows : selectedCsvRows;
-  const analyticsRows = useMemo(() => {
-    const availableExpiries = Array.from(new Set([...freshLiveRows, ...csvRows].map(row => row.expiry).filter(expiry => expiries.includes(expiry))));
-    return availableExpiries.flatMap(expiry => {
-      const liveForExpiry = freshLiveRows.filter(row => row.expiry === expiry);
-      return liveForExpiry.length ? liveForExpiry : csvRows.filter(row => row.expiry === expiry);
-    });
-  }, [freshLiveRows, csvRows, expiries]);
+  // All current scanner calculations use manually uploaded CSV rows only.
+  const chain = selectedCsvRows;
+  const analyticsRows = useMemo(() => csvRows.filter(row => expiries.includes(row.expiry)), [csvRows, expiries]);
   const oiIncreaseLeaders = useMemo(() => {
     const grouped = new Map<string, { expiry: string; strike: number; type: 'CE' | 'PE'; oi: number; changeOi: number; volume: number; spot: number; source?: string; updatedAt?: string }>();
     analyticsRows.forEach(row => {
@@ -443,7 +436,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
     });
   }, [history]);
   const activeExpirySet = useMemo(() => new Set(expiries), [expiries]);
-  const activeHistory = useMemo(() => history.filter(snapshot => snapshot.rows.some(row => activeExpirySet.has(row.expiry))), [history, activeExpirySet]);
+  const activeHistory = useMemo(() => history.filter(snapshot => snapshot.source === 'CSV IMPORT' && snapshot.rows.some(row => activeExpirySet.has(row.expiry))), [history, activeExpirySet]);
   const historyDays = useMemo(() => new Set(activeHistory.map(h => h.date)).size, [activeHistory]);
   const historySourceCounts = useMemo(() => ({ live: activeHistory.filter(h => h.source === 'FYERS LIVE' || h.source === 'FYERS EOD').length, csv: activeHistory.filter(h => h.source === 'CSV IMPORT').length, legacy: activeHistory.filter(h => !h.source).length }), [activeHistory]);
   const dailyComparisonRows = useMemo(
