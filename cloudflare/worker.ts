@@ -1388,6 +1388,7 @@ export default {
             symbol,
             ltp: v.lp ?? null,
             lastTradeAt: lastTradeAt || null,
+            timestampFields: { exch_feed_time: v.exch_feed_time ?? null, tt: v.tt ?? null, last_traded_time: v.last_traded_time ?? null, ltt: v.ltt ?? null },
             change: v.ch ?? null,
             changePercent: v.chp ?? null,
             open: v.open_price ?? null,
@@ -1426,6 +1427,7 @@ export default {
               symbol: contract.symbol,
               ltp: futureQuote?.lp ?? contract.lp ?? null,
               lastTradeAt: futureLastTradeAt || null,
+              timestampFields: { exch_feed_time: futureQuote?.exch_feed_time ?? contract.exch_feed_time ?? null, tt: futureQuote?.tt ?? contract.tt ?? null, last_traded_time: futureQuote?.last_traded_time ?? contract.last_traded_time ?? null, ltt: futureQuote?.ltt ?? contract.ltt ?? null },
               change: futureQuote?.ch ?? contract.ch ?? null,
               changePercent: futureQuote?.chp ?? contract.chp ?? null,
               expiry: contract.expiry ? new Date(Number(contract.expiry) * 1000).toISOString().slice(0, 10) : null
@@ -1451,8 +1453,9 @@ export default {
             stale:true,
             maxAgeSeconds:180,
             quoteDiagnostics:{
-              cash:{symbol:'NSE:NIFTY50-INDEX',lastTradeAt:cashTimestamp||null,ageSeconds:cashAgeSeconds,stale:staleCash,hasLtp:Number(quotes['NSE:NIFTY50-INDEX']?.ltp)>0},
-              futures:{symbol:niftyFuture?.symbol||null,lastTradeAt:futuresTimestamp||null,ageSeconds:futuresAgeSeconds,stale:staleFutures,hasLtp:Number(niftyFuture?.ltp)>0,error:niftyFutureError||null}
+              fetchedAt:new Date().toISOString(),
+              cash:{symbol:'NSE:NIFTY50-INDEX',lastTradeAt:cashTimestamp||null,ageSeconds:cashAgeSeconds,stale:staleCash,hasLtp:Number(quotes['NSE:NIFTY50-INDEX']?.ltp)>0,timestampFields:quotes['NSE:NIFTY50-INDEX']?.timestampFields||null},
+              futures:{symbol:niftyFuture?.symbol||null,lastTradeAt:futuresTimestamp||null,ageSeconds:futuresAgeSeconds,stale:staleFutures,hasLtp:Number(niftyFuture?.ltp)>0,timestampFields:niftyFuture?.timestampFields||null,error:niftyFutureError||null}
             }
           },409,origin);
         }
