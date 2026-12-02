@@ -25,7 +25,7 @@ const isNseMarketHoursNow = () => {
     && !NSE_FO_HOLIDAYS_2026.has(indiaDateKey())
     && minute >= 9 * 60 + 15 && minute < 15 * 60 + 30;
 };
-type DailySnapshot = { date: string; expiry?: string; spot: number; updatedAt?: string | null; source?: 'FYERS LIVE' | 'FYERS EOD' | 'CSV IMPORT'; rows: Array<{ expiry: string; strike: number; type: 'CE' | 'PE'; ltp: number; oi: number; changeOi?: number; volume?: number; iv?: number }> };
+type DailySnapshot = { date: string; expiry?: string; spot: number; updatedAt?: string | null; source?: 'FYERS LIVE' | 'FYERS EOD' | 'CSV IMPORT'; rows: Array<{ expiry: string; strike: number; type: 'CE' | 'PE'; ltp: number; oi: number; changeOi?: number; volume?: number; iv?: number; bid?: number; ask?: number }> };
 const normalize = (v: string) => v.toLowerCase().replace(/[^a-z0-9]/g, '');
 const number = (v?: string) => {
   if (!v || v.trim() === '-' || v.trim() === '—') return 0;
@@ -294,13 +294,13 @@ export const NiftyOptionsScannerView: React.FC = () => {
 
   // FYERS live market-data integration is intentionally disabled.
   useEffect(() => {
-    setConnectionStatus('FYERS API DISABLED');
-    setLiveStatus('Live market data बंद आहे. CSV import किंवा saved historical data वापरा.');
+    setConnectionStatus('CSV EOD MODE');
+    setLiveStatus('CSV ONLY · Manual EOD uploads · No live market requests.');
     setLiveDiagnostics({
-      chain: 'DISABLED · FYERS API removed from NIFTY LIVE',
-      quote: 'DISABLED · no live index quotes',
-      vwap: 'DISABLED · no live VWAP',
-      buildup: 'DISABLED · no live futures OI'
+      chain: 'CSV ONLY · NSE Option Chain upload',
+      quote: 'CSV ONLY · Underlying value from uploaded chain',
+      vwap: 'NOT USED · no live VWAP',
+      buildup: 'DAY-WISE CSV · compare consecutive trading days'
     });
     manualLiveRefreshRef.current = null;
   }, []);
@@ -850,7 +850,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
         const updated = marketQuotes?.updatedAt ? new Date(marketQuotes.updatedAt) : null;
         const quoteAgeMinutes = updated ? Math.max(0, (Date.now() - updated.getTime()) / 60000) : null;
         const marketOpen = isNseMarketHoursNow();
-        const marketLabel = marketOpen ? 'LIVE MARKET · AUTO REFRESH 1 MIN' : 'MARKET CLOSED · LAST DATA';
+        const marketLabel = 'CSV EOD ONLY · MANUAL UPLOAD';
         const basisLabel = basis === null ? 'Basis unavailable' : (basis >= 0 ? '+' : '') + fmt(basis) + ' pts (' + (basisPct! >= 0 ? '+' : '') + basisPct!.toFixed(2) + '%)';
         const basisDelta = marketQuotes?.basisChange == null ? Number.NaN : Number(marketQuotes.basisChange);
         const basisTrend = basis !== null && Number.isFinite(basisDelta) ? Math.abs(basisDelta) < 0.5 ? 'STABLE' : Math.abs(basis) > Math.abs(basis - basisDelta) ? 'WIDENING' : 'NARROWING' : 'TREND WAITING';
@@ -867,17 +867,17 @@ export const NiftyOptionsScannerView: React.FC = () => {
               <span className="text-xs font-bold text-cyan-200">CASH–FUTURES BASIS · {marketQuotes?.niftyFuture?.expiry || 'NEAR MONTH'}</span>
               <span className="text-sm font-black text-white">{basisLabel}</span>
             </div>
-            <p className="mt-1 text-[10px] text-slate-300">{Number.isFinite(basisDelta) ? 'मागील refresh पासून: ' + (basisDelta >= 0 ? '+' : '') + fmt(basisDelta) + ' pts · ' + basisTrend : 'मागील refresh comparison उपलब्ध नाही'}</p>
+            <p className="mt-1 text-[10px] text-slate-300">{Number.isFinite(basisDelta) ? 'मागील CSV दिवसापासून: ' + (basisDelta >= 0 ? '+' : '') + fmt(basisDelta) + ' pts · ' + basisTrend : 'मागील refresh comparison उपलब्ध नाही'}</p>
             <p className="mt-1 text-[10px] text-slate-400">Futures LTP − NIFTY 50 Cash LTP. Positive = premium; negative = discount. हा cost-of-carry आणि market positioning context आहे; standalone directional signal नाही.</p>
-            {!marketOpen && <p className="mt-1 text-[10px] font-bold text-amber-300">बाजार बंद आहे — शेवटचे यशस्वी Cash, Futures आणि Basis quotes जसेच्या तसे दाखवले आहेत; नवीन LIVE quote नाही.</p>}
+            {!marketOpen && <p className="mt-1 text-[10px] font-bold text-amber-300">Live quotes वापरले जात नाहीत. CSV EOD upload मधील उपलब्ध valuesच वापरले जातील.</p>}
           </div>
         </div>;
       })() }
 
       <div className="mt-3 rounded-xl border border-cyan-300/20 bg-[#080f1b] px-3 py-2 text-[11px] text-cyan-100">
-        <div className="flex flex-wrap items-center justify-between gap-2"><span className="font-bold">FYERS LIVE DISABLED · NO LIVE REQUESTS</span><span className="text-[10px] text-slate-300">Scanner live quotes किंवा live option-chain refresh करत नाही.</span></div>
+        <div className="flex flex-wrap items-center justify-between gap-2"><span className="font-bold">CSV ONLY MODE · NO LIVE REQUESTS</span><span className="text-[10px] text-slate-300">Scanner कोणतेही live quotes किंवा live option-chain refresh करत नाही.</span></div>
         <p className="mt-1 text-[10px] text-slate-500">खालील analytics फक्त uploaded NSE CSV / saved EOD data उपलब्ध असेल तेव्हाच चालतील. Data नसल्यास WAIT / UNAVAILABLE दाखवले जाईल; जुना data live म्हणून दाखवला जाणार नाही.</p>
-        <p className={`mt-1 text-[10px] font-bold ${selectedLiveRows.length ? 'text-emerald-300' : selectedCsvRows.length ? 'text-cyan-200' : chain.length ? 'text-cyan-200' : 'text-amber-200'}`}>{selectedLiveRows.length ? `LIVE ANALYSIS ACTIVE · ${selectedLiveRows.length} fresh FYERS rows · 3 मिनिटांच्या आत` : selectedCsvRows.length ? `CSV ANALYSIS ACTIVE · ${selectedCsvRows.length} NSE CSV rows · uploaded EOD data, not live` : chain.length ? `LAST SAVED EOD DATA · ${chain.length} rows · ${selectedExpirySource.updatedAt ? new Date(selectedExpirySource.updatedAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) : 'timestamp unavailable'} · historical context only` : 'NO FRESH LIVE CHAIN · Live data बंद आहे · NSE Option Chain CSV upload करा.'}</p>
+        <p className={`mt-1 text-[10px] font-bold ${selectedLiveRows.length ? 'text-emerald-300' : selectedCsvRows.length ? 'text-cyan-200' : chain.length ? 'text-cyan-200' : 'text-amber-200'}`}>{selectedLiveRows.length ? `LIVE DISABLED` : selectedCsvRows.length ? `CSV ANALYSIS ACTIVE · ${selectedCsvRows.length} NSE CSV rows · uploaded EOD data, not live` : chain.length ? `LAST SAVED EOD DATA · ${chain.length} rows · ${selectedExpirySource.updatedAt ? new Date(selectedExpirySource.updatedAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) : 'timestamp unavailable'} · historical context only` : 'NO CSV CHAIN · NSE Option Chain CSV upload करा.'}</p>
         <div className="mt-2 grid gap-1 border-t border-slate-700 pt-2 sm:grid-cols-2">{(['chain', 'quote', 'vwap', 'buildup'] as const).map(key => <p key={key} className="text-[10px] leading-4 text-slate-300">{liveDiagnostics[key]}</p>)}</div>
       </div>
       <div className="mt-3 rounded-xl border border-slate-700 bg-[#080f1b] p-3">
@@ -897,10 +897,10 @@ export const NiftyOptionsScannerView: React.FC = () => {
         </div>
         <div className="mt-3 border-t border-slate-700 pt-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div><p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Futures OI · Price + OI Buildup</p><p className="mt-1 text-lg font-black text-white">{futuresBuildup && Date.now() - futuresBuildup.lastTradeAt * 1000 >= 0 && Date.now() - futuresBuildup.lastTradeAt * 1000 <= 180_000 ? futuresBuildup.label : '—'}</p></div>
+            <div><p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Futures EOD · CSV Price + OI Buildup</p><p className="mt-1 text-lg font-black text-white">{futuresBuildup && Date.now() - futuresBuildup.lastTradeAt * 1000 >= 0 && Date.now() - futuresBuildup.lastTradeAt * 1000 <= 180_000 ? futuresBuildup.label : '—'}</p></div>
             <span className={`rounded-md px-2 py-1 text-[10px] font-bold ${futuresBuildup && Date.now() - futuresBuildup.lastTradeAt * 1000 >= 0 && Date.now() - futuresBuildup.lastTradeAt * 1000 <= 180_000 ? 'bg-emerald-300/15 text-emerald-300' : 'bg-amber-300/10 text-amber-200'}`}>{futuresBuildup && Date.now() - futuresBuildup.lastTradeAt * 1000 >= 0 && Date.now() - futuresBuildup.lastTradeAt * 1000 <= 180_000 ? 'FRESH' : 'UNAVAILABLE / STALE'}</span>
           </div>
-          <p className="mt-1 text-[10px] text-slate-500">{futuresBuildup?.symbol || 'Active NIFTY Futures contract · FYERS Market Depth'}</p>
+          <p className="mt-1 text-[10px] text-slate-500">{futuresBuildup?.symbol || 'NIFTY Futures · NSE F&O Bhavcopy CSV'}</p>
           {futuresBuildup && Date.now() - futuresBuildup.lastTradeAt * 1000 >= 0 && Date.now() - futuresBuildup.lastTradeAt * 1000 <= 180_000 && (
             <div className="mt-2 grid grid-cols-2 gap-2">
               <div className="rounded-lg bg-slate-800/70 p-2"><p className="text-[10px] text-slate-400">Futures Price Change</p><p className={`mt-1 text-sm font-bold ${futuresBuildup.priceChange >= 0 ? 'text-emerald-300' : 'text-rose-300'}`}>{futuresBuildup.priceChange >= 0 ? '+' : ''}{fmt(futuresBuildup.priceChange)} ({futuresBuildup.priceChangePct >= 0 ? '+' : ''}{futuresBuildup.priceChangePct.toFixed(2)}%)</p></div>
@@ -1000,7 +1000,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
 
     <section className="rounded-2xl border border-violet-300/20 bg-gradient-to-br from-[#21183b] via-[#101a2d] to-[#0d1527] p-5">
       <div className="flex flex-wrap items-center justify-between gap-2"><div><p className="text-[10px] font-bold uppercase tracking-[0.2em] text-violet-300">MOTI PRO · Options Radar</p><h2 className="mt-1 text-xl font-black text-white">CE / PE Opportunity Radar · Selected Expiry</h2></div><span className="rounded-full border border-violet-300/30 px-3 py-1 text-[10px] font-bold text-violet-200">LIVE / CSV DATA</span></div>
-      <p className="mt-2 text-xs text-slate-400">PCR, OI change, volume, ATM जवळीक, intraday Price + OI, IV आणि उपलब्ध bid-ask spread यांवर आधारित heuristic score. FYERS live नसल्यास CSV data वापरला जाऊ शकतो.</p>
+      <p className="mt-2 text-xs text-slate-400">PCR, OI change, volume, ATM जवळीक, day-wise CSV Price + OI, IV आणि उपलब्ध bid-ask spread यांवर आधारित heuristic score. FYERS live नसल्यास CSV data वापरला जाऊ शकतो.</p>
       {proRadar.some(option => option.bias === 'WAIT') && <div className="mt-4 rounded-xl border border-amber-300/20 bg-amber-300/5 p-3 text-xs text-amber-100">WAIT असलेल्या expiry मधील CE/PE contracts फक्त Watchlist आहेत — BUY signals नाहीत.</div>}
       <div className="mt-4 grid grid-cols-3 gap-2 text-center text-xs"><div className="rounded-lg border border-emerald-300/20 bg-emerald-300/5 p-2"><b className="block text-emerald-300">{proRadar.filter(x => x.strength === 'STRONG').length}</b><span className="text-slate-300">STRONG</span></div><div className="rounded-lg border border-sky-300/20 bg-sky-300/5 p-2"><b className="block text-sky-300">{proRadar.filter(x => x.strength === 'MEDIUM').length}</b><span className="text-slate-300">MEDIUM</span></div><div className="rounded-lg border border-amber-300/20 bg-amber-300/5 p-2"><b className="block text-amber-200">{proRadar.filter(x => x.strength === 'WEAK' || x.strength === 'UNCONFIRMED' || x.strength === 'NO CLEAR CHANGE').length}</b><span className="text-slate-300">WEAK / OTHER</span></div></div>
       {!proRadar.length ? <div className="mt-4 rounded-xl border border-amber-300/20 bg-amber-300/5 p-4 text-sm text-amber-100">निवडलेल्या {selectedExpiry || "expiry"} मध्ये उपलब्ध CSV मधून valid LTP असलेले contracts सापडले नाहीत. दुसरी expiry किंवा नवीन EOD CSV निवडा.</div> : <div className="mt-4 grid gap-3 md:grid-cols-3">
@@ -1049,8 +1049,8 @@ export const NiftyOptionsScannerView: React.FC = () => {
     </section>
 
     <section className="rounded-2xl border border-emerald-300/20 bg-[#0d1820] p-4 sm:p-5">
-      <div className="flex flex-wrap items-center justify-between gap-2"><div><h2 className="text-sm font-bold text-white">Open Interest Increase · कुठे OI वाढत आहे?</h2><p className="mt-1 text-[11px] text-slate-400">Expiry + Strike नुसार ताज्या FYERS live chain मधील positive Change in OI. CE आणि PE वेगळे; contracts मध्ये.</p></div><span className="rounded-lg bg-amber-300/10 px-3 py-2 text-[10px] font-bold text-amber-200">LIVE CHAIN ONLY</span></div>
-      {!oiIncreaseLeaders.length ? <p className="mt-3 text-xs text-amber-200">Positive OI Change उपलब्ध नाही. नवीन FYERS live refresh आवश्यक.</p> : <div className="mt-3 overflow-x-auto"><table className="w-full min-w-[720px] text-left text-xs"><thead className="text-[10px] uppercase text-slate-400"><tr><th className="px-3 py-2">Expiry</th><th className="px-3 py-2">Strike</th><th className="px-3 py-2">Option</th><th className="px-3 py-2">OI Increase</th><th className="px-3 py-2">Current OI</th><th className="px-3 py-2">Lots (OI Δ)</th><th className="px-3 py-2">Volume</th></tr></thead><tbody className="divide-y divide-[#1e2e3f]">{oiIncreaseLeaders.map(r => <tr key={r.expiry + r.strike + r.type}><td className="px-3 py-2">{r.expiry}</td><td className="px-3 py-2 font-bold text-white">{fmt(r.strike)}</td><td className={'px-3 py-2 font-bold ' + (r.type === 'CE' ? 'text-rose-300' : 'text-emerald-300')}>{r.type}</td><td className="px-3 py-2 font-bold text-emerald-300">+{fmt(r.changeOi)}</td><td className="px-3 py-2">{fmt(r.oi)}</td><td className="px-3 py-2">{fmt(r.changeOi / lotSize)}</td><td className="px-3 py-2">{fmt(r.volume)}</td></tr>)}</tbody></table></div>}
+      <div className="flex flex-wrap items-center justify-between gap-2"><div><h2 className="text-sm font-bold text-white">Open Interest Increase · कुठे OI वाढत आहे?</h2><p className="mt-1 text-[11px] text-slate-400">Expiry + Strike नुसार uploaded NSE CSV मधील positive daily Change in OI. CE आणि PE वेगळे; contracts मध्ये.</p></div><span className="rounded-lg bg-amber-300/10 px-3 py-2 text-[10px] font-bold text-amber-200">CSV DATA ONLY</span></div>
+      {!oiIncreaseLeaders.length ? <p className="mt-3 text-xs text-amber-200">Positive OI Change उपलब्ध नाही. Latest NSE Option Chain CSV upload करा.</p> : <div className="mt-3 overflow-x-auto"><table className="w-full min-w-[720px] text-left text-xs"><thead className="text-[10px] uppercase text-slate-400"><tr><th className="px-3 py-2">Expiry</th><th className="px-3 py-2">Strike</th><th className="px-3 py-2">Option</th><th className="px-3 py-2">OI Increase</th><th className="px-3 py-2">Current OI</th><th className="px-3 py-2">Lots (OI Δ)</th><th className="px-3 py-2">Volume</th></tr></thead><tbody className="divide-y divide-[#1e2e3f]">{oiIncreaseLeaders.map(r => <tr key={r.expiry + r.strike + r.type}><td className="px-3 py-2">{r.expiry}</td><td className="px-3 py-2 font-bold text-white">{fmt(r.strike)}</td><td className={'px-3 py-2 font-bold ' + (r.type === 'CE' ? 'text-rose-300' : 'text-emerald-300')}>{r.type}</td><td className="px-3 py-2 font-bold text-emerald-300">+{fmt(r.changeOi)}</td><td className="px-3 py-2">{fmt(r.oi)}</td><td className="px-3 py-2">{fmt(r.changeOi / lotSize)}</td><td className="px-3 py-2">{fmt(r.volume)}</td></tr>)}</tbody></table></div>}
       <p className="mt-2 text-[10px] text-slate-500">CE OI वाढ म्हणजे call-side positioning; PE OI वाढ म्हणजे put-side positioning. फक्त OI वाढ म्हणजे bullish/bearish खात्री किंवा BUY signal नाही. Price + OI, premium, volume आणि liquidity सोबत तपासा.</p>
     </section>
 
