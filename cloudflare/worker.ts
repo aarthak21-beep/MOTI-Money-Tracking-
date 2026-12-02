@@ -2538,7 +2538,7 @@ export class FyersCoordinator {
       };
       // Cache the coordinator's own throttle response briefly too, so repeated
       // refreshes cannot keep re-entering the rate-budget path for this URL.
-      await this.state.storage.put(cacheKey, { ...throttled, expiresAt: Date.now() + 15000 });
+      await this.state.storage.put(cacheKey, { ...throttled, expiresAt: Date.now() + Math.max(15000, Math.min(120000, slot.retryAfterMs)) });
       return throttled;
     }
     const waitMs = slot.scheduledAt - Date.now();
@@ -2555,6 +2555,8 @@ export class FyersCoordinator {
       };
       if (!upstream.ok) await this.recordUsage(feature, target.pathname, 'errors');
       let isRateLimited = upstream.status === 429;
+      const retryAfterHeader = Number(upstream.headers.get('retry-after') || 0);
+      const rateLimitTtlMs = Math.max(15000, Math.min(120000, retryAfterHeader > 0 ? retryAfterHeader * 1000 : 60000));
       if (!isRateLimited) {
         try {
           const parsedBody = JSON.parse(body);
@@ -2567,7 +2569,7 @@ export class FyersCoordinator {
       if (isRateLimited) {
         // FYERS may signal throttling as HTTP 429 or as an error inside HTTP 200.
         // Cache either form briefly to prevent refresh loops from hammering it.
-        await this.state.storage.put(cacheKey, { ...result, expiresAt: Date.now() + 15000 });
+        await this.state.storage.put(cacheKey, { ...result, expiresAt: Date.now() + rateLimitTtlMs });
       } else if (upstream.ok && ttl > 0) {
         await this.state.storage.put(cacheKey, { ...result, expiresAt: Date.now() + ttl * 1000 });
       }
