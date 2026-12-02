@@ -147,3 +147,32 @@ test("full updates preserve omitted fields and reject malformed timestamps", () 
   assert.throws(() => parseFyersNiftyIndexFullUpdate(fullUpdate(7, [-2147483648, -2147483648, 0]), 7), /timestamp/);
   assert.throws(() => parseFyersNiftyIndexFullUpdate(fullUpdate().slice(0, 12), 7));
 });
+
+test("applies full-mode updates while preserving omitted snapshot fields", async () => {
+  const { applyFyersNiftyIndexFullUpdate } = await import("./fyers-hsm.ts");
+  const snapshot = parseFyersNiftyIndexSnapshot(frame());
+  assert.ok(snapshot);
+  const ltpOnly = parseFyersNiftyIndexFullUpdate(fullUpdate(7, [2250000]), 7);
+  assert.ok(ltpOnly);
+  const afterLtp = applyFyersNiftyIndexFullUpdate(snapshot, ltpOnly);
+  assert.equal(afterLtp?.ltpRaw, 2250000);
+  assert.equal(afterLtp?.exchFeedTime, snapshot.exchFeedTime);
+
+  const timestampOnly = parseFyersNiftyIndexFullUpdate(
+    fullUpdate(7, [-2147483648, -2147483648, 1796200025]), 7,
+  );
+  assert.ok(timestampOnly);
+  const afterTimestamp = applyFyersNiftyIndexFullUpdate(afterLtp!, timestampOnly);
+  assert.equal(afterTimestamp?.ltpRaw, 2250000);
+  assert.equal(afterTimestamp?.exchFeedTime, 1796200025);
+  assert.equal(applyFyersNiftyIndexFullUpdate(snapshot, { topicId: 8 }), null);
+});
+
+test("accumulator rejects invalid updates without changing snapshot", async () => {
+  const { applyFyersNiftyIndexFullUpdate } = await import("./fyers-hsm.ts");
+  const snapshot = parseFyersNiftyIndexSnapshot(frame());
+  assert.ok(snapshot);
+  assert.throws(() => applyFyersNiftyIndexFullUpdate(snapshot, { topicId: 7, exchFeedTime: 0 }), /timestamp/);
+  assert.throws(() => applyFyersNiftyIndexFullUpdate(snapshot, { topicId: 7, ltpRaw: 1.5 }), /LTP/);
+  assert.equal(snapshot.exchFeedTime, 1796200000);
+});
