@@ -76,3 +76,39 @@ test("rejects JWTs without expiry or HSM key", () => {
   assert.throws(() => extractFyersHsmKey("h." + noExpiry + ".s", 1000), /expiry/);
   assert.throws(() => extractFyersHsmKey("h." + noKey + ".s", 1000), /hsm_key/);
 });
+
+
+import {
+  buildFyersHsmAuthFrame,
+  buildFyersHsmModeFrame,
+  buildFyersHsmSubscribeFrame,
+  FYERS_HSM_PING_FRAME,
+} from "./fyers-hsm.ts";
+
+test("builds SDK-compatible authentication frame with HSM key only", () => {
+  const frame = buildFyersHsmAuthFrame("hsm-secret", "TEST-SDK");
+  assert.deepEqual([...frame.slice(0, 4)], [0, 34, 1, 4]);
+  assert.equal(new TextDecoder().decode(frame).includes("hsm-secret"), true);
+  assert.equal(new TextDecoder().decode(frame).includes("TEST-SDK"), true);
+  assert.equal(frame[frame.length - 1], "K".charCodeAt(0) === 75 ? "K".charCodeAt(0) : "K".charCodeAt(0));
+});
+
+test("builds full-mode frame with little-endian channel bitset", () => {
+  const frame = buildFyersHsmModeFrame(11, "F");
+  assert.deepEqual([...frame], [0, 17, 12, 2, 1, 0, 8, 0, 8, 0, 0, 0, 0, 0, 0, 2, 0, 1, 70]);
+});
+
+test("builds NIFTY index subscribe frame and ping", () => {
+  const frame = buildFyersHsmSubscribeFrame(["if|nse_cm|Nifty 50"], 11);
+  assert.equal(frame[2], 4);
+  assert.equal(frame[3], 2);
+  assert.equal(new TextDecoder().decode(frame).includes("if|nse_cm|Nifty 50"), true);
+  assert.deepEqual([...FYERS_HSM_PING_FRAME], [0, 1, 11]);
+});
+
+test("rejects invalid HSM frame builder inputs", () => {
+  assert.throws(() => buildFyersHsmAuthFrame(""));
+  assert.throws(() => buildFyersHsmModeFrame(0));
+  assert.throws(() => buildFyersHsmSubscribeFrame([], 11));
+  assert.throws(() => buildFyersHsmSubscribeFrame([""], 11));
+});
