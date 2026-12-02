@@ -149,7 +149,7 @@ function AuthenticatedApp() {
 
   // Register service worker and catch install prompt
   useEffect(() => {
-    if ('serviceWorker' in navigator && process.env.NODE_ENV === 'production') {
+    if ('serviceWorker' in navigator && import.meta.env.PROD) {
       navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`).catch((err) => {
         console.log('SW registration note:', err);
       });
