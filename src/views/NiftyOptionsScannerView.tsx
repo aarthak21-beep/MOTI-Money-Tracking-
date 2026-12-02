@@ -225,14 +225,9 @@ export const NiftyOptionsScannerView: React.FC = () => {
     let active = true;
     loadScannerData<OptionRow[]>('nifty-options').then(async data => {
       if (!active || !data) return;
-      // Remove expired/near-expiry chain rows from cloud storage (< 7 days left).
-      // Historical daily snapshots are intentionally kept separately.
-      const eligibleRows = data.filter(row => isEligiblePositionalExpiry(row.expiry));
-      const nearestExpiryDates = Array.from(new Set(eligibleRows.map(row => row.expiry))).sort().slice(0, 5);
-      const retainedRows = eligibleRows.filter(row => nearestExpiryDates.includes(row.expiry));
-      if (retainedRows.length !== data.length) {
-        await saveScannerData('nifty-options', retainedRows);
-      }
+      // Keep every uploaded positional expiry in D1; do not silently trim to five expiries.
+      const retainedRows = data.filter(row => isEligiblePositionalExpiry(row.expiry));
+      if (retainedRows.length !== data.length) await saveScannerData('nifty-options', retainedRows);
       if (active) {
         setRows(retainedRows);
         localStorage.setItem(STORAGE_KEY, JSON.stringify(retainedRows));
@@ -264,16 +259,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
       if (currentDate === lastDate) return;
       lastDate = currentDate;
       setTodayKey(currentDate);
-      // Reclassify and prune cloud chain data when the local calendar day changes.
-      void loadScannerData<OptionRow[]>('nifty-options').then(async data => {
-        if (!data) return;
-        const eligibleRows = data.filter(row => isEligiblePositionalExpiry(row.expiry));
-        const nearestExpiryDates = Array.from(new Set(eligibleRows.map(row => row.expiry))).sort().slice(0, 5);
-        const retainedRows = eligibleRows.filter(row => nearestExpiryDates.includes(row.expiry));
-        if (retainedRows.length !== data.length) await saveScannerData('nifty-options', retainedRows);
-        setRows(retainedRows);
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(retainedRows));
-      }).catch(e => setError(e instanceof Error ? e.message : 'Cloud data refresh failed.'));
+      // Only update the India trading date. Market data is never polled; CSV uploads are the sole source.
     }, 30_000);
     return () => window.clearInterval(interval);
   }, [todayKey]);
@@ -442,23 +428,19 @@ export const NiftyOptionsScannerView: React.FC = () => {
   const activeHistory = useMemo(() => history.filter(snapshot => snapshot.rows.some(row => activeExpirySet.has(row.expiry))), [history, activeExpirySet]);
   const historyDays = useMemo(() => new Set(activeHistory.map(h => h.date)).size, [activeHistory]);
   const historySourceCounts = useMemo(() => ({ live: activeHistory.filter(h => h.source === 'FYERS LIVE' || h.source === 'FYERS EOD').length, csv: activeHistory.filter(h => h.source === 'CSV IMPORT').length, legacy: activeHistory.filter(h => !h.source).length }), [activeHistory]);
-  const intradayComparisonRows = useMemo(() => intradayPreviousRows.filter(r => r.expiry === selectedExpiry), [intradayPreviousRows, selectedExpiry]);
-  const priceOiComparisonLabel = intradayComparisonRows.length
-    ? 'LIVE REFRESH vs मागील LIVE REFRESH'
-    : 'LIVE DATA · PRIOR LIVE REFRESH उपलब्ध नाही';
-  const priorByContract = useMemo(() => new Map(intradayComparisonRows.map(r => [`${r.strike}-${r.type}`, r])), [intradayComparisonRows]);
+  const dailyComparisonRows = useMemo(
+    () => (comparisonSnapshot?.source === 'CSV IMPORT' ? comparisonSnapshot.rows : []).filter(r => r.expiry === selectedExpiry),
+    [comparisonSnapshot, selectedExpiry]
+  );
+  const priceOiComparisonLabel = comparisonSnapshot && dailyComparisonRows.length
+    ? `CSV EOD ${localDateKey()} vs ${comparisonSnapshot.date}`
+    : 'CSV DAY-WISE · मागील दिवसाचा CSV उपलब्ध नाही';
+  const priorByContract = useMemo(() => new Map(dailyComparisonRows.map(r => [`${r.strike}-${r.type}`, r])), [dailyComparisonRows]);
   const priceOiSignals = useMemo(() => chain.map(r => {
-    const old = r.source === 'FYERS LIVE' ? priorByContract.get(`${r.strike}-${r.type}`) : undefined;
-    // FYERS volume is cumulative for the session. Compare consecutive refreshes to measure fresh traded lots.
-    const volumeDelta = old ? Math.max(0, r.volume - old.volume) : 0;
-    const peerVolumes = chain.map(x => {
-      if (x.type !== r.type) return 0;
-      const previous = priorByContract.get(`${x.strike}-${x.type}`);
-      return previous ? Math.max(0, x.volume - previous.volume) : 0;
-    }).filter(v => v > 0).sort((a, b) => a - b);
-    const medianVolume = peerVolumes.length ? peerVolumes[Math.floor(peerVolumes.length / 2)] : 0;
-    const volumeConfirmed = volumeDelta > 0 && medianVolume > 0 && volumeDelta >= medianVolume;
-    if (!old) return { ...r, signal: 'NO PRIOR LIVE REFRESH', signalType: 'neutral', oldLtp: undefined as number | undefined, oldOi: undefined as number | undefined, priceChangePct: undefined as number | undefined, oiDeltaSinceSnapshot: undefined as number | undefined, oiChangePct: undefined as number | undefined, strength: 'UNCONFIRMED', strengthScore: 0, volumeConfirmed: false, volumeDelta: 0, medianVolume, confidence: 'NO PRIOR DATA' };
+    const old = r.source === 'CSV IMPORT' ? priorByContract.get(`${r.strike}-${r.type}`) : undefined;
+    if (!old || !(old.ltp > 0) || !(old.oi >= 0)) {
+      return { ...r, signal: 'INSUFFICIENT HISTORY', signalType: 'neutral', oldLtp: undefined as number | undefined, oldOi: undefined as number | undefined, priceChangePct: undefined as number | undefined, oiDeltaSinceSnapshot: undefined as number | undefined, oiChangePct: undefined as number | undefined, strength: 'UNCONFIRMED', strengthScore: 0, volumeConfirmed: false, volumeDelta: 0, medianVolume: 0, confidence: 'PRIOR DAY CSV REQUIRED' };
+    }
     const priceUp = r.ltp > old.ltp; const priceDown = r.ltp < old.ltp;
     const oiUp = r.oi > old.oi; const oiDown = r.oi < old.oi;
     const signal = priceUp && oiUp ? 'LONG BUILDUP' : priceDown && oiUp ? 'SHORT BUILDUP' : priceUp && oiDown ? 'SHORT COVERING' : priceDown && oiDown ? 'LONG UNWINDING' : 'NO CLEAR CHANGE';
@@ -466,14 +448,17 @@ export const NiftyOptionsScannerView: React.FC = () => {
     const priceChangePct = old.ltp > 0 ? (r.ltp - old.ltp) / old.ltp * 100 : 0;
     const oiDeltaSinceSnapshot = r.oi - old.oi;
     const oiChangePct = old.oi > 0 ? oiDeltaSinceSnapshot / old.oi * 100 : 0;
+    const peerVolumes = chain.filter(x => x.type === r.type).map(x => x.volume).filter(v => v > 0).sort((a, b) => a - b);
+    const medianVolume = peerVolumes.length ? peerVolumes[Math.floor(peerVolumes.length / 2)] : 0;
+    const volumeConfirmed = r.volume > 0 && medianVolume > 0 && r.volume >= medianVolume;
     const priceScore = Math.min(35, Math.abs(priceChangePct) / 1 * 35);
     const oiScore = Math.min(35, Math.abs(oiChangePct) / 5 * 35);
-    const volumeScore = medianVolume > 0 ? Math.min(30, volumeDelta / medianVolume * 30) : 0;
+    const volumeScore = medianVolume > 0 ? Math.min(30, r.volume / medianVolume * 30) : 0;
     const strengthScore = Math.round(priceScore + oiScore + volumeScore);
     const thresholdsMet = Math.abs(priceChangePct) >= 0.25 && Math.abs(oiChangePct) >= 1;
-    const strength = signal === 'NO CLEAR CHANGE' ? 'NO CLEAR CHANGE' : !thresholdsMet || volumeDelta <= 0 ? 'WEAK' : strengthScore >= 75 && volumeConfirmed ? 'STRONG' : strengthScore >= 50 ? 'MEDIUM' : 'WEAK';
-    const confidence = volumeConfirmed ? 'VOLUME CONFIRMED' : volumeDelta > 0 ? 'BELOW MEDIAN INCREMENTAL VOLUME' : 'NO NEW VOLUME';
-    return { ...r, signal, signalType, oldLtp: old.ltp, oldOi: old.oi, priceChangePct, oiDeltaSinceSnapshot, oiChangePct, strength, strengthScore, volumeConfirmed, volumeDelta, medianVolume, confidence };
+    const strength = signal === 'NO CLEAR CHANGE' ? 'NO CLEAR CHANGE' : !thresholdsMet ? 'WEAK' : strengthScore >= 75 && volumeConfirmed ? 'STRONG' : strengthScore >= 50 ? 'MEDIUM' : 'WEAK';
+    const confidence = volumeConfirmed ? 'DAY VOLUME AT/ABOVE MEDIAN' : 'DAY VOLUME BELOW MEDIAN';
+    return { ...r, signal, signalType, oldLtp: old.ltp, oldOi: old.oi, priceChangePct, oiDeltaSinceSnapshot, oiChangePct, strength, strengthScore, volumeConfirmed, volumeDelta: r.volume, medianVolume, confidence };
   }), [chain, priorByContract]);
   const pcrHistory = useMemo(() => [...history].sort((a, b) => a.date.localeCompare(b.date)).map(h => { const expiryRows = h.rows.filter(r => r.expiry === selectedExpiry); const ce = expiryRows.filter(r => r.type === 'CE').reduce((s, r) => s + r.oi, 0); const pe = expiryRows.filter(r => r.type === 'PE').reduce((s, r) => s + r.oi, 0); return { date: h.date, pcr: ce ? pe / ce : 0, spot: h.spot || 0, ceOi: ce, peOi: pe }; }).filter(x => x.pcr > 0).slice(-7), [history, selectedExpiry]);
   const pcrTrendSummary = useMemo(() => { const first = pcrHistory[0], last = pcrHistory[pcrHistory.length - 1]; if (!first || !last) return null; const delta = last.pcr - first.pcr; return { first, last, delta, direction: delta > 0.03 ? 'RISING' : delta < -0.03 ? 'FALLING' : 'STABLE', observations: pcrHistory.length }; }, [pcrHistory]);
@@ -714,9 +699,10 @@ export const NiftyOptionsScannerView: React.FC = () => {
       const cloudRows = await loadScannerData<OptionRow[]>('nifty-options');
       const existingRows = (cloudRows || rows).filter(row => isEligiblePositionalExpiry(row.expiry));
       const eligibleParsed = parsed.filter(row => isEligiblePositionalExpiry(row.expiry));
-      const retainedExpiryDates = new Set([...existingRows, ...eligibleParsed].map(row => row.expiry).sort().slice(0, 5));
+      // Preserve every eligible expiry from this upload and any other expiry already stored in D1.
+      const retainedExpiryDates = new Set([...existingRows, ...eligibleParsed].map(row => row.expiry));
       const retainedExistingRows = existingRows.filter(row => retainedExpiryDates.has(row.expiry));
-      const retainedParsedRows = eligibleParsed.filter(row => retainedExpiryDates.has(row.expiry));
+      const retainedParsedRows = eligibleParsed;
       const uploadedExpiries = new Set(retainedParsedRows.map(r => r.expiry));
       const mergedByContract = new Map<string, OptionRow>();
       for (const row of retainedExistingRows) {
@@ -730,7 +716,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
       setRows(mergedRows);
       const now = new Date();
       const snapshotDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
-      const snapshot: DailySnapshot = { date: snapshotDate, spot: parsed[0]?.spot || 0, source: 'CSV IMPORT', rows: retainedParsedRows.map(r => ({ expiry: r.expiry, strike: r.strike, type: r.type, ltp: r.ltp, oi: r.oi, changeOi: r.changeOi, volume: r.volume, iv: r.iv })) };
+      const snapshot: DailySnapshot = { date: snapshotDate, spot: parsed[0]?.spot || 0, source: 'CSV IMPORT', rows: parsed.map(r => ({ expiry: r.expiry, strike: r.strike, type: r.type, ltp: r.ltp, oi: r.oi, changeOi: r.changeOi, volume: r.volume, iv: r.iv })) };
       // Worker stores each expiry independently under (upload date + expiry).
       await saveNiftyOptionsSnapshot(snapshot);
       const cloudHistory = await loadNiftyOptionsHistory<DailySnapshot>();
@@ -739,7 +725,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
       localStorage.setItem(HISTORY_KEY, JSON.stringify(nextHistory));
       localStorage.setItem(STORAGE_KEY, JSON.stringify(mergedRows));
       setExpiryChoice('');
-      setMessage(`${retainedParsedRows.length} option rows nearest 5 expiries मध्ये save केले; Main Scanner update झाला. ${suppliedSpot > 0 ? `तुम्ही दिलेला NIFTY Spot ₹${fmt(suppliedSpot)} वापरला.` : 'NIFTY Spot CE-PE premium parity वरून अंदाजे काढला आहे.'} Daily snapshot save झाला.`);
+      setMessage(`${parsed.length} option rows (${new Set(parsed.map(r => r.expiry)).size} expiries) D1 मध्ये save केले; Main Scanner update झाला. ${suppliedSpot > 0 ? `तुम्ही दिलेला NIFTY Spot ₹${fmt(suppliedSpot)} वापरला.` : 'NIFTY Spot CE-PE premium parity वरून अंदाजे काढला आहे.'} Daily CSV snapshot save झाला.`);
     } catch (e) { setError(e instanceof Error ? e.message : 'CSV वाचता आला नाही.'); }
     finally { setLoading(false); }
   };
