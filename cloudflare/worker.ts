@@ -1441,8 +1441,8 @@ export default {
               ltp: futureDepth.ltp ?? contract.lp ?? null,
               lastTradeAt: futureLastTradeAt || null,
               timestampFields: { source: 'market-depth', ltt: futureDepth.ltt ?? null, quoteApiTt: contract.tt ?? null },
-              change: futureQuote?.ch ?? contract.ch ?? null,
-              changePercent: futureQuote?.chp ?? contract.chp ?? null,
+              change: futureDepth.ch ?? contract.ch ?? null,
+              changePercent: futureDepth.chp ?? contract.chp ?? null,
               expiry: contract.expiry ? new Date(Number(contract.expiry) * 1000).toISOString().slice(0, 10) : null
             };
           }
