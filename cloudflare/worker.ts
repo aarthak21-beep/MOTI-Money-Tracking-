@@ -1440,9 +1440,12 @@ export default {
         const futuresTimestamp=Number(niftyFuture?.lastTradeAt||0);
         const cashAgeSeconds=cashTimestamp?nowSeconds-cashTimestamp:null;
         const futuresAgeSeconds=futuresTimestamp?nowSeconds-futuresTimestamp:null;
+        const marketOpen=isNseFoMarketOpen(new Date(),env);
         const staleCash=cashAgeSeconds!==null&&(cashAgeSeconds<0||cashAgeSeconds>180);
         const staleFutures=futuresAgeSeconds!==null&&(futuresAgeSeconds<0||futuresAgeSeconds>180);
-        if(staleCash||staleFutures||!cashTimestamp||!futuresTimestamp) {
+        // During market hours, stale/missing timestamps must fail closed. Outside
+        // market hours, return the last FYERS snapshot as explicitly non-live data.
+        if(marketOpen&&(staleCash||staleFutures||!cashTimestamp||!futuresTimestamp)) {
           return response({
             error:'FYERS quote timestamp check failed; cached live quote was not overwritten. Cash age='+(cashAgeSeconds===null?'missing':cashAgeSeconds+'s')+', futures age='+(futuresAgeSeconds===null?'missing':futuresAgeSeconds+'s')+', max age=180s; futures error='+(niftyFutureError||'none')+'.',
             stale:true,
@@ -1462,8 +1465,18 @@ export default {
           await env.MOTI_DB.prepare('INSERT INTO nifty_market_basis_history (session_date,basis,cash_ltp,future_ltp,captured_at) VALUES (?1,?2,?3,?4,?5)').bind(sessionDate,basis,cashLtp,futureLtp,new Date().toISOString()).run();
           await env.MOTI_DB.prepare('DELETE FROM nifty_market_basis_history WHERE captured_at < ?1').bind(new Date(Date.now()-30*86400000).toISOString()).run();
         }
-        const payload={quotes,niftyFuture,niftyFutureError,basis,basisChange,updatedAt:new Date().toISOString(),connectedAt:row.connected_at};
-        if(cashLtp>0&&futureLtp>0) await env.MOTI_DB.prepare(`INSERT INTO nifty_market_quote_cache (id,payload_json,updated_at) VALUES (?1,?2,?3) ON CONFLICT(id) DO UPDATE SET payload_json=excluded.payload_json,updated_at=excluded.updated_at`).bind('nifty50',JSON.stringify(payload),payload.updatedAt).run();
+        const payload={
+          quotes,niftyFuture,niftyFutureError,basis,basisChange,
+          marketStatus:marketOpen?'OPEN':'CLOSED',
+          quoteFreshness:marketOpen?'LIVE':'LAST_AVAILABLE',
+          quoteDiagnostics:{
+            cash:{symbol:'NSE:NIFTY50-INDEX',lastTradeAt:cashTimestamp||null,ageSeconds:cashAgeSeconds,stale:staleCash},
+            futures:{symbol:niftyFuture?.symbol||null,lastTradeAt:futuresTimestamp||null,ageSeconds:futuresAgeSeconds,stale:staleFutures}
+          },
+          updatedAt:new Date().toISOString(),connectedAt:row.connected_at
+        };
+        // Never replace the shared live snapshot with an out-of-session quote.
+        if(marketOpen&&cashLtp>0&&futureLtp>0) await env.MOTI_DB.prepare(`INSERT INTO nifty_market_quote_cache (id,payload_json,updated_at) VALUES (?1,?2,?3) ON CONFLICT(id) DO UPDATE SET payload_json=excluded.payload_json,updated_at=excluded.updated_at`).bind('nifty50',JSON.stringify(payload),payload.updatedAt).run();
         return response(payload,200,origin);
       } catch (error) {
         return response({ error: 'Unable to fetch FYERS index quotes.', details: String(error?.message || error) }, 502, origin);
