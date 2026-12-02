@@ -701,6 +701,42 @@ nav, aside, header {
   }
 }
 
+/* The global premium-card rules have higher specificity than the earlier uploader
+   override. Turn off 3D/compositing for this complete screen and its ancestors. */
+html:has(#moti-nifty-options-scanner) {
+  perspective: none !important;
+}
+body:has(#moti-nifty-options-scanner) {
+  transform: none !important;
+  perspective: none !important;
+  filter: none !important;
+  contain: none !important;
+}
+body:has(#moti-nifty-options-scanner) div:has(#moti-nifty-options-scanner),
+#moti-nifty-options-scanner,
+#moti-nifty-options-scanner * {
+  transform: none !important;
+  transform-style: flat !important;
+  perspective: none !important;
+  backface-visibility: visible !important;
+  filter: none !important;
+  will-change: auto !important;
+}
+#moti-nifty-options-scanner,
+#moti-nifty-options-scanner * {
+  isolation: auto !important;
+}
+#moti-nifty-options-scanner input[type="file"] {
+  position: relative !important;
+  z-index: 100 !important;
+  display: block !important;
+  min-height: 52px !important;
+  opacity: 1 !important;
+  pointer-events: auto !important;
+  touch-action: manipulation !important;
+  -webkit-appearance: auto !important;
+}
+
 /* NIFTY CSV upload: disable the global 3D card transforms on every device.
    Native file inputs need an untransformed, directly hit-testable surface,
    particularly inside mobile browser/webview compositing layers. */
