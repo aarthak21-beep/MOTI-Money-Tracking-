@@ -298,8 +298,7 @@ export const MotiTradexView: React.FC = () => {
       </div>}
       {optionChainError && <p role="alert" className="mt-3 text-xs text-rose-300">{optionChainError}</p>}
       {optionChainUpdatedAt && <p className="mt-3 text-[11px] text-slate-500">CSV uploaded: {new Date(optionChainUpdatedAt).toLocaleString('en-IN')} · NSE source · historical/reference only</p>}
-      {!optionChain && !optionChainError && !optionChainCacheChecked ? <p className="mt-4 text-xs text-slate-500">NSE Option Chain CSV upload करा. Expiry column/filename मध्ये नसेल तर upload आधी expiry date निवडा.</p> : null}
-      {!optionChain && !optionChainError && optionChainCacheChecked ? <p className="mt-4 text-xs text-amber-300">अजून NSE Option Chain CSV upload केलेली नाही.</p> : null}
+      {!optionChain && !optionChainError ? <p className="mt-4 text-xs text-slate-500">NSE Option Chain CSV upload करा. Expiry column/filename मध्ये नसेल तर upload आधी expiry date निवडा.</p> : null}
       {optionChain?.optionsChain && <div className="mt-4 overflow-x-auto"><table className="w-full min-w-[1050px] text-right text-[11px]">
         <thead className="text-slate-400"><tr>
           <th className="p-2 text-left">CE LTP</th><th className="p-2">CE Chg (₹)</th><th className="p-2">CE OI</th><th className="p-2">CE OI Chg</th><th className="p-2">CE Vol</th><th className="p-2">CE IV</th><th className="bg-slate-800 p-2 text-center text-white">STRIKE</th><th className="p-2">PE IV</th><th className="p-2">PE Vol</th><th className="p-2">PE OI Chg</th><th className="p-2">PE OI</th><th className="p-2">PE Chg (₹)</th><th className="p-2 text-right">PE LTP</th>
