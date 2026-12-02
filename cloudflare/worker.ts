@@ -747,7 +747,7 @@ export default {
         const tradeDate = String(data?.tradeDate || '');
         const expiry = String(data?.expiry || '');
         const price = Number(data?.price);
-        if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(tradeDate) || !/^\\d{4}-\\d{2}-\\d{2}$/.test(expiry) || !(Number.isFinite(price) && price > 0) || expiry < tradeDate) {
+        if (!/^\d{4}-\\d{2}-\\d{2}$/.test(tradeDate) || !/^\d{4}-\\d{2}-\\d{2}$/.test(expiry) || !(Number.isFinite(price) && price > 0) || expiry < tradeDate) {
           return response({ error: 'Invalid NIFTY Futures EOD data. Trade date, expiry and positive close price are required.' }, 400, origin);
         }
         const updatedAt = new Date().toISOString();
