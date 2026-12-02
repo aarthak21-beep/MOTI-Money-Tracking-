@@ -429,6 +429,30 @@ export const NiftyOptionsScannerView: React.FC = () => {
   const previousSnapshot = latestSnapshot
     ? expirySnapshots.filter(h => h.date < latestSnapshot.date).sort((a, b) => b.date.localeCompare(a.date))[0] || null
     : null;
+  // Compare only contracts present in both snapshots; partial CSV omissions are not OI reductions.
+  const selectedExpiryDailyComparison = useMemo(() => {
+    if (!latestSnapshot || !previousSnapshot) return null;
+    const keyOf = (row: DailySnapshot['rows'][number]) => `${row.strike}|${row.type}`;
+    const previousByContract = new Map(previousSnapshot.rows.filter(row => row.expiry === selectedExpiry).map(row => [keyOf(row), row]));
+    const matched = latestSnapshot.rows.filter(row => row.expiry === selectedExpiry && previousByContract.has(keyOf(row)));
+    const previousRows = matched.map(row => previousByContract.get(keyOf(row))!);
+    const totalOi = (items: DailySnapshot['rows'], type: 'CE' | 'PE') => items.filter(row => row.type === type).reduce((sum, row) => sum + Math.max(0, Number(row.oi) || 0), 0);
+    const ceOi = totalOi(matched, 'CE'), peOi = totalOi(matched, 'PE');
+    const previousCeOi = totalOi(previousRows, 'CE'), previousPeOi = totalOi(previousRows, 'PE');
+    const pcr = ceOi > 0 ? peOi / ceOi : 0, previousPcr = previousCeOi > 0 ? previousPeOi / previousCeOi : 0;
+    const buildup = { long: 0, short: 0, covering: 0, unwinding: 0, unchanged: 0 };
+    matched.forEach(row => {
+      const old = previousByContract.get(keyOf(row))!;
+      const up = row.ltp > old.ltp, down = row.ltp < old.ltp, oiUp = row.oi > old.oi, oiDown = row.oi < old.oi;
+      if (up && oiUp) buildup.long++;
+      else if (down && oiUp) buildup.short++;
+      else if (up && oiDown) buildup.covering++;
+      else if (down && oiDown) buildup.unwinding++;
+      else buildup.unchanged++;
+    });
+    const previousSpot = Number(previousSnapshot.spot) || 0, spot = Number(latestSnapshot.spot) || 0;
+    return { fromDate: previousSnapshot.date, toDate: latestSnapshot.date, matched, ceOi, peOi, previousCeOi, previousPeOi, pcr, previousPcr, previousSpot, spot, buildup };
+  }, [latestSnapshot, previousSnapshot, selectedExpiry]);
   const comparisonSnapshot = previousSnapshot;
   const previousCsvRows = useMemo(() => {
     const byExpiry = new Map<string, DailySnapshot[]>();
@@ -949,6 +973,30 @@ export const NiftyOptionsScannerView: React.FC = () => {
       <div className="rounded-xl border border-[#1e2e4f] bg-[#0d1527] p-4"><p className="text-xs text-slate-400">Put / Call OI Ratio</p><p className="mt-1 text-xl font-black text-white">{summary.pcr ? summary.pcr.toFixed(2) : '—'}</p></div>
       <div className="rounded-xl border border-[#1e2e4f] bg-[#0d1527] p-4"><p className="text-xs text-slate-400">Directional read (OI only)</p><p className={'mt-1 text-xl font-black ' + (summary.bias === 'BULLISH' ? 'text-emerald-300' : summary.bias === 'BEARISH' ? 'text-rose-300' : 'text-amber-300')}>{summary.bias}</p></div>
     </div>
+
+    <section className="rounded-2xl border border-cyan-300/20 bg-[#0d1527] p-4 sm:p-5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div><p className="text-[10px] font-bold uppercase tracking-wider text-cyan-300">CSV EOD · Same-contract comparison</p><h2 className="mt-1 text-base font-black text-white">Previous Trading Day vs Latest · {selectedExpiry || 'Selected expiry'}</h2></div>
+        <span className="rounded-lg bg-[#080f1b] px-3 py-2 text-[10px] font-bold text-cyan-200">{selectedExpiryDailyComparison ? `${selectedExpiryDailyComparison.fromDate} → ${selectedExpiryDailyComparison.toDate}` : 'HISTORY REQUIRED'}</span>
+      </div>
+      {!selectedExpiryDailyComparison || !selectedExpiryDailyComparison.matched.length ? <p className="mt-3 text-xs text-amber-200">या expiry साठी दोन वेगवेगळ्या trading days चे समान contracts असलेले CSV snapshots आवश्यक आहेत. Partial CSV मधील नसलेले contracts OI घट म्हणून मोजले जाणार नाहीत.</p> : <>
+        <p className="mt-2 text-[10px] text-slate-400">फक्त दोन्ही snapshots मध्ये असलेले {selectedExpiryDailyComparison.matched.length} समान contracts compare केले आहेत. Missing rows मुळे खोटा OI drop दाखवला जाणार नाही.</p>
+        <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+          <div className="rounded-lg bg-[#080f1b] p-3"><p className="text-[10px] text-slate-400">PCR · Previous → Latest</p><p className="mt-1 text-sm font-black text-white">{selectedExpiryDailyComparison.previousPcr.toFixed(2)} → {selectedExpiryDailyComparison.pcr.toFixed(2)}</p><p className="text-[10px] text-slate-300">{(selectedExpiryDailyComparison.pcr - selectedExpiryDailyComparison.previousPcr) > 0 ? '+' : ''}{(selectedExpiryDailyComparison.pcr - selectedExpiryDailyComparison.previousPcr).toFixed(2)} change</p></div>
+          <div className="rounded-lg bg-[#080f1b] p-3"><p className="text-[10px] text-slate-400">CE OI · Net change</p><p className="mt-1 text-sm font-black text-rose-200">{fmt(selectedExpiryDailyComparison.ceOi)}</p><p className="text-[10px] text-slate-300">{selectedExpiryDailyComparison.ceOi - selectedExpiryDailyComparison.previousCeOi > 0 ? '+' : ''}{fmt(selectedExpiryDailyComparison.ceOi - selectedExpiryDailyComparison.previousCeOi)}</p></div>
+          <div className="rounded-lg bg-[#080f1b] p-3"><p className="text-[10px] text-slate-400">PE OI · Net change</p><p className="mt-1 text-sm font-black text-emerald-200">{fmt(selectedExpiryDailyComparison.peOi)}</p><p className="text-[10px] text-slate-300">{selectedExpiryDailyComparison.peOi - selectedExpiryDailyComparison.previousPeOi > 0 ? '+' : ''}{fmt(selectedExpiryDailyComparison.peOi - selectedExpiryDailyComparison.previousPeOi)}</p></div>
+          <div className="rounded-lg bg-[#080f1b] p-3"><p className="text-[10px] text-slate-400">NIFTY Spot change</p><p className="mt-1 text-sm font-black text-white">{fmt(selectedExpiryDailyComparison.previousSpot)} → {fmt(selectedExpiryDailyComparison.spot)}</p><p className="text-[10px] text-slate-300">{selectedExpiryDailyComparison.spot - selectedExpiryDailyComparison.previousSpot > 0 ? '+' : ''}{fmt(selectedExpiryDailyComparison.spot - selectedExpiryDailyComparison.previousSpot)} points</p></div>
+        </div>
+        <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-5">
+          <div className="rounded-lg bg-[#080f1b] p-2"><p className="text-[10px] text-slate-400">Long buildup</p><p className="font-bold text-emerald-200">{selectedExpiryDailyComparison.buildup.long}</p></div>
+          <div className="rounded-lg bg-[#080f1b] p-2"><p className="text-[10px] text-slate-400">Short buildup</p><p className="font-bold text-rose-200">{selectedExpiryDailyComparison.buildup.short}</p></div>
+          <div className="rounded-lg bg-[#080f1b] p-2"><p className="text-[10px] text-slate-400">Short covering</p><p className="font-bold text-sky-200">{selectedExpiryDailyComparison.buildup.covering}</p></div>
+          <div className="rounded-lg bg-[#080f1b] p-2"><p className="text-[10px] text-slate-400">Long unwinding</p><p className="font-bold text-amber-200">{selectedExpiryDailyComparison.buildup.unwinding}</p></div>
+          <div className="rounded-lg bg-[#080f1b] p-2"><p className="text-[10px] text-slate-400">No clear change</p><p className="font-bold text-slate-300">{selectedExpiryDailyComparison.buildup.unchanged}</p></div>
+        </div>
+      </>}
+      <p className="mt-2 text-[10px] text-slate-500">CSV EOD same-contract comparison; live signal नाही. PCR / buildup एकट्याने market direction किंवा BUY ची खात्री देत नाही.</p>
+    </section>
 
     <section className="rounded-2xl border border-sky-300/20 bg-[#0d1527] p-4 sm:p-5">
       <div className="flex flex-wrap items-center justify-between gap-2"><div><p className="text-[10px] font-bold uppercase tracking-wider text-sky-300">Positional history · Selected expiry</p><h2 className="mt-1 text-base font-black text-white">Multi-day PCR & OI Trend</h2></div><span className="rounded-lg bg-[#080f1b] px-3 py-2 text-[10px] font-bold text-sky-200">{pcrTrendSummary ? pcrTrendSummary.direction : 'WAITING FOR HISTORY'}</span></div>
