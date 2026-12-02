@@ -746,6 +746,22 @@ export const NiftyOptionsScannerView: React.FC = () => {
     const a = document.createElement('a'); a.href = url; a.download = 'moti-nifty-option-chain-template.csv'; a.click(); URL.revokeObjectURL(url);
   };
 
+  const downloadSelectedExpiryCsv = () => {
+    if (!chain.length || !selectedExpiry) return;
+    const headers = ['Expiry','Strike','OptionType','LTP','OI','ChangeOI','Volume','IV','BidPrice','AskPrice','UnderlyingValue'];
+    const values = chain.slice().sort((a,b) => a.strike - b.strike || a.type.localeCompare(b.type)).map(row =>
+      [row.expiry,row.strike,row.type,row.ltp,row.oi,row.changeOi ?? 0,row.volume,row.iv ?? '',row.bid ?? '',row.ask ?? '',row.spot]
+    );
+    const csv = [headers, ...values].map(line => line.map(value => {
+      const text = String(value ?? '');
+      return /[",\\n]/.test(text) ? '"' + text.replace(/"/g, '""') + '"' : text;
+    }).join(',')).join('\\r\\n');
+    const url = URL.createObjectURL(new Blob(['\\uFEFF' + csv], { type: 'text/csv;charset=utf-8' }));
+    const a = document.createElement('a');
+    a.href = url; a.download = 'moti-nifty-' + selectedExpiry + '-scanner-export.csv'; a.click();
+    URL.revokeObjectURL(url);
+  };
+
   const strategyLegs = useMemo(() => {
     const sorted = [...new Set(rangeRows.map(r => r.strike))].sort((a,b)=>a-b);
     if (!sorted.length) return [];
@@ -927,6 +943,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
               />
             </label>
             <button onClick={downloadTemplate} className="inline-flex items-center gap-2 rounded-xl border border-slate-600 px-4 py-3 text-xs font-bold text-slate-200 hover:bg-white/5"><Download className="h-4 w-4" /> CSV Template</button>
+            <button onClick={downloadSelectedExpiryCsv} disabled={!chain.length} className="inline-flex items-center gap-2 rounded-xl border border-cyan-300/30 px-4 py-3 text-xs font-bold text-cyan-100 hover:bg-cyan-300/10 disabled:cursor-not-allowed disabled:opacity-40"><Download className="h-4 w-4" /> Export Selected Expiry</button>
           </div>
           {uploadStatus && <p role="status" aria-live="polite" className="mt-3 break-words rounded-lg border border-cyan-300/20 bg-cyan-300/5 p-3 text-xs text-cyan-100">{uploadStatus}</p>}
           {csvValidation && <div className="mt-3 rounded-xl border border-cyan-300/20 bg-[#080f1b] p-3 text-xs text-slate-200">
