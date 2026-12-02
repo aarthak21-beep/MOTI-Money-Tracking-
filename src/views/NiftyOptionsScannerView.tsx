@@ -351,15 +351,17 @@ export const NiftyOptionsScannerView: React.FC = () => {
   const chain = selectedCsvRows;
   const analyticsRows = useMemo(() => csvRows.filter(row => expiries.includes(row.expiry)), [csvRows, expiries]);
   const oiIncreaseLeaders = useMemo(() => {
+    // Keep this leaderboard in lockstep with the expiry selected in Expiry Control Center.
+    // Never combine OI/volume across different expiries or historical upload dates.
     const grouped = new Map<string, { expiry: string; strike: number; type: 'CE' | 'PE'; oi: number; changeOi: number; volume: number; spot: number; source?: string; updatedAt?: string }>();
-    analyticsRows.forEach(row => {
+    chain.forEach(row => {
       const key = row.expiry + '|' + row.strike + '|' + row.type;
       const item = grouped.get(key) || { expiry: row.expiry, strike: row.strike, type: row.type, oi: 0, changeOi: 0, volume: 0, spot: row.spot, source: row.source, updatedAt: row.sourceUpdatedAt };
       item.oi += row.oi; item.changeOi += row.changeOi || 0; item.volume += row.volume || 0;
       grouped.set(key, item);
     });
     return Array.from(grouped.values()).filter(x => x.changeOi > 0).sort((a, b) => b.changeOi - a.changeOi).slice(0, 20);
-  }, [analyticsRows]);
+  }, [chain]);
   const selectedExpirySource = useMemo(() => {
     const timestamps = chain.map(r => r.sourceUpdatedAt || '').filter(Boolean).sort();
     const source = chain[0]?.source;
@@ -991,7 +993,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
     </section>
 
     <section className="rounded-2xl border border-emerald-300/20 bg-[#0d1820] p-4 sm:p-5">
-      <div className="flex flex-wrap items-center justify-between gap-2"><div><h2 className="text-sm font-bold text-white">Open Interest Increase · कुठे OI वाढत आहे?</h2><p className="mt-1 text-[11px] text-slate-400">Expiry + Strike नुसार uploaded NSE CSV मधील positive daily Change in OI. CE आणि PE वेगळे; contracts मध्ये.</p></div><span className="rounded-lg bg-amber-300/10 px-3 py-2 text-[10px] font-bold text-amber-200">CSV DATA ONLY</span></div>
+      <div className="flex flex-wrap items-center justify-between gap-2"><div><h2 className="text-sm font-bold text-white">Open Interest Increase · कुठे OI वाढत आहे?</h2><p className="mt-1 text-[11px] text-slate-400">Selected expiry: {selectedExpiry || 'Not selected'} · uploaded NSE CSV मधील positive daily Change in OI. CE आणि PE वेगळे; contracts मध्ये.</p></div><span className="rounded-lg bg-amber-300/10 px-3 py-2 text-[10px] font-bold text-amber-200">CSV DATA ONLY</span></div>
       {!oiIncreaseLeaders.length ? <p className="mt-3 text-xs text-amber-200">Positive OI Change उपलब्ध नाही. Latest NSE Option Chain CSV upload करा.</p> : <div className="mt-3 overflow-x-auto"><table className="w-full min-w-[720px] text-left text-xs"><thead className="text-[10px] uppercase text-slate-400"><tr><th className="px-3 py-2">Expiry</th><th className="px-3 py-2">Strike</th><th className="px-3 py-2">Option</th><th className="px-3 py-2">OI Increase</th><th className="px-3 py-2">Current OI</th><th className="px-3 py-2">Lots (OI Δ)</th><th className="px-3 py-2">Volume</th></tr></thead><tbody className="divide-y divide-[#1e2e3f]">{oiIncreaseLeaders.map(r => <tr key={r.expiry + r.strike + r.type}><td className="px-3 py-2">{r.expiry}</td><td className="px-3 py-2 font-bold text-white">{fmt(r.strike)}</td><td className={'px-3 py-2 font-bold ' + (r.type === 'CE' ? 'text-rose-300' : 'text-emerald-300')}>{r.type}</td><td className="px-3 py-2 font-bold text-emerald-300">+{fmt(r.changeOi)}</td><td className="px-3 py-2">{fmt(r.oi)}</td><td className="px-3 py-2">{fmt(r.changeOi / lotSize)}</td><td className="px-3 py-2">{fmt(r.volume)}</td></tr>)}</tbody></table></div>}
       <p className="mt-2 text-[10px] text-slate-500">CE OI वाढ म्हणजे call-side positioning; PE OI वाढ म्हणजे put-side positioning. फक्त OI वाढ म्हणजे bullish/bearish खात्री किंवा BUY signal नाही. Price + OI, premium, volume आणि liquidity सोबत तपासा.</p>
     </section>
