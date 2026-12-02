@@ -9,6 +9,7 @@ type OptionRow = {
 };
 const STORAGE_KEY = 'moti_nifty_options_chain_v1';
 const HISTORY_KEY = 'moti_nifty_options_history_v1';
+const indiaDateKey = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
 const FUTURES_EOD_KEY = 'moti_nifty_near_futures_eod_v1';
 type FuturesEodQuote = { price: number; expiry: string; tradeDate: string; updatedAt: string; source: 'NSE F&O BHAVCOPY' | 'MANUAL NSE F&O BHAVCOPY CSV UPLOAD' };
 const LIVE_DATA_MAX_AGE_MS = 3 * 60 * 1000; // Live scanner refreshes every minute; reject data older than three minutes.
