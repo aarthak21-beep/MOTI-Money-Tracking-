@@ -1382,7 +1382,7 @@ export default {
             continue;
           }
           const v = item.v;
-          const lastTradeAt = fyersEpochSeconds(v.tt ?? v.exch_feed_time ?? v.last_traded_time ?? v.ltt);
+          const lastTradeAt = fyersEpochSeconds(v.exch_feed_time ?? v.tt ?? v.last_traded_time ?? v.ltt);
           quotes[symbol] = {
             symbol,
             ltp: v.lp ?? null,
@@ -1418,8 +1418,8 @@ export default {
             const futureQuoteItem = (futureQuoteBody.d || []).find(item => item.n === contract.symbol || item.v?.symbol === contract.symbol);
             const futureQuote = futureQuoteItem?.v;
             const futureLastTradeAt = fyersEpochSeconds(
-              futureQuote?.tt ?? futureQuote?.exch_feed_time ?? futureQuote?.last_traded_time ?? futureQuote?.ltt ??
-              contract.tt ?? contract.exch_feed_time ?? contract.last_traded_time ?? contract.ltt
+              futureQuote?.exch_feed_time ?? futureQuote?.tt ?? futureQuote?.last_traded_time ?? futureQuote?.ltt ??
+              contract.exch_feed_time ?? contract.tt ?? contract.last_traded_time ?? contract.ltt
             );
             niftyFuture = {
               symbol: contract.symbol,
