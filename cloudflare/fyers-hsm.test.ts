@@ -43,6 +43,11 @@ test("parses NIFTY index exchange feed timestamp", () => {
   assert.equal(result?.symbol, "NSE:NIFTY50-INDEX");
   assert.equal(result?.exchFeedTime, 1796200000);
   assert.equal(result?.topic, "if|nse_cm|Nifty 50");
+  assert.equal(result?.ltpRaw, 2200000);
+  assert.equal(result?.prevCloseRaw, 2180000);
+  assert.equal(result?.multiplier, 100);
+  assert.equal(result?.precision, 2);
+  assert.equal(result!.ltpRaw! / (result!.multiplier * 10 ** result!.precision), 220);
 });
 
 test("parses a snapshot and following full update in one mixed feed frame", () => {
