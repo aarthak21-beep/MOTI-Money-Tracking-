@@ -827,8 +827,14 @@ export const NiftyOptionsScannerView: React.FC = () => {
             <p className="text-[10px] text-slate-400">{chain.length} contracts</p>
           </div>
         </div>
-        <div className="relative z-50 mt-4 flex gap-2 overflow-x-auto pb-2 [pointer-events:auto]">
-          {([{ id: 'next', label: 'Next Week' }, { id: 'two-weeks', label: '2 Weeks Ahead' }, { id: 'three-weeks', label: '3 Weeks Ahead' }, { id: 'four-weeks', label: '4 Weeks Ahead' }, { id: 'five-plus', label: '5+ Weeks Ahead' }] as const).map(g => ({ ...g, dates: expiries.filter(e => getExpiryBucket(e) === g.id) })).map(g => { const active = expiryGroup === g.id; return <button type="button" key={g.id} aria-pressed={active} onPointerDown={() => { setExpiryGroup(g.id); setExpiryChoice(g.dates[0] || ''); }} onClick={() => { setExpiryGroup(g.id); setExpiryChoice(g.dates[0] || ''); }} className={'relative z-50 shrink-0 cursor-pointer touch-manipulation select-none rounded-xl border px-3.5 py-2.5 text-[11px] font-extrabold transition-all [pointer-events:auto] ' + (active ? 'border-cyan-200 bg-cyan-300 text-[#061322] shadow-[0_0_20px_rgba(103,232,249,0.2)]' : 'border-white/10 bg-white/[0.04] text-slate-300 hover:border-cyan-300/40 hover:bg-cyan-300/10')}>{g.label}<span className="ml-2 rounded-md bg-black/15 px-1.5 py-0.5 opacity-80">{g.dates.length}</span></button>; })}
+        <div className="relative z-50 mt-4 max-w-sm [pointer-events:auto]">
+          <label className="block">
+            <span className="mb-1.5 block text-[10px] font-bold uppercase tracking-wider text-slate-400">Expiry week</span>
+            <select aria-label="Expiry week" value={expiryGroup} onChange={e => { const nextGroup = e.target.value as typeof expiryGroup; const nextDates = expiries.filter(date => getExpiryBucket(date) === nextGroup); setExpiryGroup(nextGroup); setExpiryChoice(nextDates[0] || ''); }} className="relative z-50 w-full cursor-pointer rounded-xl border border-cyan-300/40 bg-[#071321] px-3 py-3 text-sm font-bold text-white outline-none focus:border-cyan-200 focus:ring-2 focus:ring-cyan-300/20 [pointer-events:auto]">
+              {([{ id: 'next', label: 'Next Week' }, { id: 'two-weeks', label: '2 Weeks Ahead' }, { id: 'three-weeks', label: '3 Weeks Ahead' }, { id: 'four-weeks', label: '4 Weeks Ahead' }, { id: 'five-plus', label: '5+ Weeks Ahead' }] as const).map(g => { const count = expiries.filter(date => getExpiryBucket(date) === g.id).length; return <option key={g.id} value={g.id}>{g.label} · {count} expiry{count === 1 ? '' : 'ies'}</option>; })}
+            </select>
+          </label>
+        </div>
         </div>
         <div className="mt-3 grid gap-3 sm:grid-cols-[minmax(220px,0.8fr)_1.2fr]">
           <label className="block">
