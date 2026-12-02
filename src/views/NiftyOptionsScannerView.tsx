@@ -814,7 +814,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
       <div className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-[0.2em] text-cyan-300"><Activity className="h-4 w-4" /> MOTI · Separate Options Module</div>
       <h1 className="mt-3 text-2xl font-black text-white sm:text-3xl">NIFTY Options Positional Scanner</h1>
       <p className="mt-2 max-w-3xl text-sm text-slate-300">Positional Scanner · या आठवड्याची expiry वगळली आहे. पुढील 1, 2, 3 किंवा 4 आठवड्यांतील expiry स्वतंत्रपणे निवडा; त्यापुढील expiry 5+ Weeks मध्ये दिसेल. OI हे positioning data आहे; ते एकटे buy signal नाही.</p>
-      <div className="mt-5 overflow-hidden rounded-2xl border border-cyan-300/30 bg-gradient-to-br from-[#102c43] via-[#0c1b2e] to-[#10182b] p-4 shadow-[0_16px_50px_rgba(0,0,0,0.25)] sm:p-5">
+      <div className="relative isolate z-20 mt-5 overflow-hidden rounded-2xl border border-cyan-300/30 bg-gradient-to-br from-[#102c43] via-[#0c1b2e] to-[#10182b] p-4 shadow-[0_16px_50px_rgba(0,0,0,0.25)] sm:p-5">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <div className="flex items-center gap-2 text-[10px] font-black uppercase tracking-[0.2em] text-cyan-300"><CalendarClock className="h-4 w-4" /> Expiry Control Center</div>
@@ -827,8 +827,8 @@ export const NiftyOptionsScannerView: React.FC = () => {
             <p className="text-[10px] text-slate-400">{chain.length} contracts</p>
           </div>
         </div>
-        <div className="mt-4 flex gap-2 overflow-x-auto pb-1">
-          {([{ id: 'next', label: 'Next Week' }, { id: 'two-weeks', label: '2 Weeks Ahead' }, { id: 'three-weeks', label: '3 Weeks Ahead' }, { id: 'four-weeks', label: '4 Weeks Ahead' }, { id: 'five-plus', label: '5+ Weeks Ahead' }] as const).map(g => ({ ...g, dates: expiries.filter(e => getExpiryBucket(e) === g.id) })).filter(g => g.dates.length > 0).map(g => { const active = expiryGroup === g.id; return <button type="button" key={g.id} aria-pressed={active} onClick={() => { setExpiryGroup(g.id); setExpiryChoice(g.dates[0]); }} className={'relative z-10 shrink-0 cursor-pointer touch-manipulation rounded-xl border px-3.5 py-2.5 text-[11px] font-extrabold transition-all ' + (active ? 'border-cyan-200 bg-cyan-300 text-[#061322] shadow-[0_0_20px_rgba(103,232,249,0.2)]' : 'border-white/10 bg-white/[0.04] text-slate-300 hover:border-cyan-300/40 hover:bg-cyan-300/10')}>{g.label}<span className="ml-2 rounded-md bg-black/15 px-1.5 py-0.5 opacity-80">{g.dates.length}</span></button>; })}
+        <div className="relative z-50 mt-4 flex gap-2 overflow-x-auto pb-2 [pointer-events:auto]">
+          {([{ id: 'next', label: 'Next Week' }, { id: 'two-weeks', label: '2 Weeks Ahead' }, { id: 'three-weeks', label: '3 Weeks Ahead' }, { id: 'four-weeks', label: '4 Weeks Ahead' }, { id: 'five-plus', label: '5+ Weeks Ahead' }] as const).map(g => ({ ...g, dates: expiries.filter(e => getExpiryBucket(e) === g.id) })).filter(g => g.dates.length > 0).map(g => { const active = expiryGroup === g.id; return <button type="button" key={g.id} aria-pressed={active} onPointerDown={() => { setExpiryGroup(g.id); setExpiryChoice(g.dates[0]); }} onClick={() => { setExpiryGroup(g.id); setExpiryChoice(g.dates[0]); }} className={'relative z-50 shrink-0 cursor-pointer touch-manipulation select-none rounded-xl border px-3.5 py-2.5 text-[11px] font-extrabold transition-all [pointer-events:auto] ' + (active ? 'border-cyan-200 bg-cyan-300 text-[#061322] shadow-[0_0_20px_rgba(103,232,249,0.2)]' : 'border-white/10 bg-white/[0.04] text-slate-300 hover:border-cyan-300/40 hover:bg-cyan-300/10')}>{g.label}<span className="ml-2 rounded-md bg-black/15 px-1.5 py-0.5 opacity-80">{g.dates.length}</span></button>; })}
         </div>
         <div className="mt-3 grid gap-3 sm:grid-cols-[minmax(220px,0.8fr)_1.2fr]">
           <label className="block">
