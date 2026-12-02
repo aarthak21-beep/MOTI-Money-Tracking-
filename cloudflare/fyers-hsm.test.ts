@@ -8,6 +8,7 @@ import {
   buildFyersHsmModeFrame,
   buildFyersHsmSubscribeFrame,
   resolveFyersNiftyHsmToken,
+  parseFyersHsmAcknowledgement,
   FYERS_HSM_PING_FRAME,
 } from "./fyers-hsm.ts";
 
@@ -175,4 +176,17 @@ test("accumulator rejects invalid updates without changing snapshot", async () =
   assert.throws(() => applyFyersNiftyIndexFullUpdate(snapshot, { topicId: 7, exchFeedTime: 0 }), /timestamp/);
   assert.throws(() => applyFyersNiftyIndexFullUpdate(snapshot, { topicId: 7, ltpRaw: 1.5 }), /LTP/);
   assert.equal(snapshot.exchFeedTime, 1796200000);
+});
+
+test("parses FYERS HSM AUTH and SUBSCRIBE acknowledgements", () => {
+  const ack = (type: number, status: string) => {
+    const value = [...new TextEncoder().encode(status)];
+    const body = [type, 0, 0, 1, 1, ...u16(value.length), ...value];
+    return new Uint8Array([...u16(body.length), ...body]);
+  };
+  assert.deepEqual(parseFyersHsmAcknowledgement(ack(1, "K"), 1), { ok: true, status: "K" });
+  assert.deepEqual(parseFyersHsmAcknowledgement(ack(4, "K"), 4), { ok: true, status: "K" });
+  assert.deepEqual(parseFyersHsmAcknowledgement(ack(1, "N"), 1), { ok: false, status: "N" });
+  assert.deepEqual(parseFyersHsmAcknowledgement(ack(4, "K"), 1), { ok: false, status: "unexpected-message-type" });
+  assert.throws(() => parseFyersHsmAcknowledgement(ack(1, "K").slice(0, 8), 1));
 });
