@@ -11,6 +11,9 @@ import {
   parseFyersHsmAcknowledgement,
   applyFyersNiftyIndexFullUpdate,
   FYERS_HSM_PING_FRAME,
+  FYERS_HSM_NIFTY_CHANNEL,
+  buildFyersNiftyHsmModeFrame,
+  buildFyersNiftyHsmSubscribeFrame,
 } from "./fyers-hsm.ts";
 
 function u16(n: number): number[] { return [(n >>> 8) & 255, n & 255]; }
@@ -121,6 +124,15 @@ test("builds SDK-compatible authentication frame with HSM key only", () => {
 test("builds full-mode frame with little-endian channel bitset", () => {
   const frame = buildFyersHsmModeFrame(11, "F");
   assert.deepEqual([...frame], [0, 17, 12, 2, 1, 0, 8, 0, 8, 0, 0, 0, 0, 0, 0, 2, 0, 1, 70]);
+});
+
+test("uses the official SDK NIFTY channel 11 for mode and subscription frames", () => {
+  assert.equal(FYERS_HSM_NIFTY_CHANNEL, 11);
+  const mode = buildFyersNiftyHsmModeFrame("F");
+  assert.deepEqual([...mode.slice(7, 15)], [0, 8, 0, 0, 0, 0, 0, 0]);
+  assert.equal(mode[18], 70);
+  const subscribe = buildFyersNiftyHsmSubscribeFrame(["if|nse_cm|Nifty 50"]);
+  assert.equal(subscribe[subscribe.length - 1], 11);
 });
 
 test("builds NIFTY index subscribe frame and ping", () => {
