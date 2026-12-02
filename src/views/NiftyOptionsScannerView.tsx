@@ -835,7 +835,6 @@ export const NiftyOptionsScannerView: React.FC = () => {
             </select>
           </label>
         </div>
-        </div>
         <div className="mt-3 grid gap-3 sm:grid-cols-[minmax(220px,0.8fr)_1.2fr]">
           <label className="block">
             <span className="mb-1.5 block text-[10px] font-bold uppercase tracking-wider text-slate-400">Choose exact expiry</span>
