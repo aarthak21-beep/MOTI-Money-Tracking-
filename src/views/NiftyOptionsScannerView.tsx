@@ -554,7 +554,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
     const age = liveFreshnessNow - new Date(r.sourceUpdatedAt).getTime();
     return Number.isFinite(age) && age >= 0 && age <= LIVE_DATA_MAX_AGE_MS;
   }), [rows, liveFreshnessNow]);
-  // Use the latest Cloud EOD archive as the after-hours fallback. Never relabel it as live.
+  // Keep archived EOD rows separate; they may inform expiry choices but never populate the live chain.
   const archivedRows = useMemo(() => {
     const latestByExpiry = new Map<string, DailySnapshot>();
     for (const snapshot of [...history].filter(item => item.date <= todayKey).sort((a, b) => a.date.localeCompare(b.date))) {
@@ -599,15 +599,9 @@ export const NiftyOptionsScannerView: React.FC = () => {
   selectedExpiryForLiveRef.current = selectedExpiry;
   const selectedLiveRows = useMemo(() => freshLiveRows.filter(r => r.expiry === selectedExpiry), [freshLiveRows, selectedExpiry]);
   const selectedArchivedRows = useMemo(() => archivedRows.filter(r => r.expiry === selectedExpiry), [archivedRows, selectedExpiry]);
-  // Prefer fresh FYERS rows; otherwise show the latest archived EOD rows with their original timestamp/source.
-  const chain = selectedLiveRows.length ? selectedLiveRows : selectedArchivedRows;
-  const analyticsRows = useMemo(() => {
-    const liveExpirySet = new Set(freshLiveRows.map(row => row.expiry));
-    return [
-      ...freshLiveRows.filter(row => expiries.includes(row.expiry)),
-      ...archivedRows.filter(row => expiries.includes(row.expiry) && !liveExpirySet.has(row.expiry))
-    ];
-  }, [freshLiveRows, archivedRows, expiries]);
+  // LIVE scanner is strictly live-only: never substitute EOD/archive rows when FYERS is stale or unavailable.
+  const chain = selectedLiveRows;
+  const analyticsRows = freshLiveRows.filter(row => expiries.includes(row.expiry));
   const oiIncreaseLeaders = useMemo(() => {
     const grouped = new Map<string, { expiry: string; strike: number; type: 'CE' | 'PE'; oi: number; changeOi: number; volume: number; spot: number; source?: string; updatedAt?: string }>();
     analyticsRows.forEach(row => {
