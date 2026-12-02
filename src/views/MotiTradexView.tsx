@@ -16,12 +16,12 @@ const csvNormalize = (value: string) => value.toLowerCase().replace(/[^a-z0-9]/g
 const csvNumber = (value?: string) => { if (!value || ['-', '—'].includes(value.trim())) return 0; const n = Number(value.replace(/[,₹%\s]/g, '').replace(/[()]/g, '')); return Number.isFinite(n) ? n : 0; };
 const csvDate = (value: string) => { const v=value.trim(); if (/^\d{4}-\d{2}-\d{2}$/.test(v)) return v; const m=v.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})$/); if(m) return m[3]+'-'+m[2].padStart(2,'0')+'-'+m[1].padStart(2,'0'); const n=v.match(/^(\d{1,2})[-/ ]([A-Za-z]{3})[-/ ](\d{4})$/); if(n){const months:Record<string,string>={jan:'01',feb:'02',mar:'03',apr:'04',may:'05',jun:'06',jul:'07',aug:'08',sep:'09',oct:'10',nov:'11',dec:'12'};const mm=months[n[2].toLowerCase()];if(mm)return n[3]+'-'+mm+'-'+n[1].padStart(2,'0');} return ''; };
 const csvSplit = (line: string) => { const out:string[]=[]; let value='',quoted=false; for(let i=0;i<line.length;i++){const c=line[i];if(c==='"'){if(quoted&&line[i+1]==='"'){value+='"';i++;}else quoted=!quoted;}else if(c===','&&!quoted){out.push(value.trim());value='';}else value+=c;}out.push(value.trim());return out; };
-const parseNseTradexCsv = (rawText:string, filename:string):OptionChainData => {
+const parseNseTradexCsv = (rawText:string, filename:string, selectedExpiry:string):OptionChainData => {
  const lines=rawText.replace(/^\uFEFF/,'').replace(/\0/g,'').split(/\r\n|\n|\r/).filter(line=>line.trim()); if(lines.length<3) throw new Error('NSE Option Chain CSV मध्ये rows उपलब्ध नाहीत.');
  const headers=csvSplit(lines[1]).map(csvNormalize); const indexes=(key:string)=>headers.map((h,i)=>h===key?i:-1).filter(i=>i>=0);
  const strikeIndex=headers.indexOf('strike'); const expiryIndex=headers.findIndex(h=>h==='expirydate'||h==='expiry'); const oi=indexes('oi'); const coi=['chnginoi','changeinoi','chginoi'].flatMap(k=>indexes(k)).sort((a,b)=>a-b); const volume=indexes('volume'); const iv=indexes('iv'); const ltp=indexes('ltp'); const chng=indexes('chng').length?indexes('chng'):indexes('change'); const bid=indexes('bidprice'); const ask=indexes('askprice');
  if(strikeIndex<0||ltp.length<2||oi.length<2||coi.length<2||volume.length<2||iv.length<2||chng.length<2) throw new Error('हा NSE Option Chain CSV format ओळखता आला नाही. NSE Option Chain मधील Download (.csv) वापरा.');
- const fm=filename.match(/(\d{1,2})[-_ ]([A-Za-z]{3})[-_ ](\d{4})/); const months:Record<string,string>={jan:'01',feb:'02',mar:'03',apr:'04',may:'05',jun:'06',jul:'07',aug:'08',sep:'09',oct:'10',nov:'11',dec:'12'}; const fallbackExpiry=fm&&months[fm[2].toLowerCase()]?fm[3]+'-'+months[fm[2].toLowerCase()]+'-'+fm[1].padStart(2,'0'):'';
+ const fm=filename.match(/(\d{1,2})[-_ ]([A-Za-z]{3})[-_ ](\d{4})/); const months:Record<string,string>={jan:'01',feb:'02',mar:'03',apr:'04',may:'05',jun:'06',jul:'07',aug:'08',sep:'09',oct:'10',nov:'11',dec:'12'}; const fallbackExpiry=selectedExpiry || (fm&&months[fm[2].toLowerCase()]?fm[3]+'-'+months[fm[2].toLowerCase()]+'-'+fm[1].padStart(2,'0'):'');
  const chain:NonNullable<OptionChainData['optionsChain']>=[];
  for(const line of lines.slice(2)){const c=csvSplit(line),strike_price=csvNumber(c[strikeIndex]);const exp=expiryIndex>=0?csvDate(c[expiryIndex]||'')||fallbackExpiry:fallbackExpiry;if(!(strike_price>0)||!exp)continue;const ce=csvNumber(c[ltp[0]]),pe=csvNumber(c[ltp[ltp.length-1]]);
  if(ce>0)chain.push({strike_price,option_type:'CE',expiry:exp,ltp:ce,ltpch:csvNumber(c[chng[0]]),oi:csvNumber(c[oi[0]]),oich:csvNumber(c[coi[0]]),volume:csvNumber(c[volume[0]]),bid:bid.length?csvNumber(c[bid[0]]):undefined,ask:ask.length?csvNumber(c[ask[0]]):undefined,greeks:{iv:csvNumber(c[iv[0]])}});
@@ -62,11 +62,12 @@ export const MotiTradexView: React.FC = () => {
   const [currentPrice, setCurrentPrice] = useState('');
   
   const [optionExpiry, setOptionExpiry] = useState('');
+  const [uploadExpiry, setUploadExpiry] = useState('');
   const [optionChain, setOptionChain] = useState<OptionChainData | null>(() => { try { return JSON.parse(localStorage.getItem(TRADEX_CHAIN_KEY) || 'null') as OptionChainData | null; } catch { return null; } });
   const [optionChainUpdatedAt, setOptionChainUpdatedAt] = useState<string | null>(() => localStorage.getItem(TRADEX_CHAIN_KEY + '_updated_at'));
   const [optionChainError, setOptionChainError] = useState('');
   const optionChainFileRef = useRef<HTMLInputElement>(null);
-  const importNseOptionChain = async (file: File) => { try { const parsed=parseNseTradexCsv(await file.text(),file.name); const updatedAt=new Date().toISOString(); setOptionChain(parsed);setOptionChainUpdatedAt(updatedAt);setOptionChainError('');setOptionExpiry(parsed.expiryData?.[0]?.expiry||'');localStorage.setItem(TRADEX_CHAIN_KEY,JSON.stringify(parsed));localStorage.setItem(TRADEX_CHAIN_KEY+'_updated_at',updatedAt); } catch(error) {setOptionChainError(error instanceof Error?error.message:'NSE CSV import अयशस्वी.');} finally {if(optionChainFileRef.current)optionChainFileRef.current.value='';} };
+  const importNseOptionChain = async (file: File) => { try { const parsed=parseNseTradexCsv(await file.text(),file.name,uploadExpiry); const updatedAt=new Date().toISOString(); setOptionChain(parsed);setOptionChainUpdatedAt(updatedAt);setOptionChainError('');setOptionExpiry(parsed.expiryData?.[0]?.expiry||'');localStorage.setItem(TRADEX_CHAIN_KEY,JSON.stringify(parsed));localStorage.setItem(TRADEX_CHAIN_KEY+'_updated_at',updatedAt); } catch(error) {setOptionChainError(error instanceof Error?error.message:'NSE CSV import अयशस्वी.');} finally {if(optionChainFileRef.current)optionChainFileRef.current.value='';} };
   const [paperPrefillNote, setPaperPrefillNote] = useState('');
   const [tradeFilter, setTradeFilter] = useState<'ALL' | 'OPEN' | 'CLOSED'>('ALL');
   const [tradeSearch, setTradeSearch] = useState('');
@@ -282,7 +283,7 @@ export const MotiTradexView: React.FC = () => {
       <div><h2 className="text-sm font-bold text-white">NSE Option Chain · CSV Import</h2>
         <p className="mt-1 text-xs text-slate-400">NSE website वरून NIFTY Option Chain → Download (.csv) करून इथे upload करा. Data या browser मध्ये save राहील; live refresh नाही.</p></div>
       <div className="mt-4 flex flex-wrap items-end gap-4"><div className="flex flex-wrap items-center gap-2">
-        <input ref={optionChainFileRef} type="file" accept=".csv,text/csv" onChange={e => { const file=e.target.files?.[0]; if(file) void importNseOptionChain(file); }} className="max-w-[220px] text-xs text-slate-300 file:mr-2 file:rounded-lg file:border-0 file:bg-cyan-300 file:px-3 file:py-2 file:text-xs file:font-bold file:text-slate-950" aria-label="Upload NSE Option Chain CSV" />
+        <input type="date" aria-label="CSV expiry date" value={uploadExpiry} onChange={e=>setUploadExpiry(e.target.value)} className="rounded-lg border border-slate-700 bg-[#080f1b] px-3 py-2 text-xs text-white" /><input ref={optionChainFileRef} type="file" accept=".csv,text/csv" onChange={e => { const file=e.target.files?.[0]; if(file) void importNseOptionChain(file); }} className="max-w-[220px] text-xs text-slate-300 file:mr-2 file:rounded-lg file:border-0 file:bg-cyan-300 file:px-3 file:py-2 file:text-xs file:font-bold file:text-slate-950" aria-label="Upload NSE Option Chain CSV" />
         <a href="https://www.nseindia.in/option-chain" target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 rounded-lg border border-cyan-300/30 px-3 py-2 text-xs font-semibold text-cyan-200"><Upload className="h-3 w-3"/>NSE Option Chain</a>
       </div><div>
         <label htmlFor="moti-option-expiry" className="mb-2 block text-[11px] font-semibold uppercase tracking-wide text-slate-400">Expiry Date</label>
@@ -297,7 +298,7 @@ export const MotiTradexView: React.FC = () => {
       </div>}
       {optionChainError && <p role="alert" className="mt-3 text-xs text-rose-300">{optionChainError}</p>}
       {optionChainUpdatedAt && <p className="mt-3 text-[11px] text-slate-500">CSV uploaded: {new Date(optionChainUpdatedAt).toLocaleString('en-IN')} · NSE source · historical/reference only</p>}
-      {!optionChain && !optionChainError && !optionChainCacheChecked ? <p className="mt-4 text-xs text-slate-500">NSE Option Chain CSV upload करा.</p> : null}
+      {!optionChain && !optionChainError && !optionChainCacheChecked ? <p className="mt-4 text-xs text-slate-500">NSE Option Chain CSV upload करा. Expiry column/filename मध्ये नसेल तर upload आधी expiry date निवडा.</p> : null}
       {!optionChain && !optionChainError && optionChainCacheChecked ? <p className="mt-4 text-xs text-amber-300">अजून NSE Option Chain CSV upload केलेली नाही.</p> : null}
       {optionChain?.optionsChain && <div className="mt-4 overflow-x-auto"><table className="w-full min-w-[1050px] text-right text-[11px]">
         <thead className="text-slate-400"><tr>
