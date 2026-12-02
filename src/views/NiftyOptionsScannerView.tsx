@@ -626,7 +626,49 @@ export const NiftyOptionsScannerView: React.FC = () => {
     if (!file) return;
     setLoading(true); setError(''); setMessage('');
     try {
-      const lines = csvLines(await file.text());
+      let csvText = '';
+      if (/\.zip$/i.test(file.name) || file.type === 'application/zip' || file.type === 'application/x-zip-compressed') {
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+        let eocd = -1;
+        for (let p = bytes.length - 22; p >= Math.max(0, bytes.length - 65557); p--) {
+          if (view.getUint32(p, true) === 0x06054b50) { eocd = p; break; }
+        }
+        if (eocd < 0) throw new Error('ZIP file वाचता आली नाही: ZIP directory सापडली नाही.');
+        const entryCount = view.getUint16(eocd + 10, true);
+        let cursor = view.getUint32(eocd + 16, true);
+        let csvEntry: { name: string; method: number; compressedSize: number; localOffset: number } | null = null;
+        for (let n = 0; n < entryCount; n++) {
+          if (view.getUint32(cursor, true) !== 0x02014b50) break;
+          const method = view.getUint16(cursor + 10, true);
+          const compressedSize = view.getUint32(cursor + 20, true);
+          const nameLength = view.getUint16(cursor + 28, true);
+          const extraLength = view.getUint16(cursor + 30, true);
+          const commentLength = view.getUint16(cursor + 32, true);
+          const localOffset = view.getUint32(cursor + 42, true);
+          const name = new TextDecoder().decode(bytes.slice(cursor + 46, cursor + 46 + nameLength));
+          if (/\.csv$/i.test(name) && !name.endsWith('/')) {
+            csvEntry = { name, method, compressedSize, localOffset };
+            if (/bhav|fo|deriv/i.test(name)) break;
+          }
+          cursor += 46 + nameLength + extraLength + commentLength;
+        }
+        if (!csvEntry) throw new Error('या ZIP मध्ये CSV फाइल सापडली नाही.');
+        const local = csvEntry.localOffset;
+        if (view.getUint32(local, true) !== 0x04034b50) throw new Error('ZIP मधील CSV entry योग्य नाही.');
+        const dataStart = local + 30 + view.getUint16(local + 26, true) + view.getUint16(local + 28, true);
+        const compressed = bytes.slice(dataStart, dataStart + csvEntry.compressedSize);
+        let csvBytes: Uint8Array;
+        if (csvEntry.method === 0) csvBytes = compressed;
+        else if (csvEntry.method === 8) {
+          const stream = new Blob([compressed]).stream().pipeThrough(new DecompressionStream('deflate-raw' as CompressionFormat));
+          csvBytes = new Uint8Array(await new Response(stream).arrayBuffer());
+        } else throw new Error(`ZIP compression method ${csvEntry.method} supported नाही.`);
+        csvText = new TextDecoder('utf-8').decode(csvBytes);
+      } else {
+        csvText = await file.text();
+      }
+      const lines = csvLines(csvText);
       if (lines.length < 2) throw new Error('NSE F&O Bhavcopy CSV रिकामी आहे.');
       const headers = splitCsvLine(lines[0]).map(normalize);
       const idx = (...keys: string[]) => headers.findIndex(h => keys.includes(h));
@@ -916,11 +958,11 @@ export const NiftyOptionsScannerView: React.FC = () => {
             </label>
             <button onClick={downloadTemplate} className="inline-flex items-center gap-2 rounded-xl border border-slate-600 px-4 py-3 text-xs font-bold text-slate-200 hover:bg-white/5"><Download className="h-4 w-4" /> CSV Template</button>
           </div>
-          <p className="mt-2 text-[10px] text-slate-500">NSE Option Chain CSV मधून NIFTY 50 Underlying Value मिळेल. Futures भाव Option Chain CSV मध्ये नसतो; त्यासाठी NSE F&O Bhavcopy CSV मधील FUTIDX / NIFTY / जवळची expiry / Close वापरली जाते. दोन्ही भाव EOD आहेत, LIVE नाहीत.</p>
+          <p className="mt-2 text-[10px] text-slate-500">NSE Option Chain CSV मधून NIFTY 50 Underlying Value मिळेल. Futures भाव Option Chain CSV मध्ये नसतो; त्यासाठी NSE F&O Bhavcopy ZIP किंवा CSV मधील FUTIDX / NIFTY / जवळची expiry / Close वापरली जाते. दोन्ही भाव EOD आहेत, LIVE नाहीत.</p>
           <div className="mt-3 flex flex-wrap items-center gap-2">
             <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-amber-300/40 px-4 py-3 text-xs font-bold text-amber-100 hover:bg-amber-300/10">
-              <Upload className="h-4 w-4" /> {loading ? 'Reading CSV...' : 'Import NSE F&O Bhavcopy (Futures)'}
-              <input type="file" accept=".csv,text/csv" className="hidden" disabled={loading} onChange={e => { void handleFuturesBhavcopyUpload(e.target.files?.[0]); e.currentTarget.value = ''; }} />
+              <Upload className="h-4 w-4" /> {loading ? 'Reading CSV...' : 'Import NSE F&O Bhavcopy ZIP / CSV'}
+              <input type="file" accept=".csv,.zip,text/csv,application/zip,application/x-zip-compressed" className="hidden" disabled={loading} onChange={e => { void handleFuturesBhavcopyUpload(e.target.files?.[0]); e.currentTarget.value = ''; }} />
             </label>
             {futuresEodQuote && <span className="text-[10px] text-slate-400">Saved FUT: ₹{fmt(futuresEodQuote.price)} · {futuresEodQuote.expiry} · {futuresEodQuote.tradeDate}</span>}
           </div>
