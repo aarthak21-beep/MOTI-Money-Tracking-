@@ -531,7 +531,7 @@ export const MotiTradexView: React.FC = () => {
           </div>;
         })}
       </div>
-      {quoteError && !Object.values(indexQuotes).some((q: any) => q.error === quoteError) && <p role="alert" className="mt-3 text-xs text-rose-300">{quoteError}</p>}
+      {quoteError && !Object.values(indexQuotes).some((q: any) => q.error && quoteError.includes(q.error)) && <p role="alert" className="mt-3 text-xs text-rose-300">{quoteError}</p>}
       {quoteUpdatedAt && <p className="mt-3 text-[11px] text-slate-500">Last checked: {new Date(quoteUpdatedAt).toLocaleString('en-IN')} · Auto refresh: 60 sec</p>}
     </section>
 
