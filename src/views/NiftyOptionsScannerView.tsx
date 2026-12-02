@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { loadScannerData, saveScannerData, deleteScannerData, loadNiftyOptionsHistory, saveNiftyOptionsSnapshot, loadNiftyFuturesEod } from '../services/cloudScannerStorage';
+import { loadScannerData, saveScannerData, deleteScannerData, loadNiftyOptionsHistory, saveNiftyOptionsSnapshot, loadNiftyFuturesEod, saveNiftyFuturesEod } from '../services/cloudScannerStorage';
 import { Activity, Upload, Download, AlertTriangle, CalendarClock } from 'lucide-react';
 
 type OptionRow = {
@@ -10,7 +10,7 @@ type OptionRow = {
 const STORAGE_KEY = 'moti_nifty_options_chain_v1';
 const HISTORY_KEY = 'moti_nifty_options_history_v1';
 const FUTURES_EOD_KEY = 'moti_nifty_near_futures_eod_v1';
-type FuturesEodQuote = { price: number; expiry: string; tradeDate: string; updatedAt: string; source: 'NSE F&O BHAVCOPY' };
+type FuturesEodQuote = { price: number; expiry: string; tradeDate: string; updatedAt: string; source: 'NSE F&O BHAVCOPY' | 'MANUAL NSE F&O BHAVCOPY CSV UPLOAD' };
 const LIVE_DATA_MAX_AGE_MS = 3 * 60 * 1000; // Live scanner refreshes every minute; reject data older than three minutes.
 // NSE F&O holidays 2026 (NSE circular NSE/FAOP/71777). Update when the next
 // official calendar is published; Worker also accepts NSE_FO_HOLIDAYS override.
@@ -672,14 +672,15 @@ export const NiftyOptionsScannerView: React.FC = () => {
         const price = number(cells[closeIdx] || '');
         const tradeDate = dateIdx >= 0 ? parseDate(cells[dateIdx] || '') : todayKey;
         return { instrument, symbol, expiry, price, tradeDate };
-      }).filter(x => (x.instrument === 'IDF' || x.instrument === 'FUTIDX' || x.instrument === 'FUTURE' || x.instrument === 'FUTURES') && x.symbol === 'NIFTY' && x.expiry >= todayKey && x.price > 0)
+      }).filter(x => (x.instrument === 'IDF' || x.instrument === 'FUTIDX' || x.instrument === 'FUTURE' || x.instrument === 'FUTURES') && x.symbol === 'NIFTY' && x.expiry >= (x.tradeDate || todayKey) && x.price > 0)
         .sort((a, b) => a.expiry.localeCompare(b.expiry));
       if (!candidates.length) throw new Error('या Bhavcopy मध्ये पुढील expiry चा NIFTY FUTIDX contract सापडला नाही.');
       const selected = candidates[0];
       const quote: FuturesEodQuote = { price: selected.price, expiry: selected.expiry, tradeDate: selected.tradeDate || todayKey, updatedAt: new Date().toISOString(), source: 'NSE F&O BHAVCOPY' };
+      await saveNiftyFuturesEod(quote);
       localStorage.setItem(FUTURES_EOD_KEY, JSON.stringify(quote));
       setFuturesEodQuote(quote);
-      setMessage(`NIFTY Near-Month FUT ₹${fmt(quote.price)} save झाला · Expiry ${quote.expiry} · ${quote.tradeDate}. हा EOD Close आहे, live नाही.`);
+      setMessage(`NIFTY Near-Month FUT ₹${fmt(quote.price)} D1 मध्ये save झाला · Expiry ${quote.expiry} · ${quote.tradeDate}. हा EOD Close आहे, live नाही.`);
     } catch (e) { setError(e instanceof Error ? e.message : 'NSE F&O Bhavcopy वाचता आला नाही.'); }
     finally { setLoading(false); }
   };
