@@ -93,9 +93,9 @@ test("returns null for a valid snapshot of a different symbol", () => {
   assert.equal(parseFyersNiftyIndexSnapshot(replacement), null);
 });
 
-test("rejects unsupported HSM record types rather than guessing their layout", () => {
+test("rejects unsupported lite HSM record types rather than guessing their layout", () => {
   const unsupported = frame();
-  unsupported[9] = 85;
+  unsupported[9] = 76;
   assert.throws(() => parseFyersNiftyIndexSnapshot(unsupported), /Unsupported HSM record type/);
 });
 
