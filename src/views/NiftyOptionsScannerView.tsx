@@ -259,6 +259,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
   const [lotSize, setLotSize] = useState(65);
   const [expiryChoice, setExpiryChoice] = useState('');
   const [expiryGroup, setExpiryGroup] = useState<'next' | 'two-weeks' | 'three-weeks' | 'four-weeks' | 'five-plus'>('next');
+  const [expiryMenuOpen, setExpiryMenuOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [strategyType, setStrategyType] = useState<'BULL_CALL_SPREAD' | 'BEAR_PUT_SPREAD' | 'IRON_CONDOR'>('BULL_CALL_SPREAD');
   const [strategyWidth, setStrategyWidth] = useState(100);
@@ -842,13 +843,15 @@ export const NiftyOptionsScannerView: React.FC = () => {
             <p className="text-[10px] text-slate-400">{chain.length} contracts</p>
           </div>
         </div>
-        <div className="mt-4 max-w-sm">
-          <label className="block">
-            <span className="mb-1.5 block text-[10px] font-bold uppercase tracking-wider text-slate-400">Expiry week</span>
-            <select aria-label="Expiry week" value={expiryGroup} onChange={e => { const nextGroup = e.target.value as typeof expiryGroup; const nextDates = expiries.filter(date => getExpiryBucket(date) === nextGroup); setExpiryGroup(nextGroup); setExpiryChoice(nextDates[0] || ''); }} className="w-full cursor-pointer rounded-xl border border-cyan-300/40 bg-[#071321] px-3 py-3 text-sm font-bold text-white outline-none focus:border-cyan-200 focus:ring-2 focus:ring-cyan-300/20">
-              {([{ id: 'next', label: 'Next Week' }, { id: 'two-weeks', label: '2 Weeks Ahead' }, { id: 'three-weeks', label: '3 Weeks Ahead' }, { id: 'four-weeks', label: '4 Weeks Ahead' }, { id: 'five-plus', label: '5+ Weeks Ahead' }] as const).map(g => { const count = expiries.filter(date => getExpiryBucket(date) === g.id).length; return <option key={g.id} value={g.id}>{g.label} · {count} expiry{count === 1 ? '' : 'ies'}</option>; })}
-            </select>
-          </label>
+        <div className="relative z-30 mt-4 max-w-sm">
+          <span className="mb-1.5 block text-[10px] font-bold uppercase tracking-wider text-slate-400">Expiry week</span>
+          <button type="button" aria-label="Choose expiry week" aria-expanded={expiryMenuOpen} onClick={() => setExpiryMenuOpen(open => !open)} className="flex w-full items-center justify-between rounded-xl border border-cyan-300/50 bg-[#071321] px-3 py-3 text-left text-sm font-bold text-white shadow-lg outline-none hover:border-cyan-200 focus:border-cyan-200 focus:ring-2 focus:ring-cyan-300/30">
+            <span>{([{ id: 'next', label: 'Next Week' }, { id: 'two-weeks', label: '2 Weeks Ahead' }, { id: 'three-weeks', label: '3 Weeks Ahead' }, { id: 'four-weeks', label: '4 Weeks Ahead' }, { id: 'five-plus', label: '5+ Weeks Ahead' }] as const).find(g => g.id === expiryGroup)?.label}</span>
+            <span aria-hidden="true" className="ml-3 text-cyan-200">▾</span>
+          </button>
+          {expiryMenuOpen && <div role="listbox" aria-label="Expiry week options" className="absolute left-0 right-0 top-full z-50 mt-2 overflow-hidden rounded-xl border border-cyan-300/40 bg-[#071321] shadow-2xl">
+            {([{ id: 'next', label: 'Next Week' }, { id: 'two-weeks', label: '2 Weeks Ahead' }, { id: 'three-weeks', label: '3 Weeks Ahead' }, { id: 'four-weeks', label: '4 Weeks Ahead' }, { id: 'five-plus', label: '5+ Weeks Ahead' }] as const).map(g => { const count = selectorExpiries.filter(date => getExpiryBucket(date) === g.id).length; return <button type="button" role="option" aria-selected={expiryGroup === g.id} key={g.id} onClick={() => { const nextDates = selectorExpiries.filter(date => getExpiryBucket(date) === g.id); setExpiryGroup(g.id); setExpiryChoice(nextDates[0] || ''); setExpiryMenuOpen(false); }} className={'flex w-full items-center justify-between px-3 py-3 text-left text-sm font-semibold hover:bg-cyan-300/15 focus:bg-cyan-300/15 focus:outline-none ' + (expiryGroup === g.id ? 'bg-cyan-300/10 text-cyan-200' : 'text-white')}><span>{g.label}</span><span className="text-xs text-slate-400">{count} expiry{count === 1 ? '' : 'ies'}</span></button>; })}
+          </div>}
         </div>
         <div className="mt-3 grid gap-3 sm:grid-cols-[minmax(220px,0.8fr)_1.2fr]">
           <label className="block">
