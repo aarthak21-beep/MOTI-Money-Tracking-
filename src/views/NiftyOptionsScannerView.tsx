@@ -398,6 +398,8 @@ export const NiftyOptionsScannerView: React.FC = () => {
     return { ceOi, peOi, ceChg, peChg, pcr, bias, spot };
   }, [chain]);
   const rangeRows = useMemo(() => chain.filter(r => r.strike >= summary.spot - 600 && r.strike <= summary.spot + 600), [chain, summary.spot]);
+  // EOD planner uses a wider Spot ±1,500 strike window and excludes expired contracts.
+  const eodRows = useMemo(() => chain.filter(r => expiryDaysAway(r.expiry) >= 0 && r.strike >= summary.spot - 1500 && r.strike <= summary.spot + 1500), [chain, summary.spot, todayKey]);
   const maxPainAnalytics = useMemo(() => {
     const grouped = new Map<number, { ceOi: number; peOi: number }>();
     chain.forEach(row => { const value = grouped.get(row.strike) || { ceOi: 0, peOi: 0 }; if (row.type === 'CE') value.ceOi += Math.max(0, row.oi); else value.peOi += Math.max(0, row.oi); grouped.set(row.strike, value); });
@@ -993,10 +995,10 @@ export const NiftyOptionsScannerView: React.FC = () => {
 
 
     <section className="rounded-2xl border border-cyan-300/20 bg-[#0d1527] p-4 sm:p-5">
-      <div className="flex flex-wrap items-center justify-between gap-2"><div><h2 className="text-sm font-bold text-white">EOD Analysis · Tomorrow Trade Planner</h2><p className="mt-1 text-[11px] text-slate-400">निवडलेल्या expiry च्या manually uploaded NSE Option Chain EOD CSV वर आधारित.</p></div><span className="rounded-lg bg-cyan-300/10 px-3 py-2 text-[10px] font-bold text-cyan-200">EOD · 1-day Theta estimate</span></div>
+      <div className="flex flex-wrap items-center justify-between gap-2"><div><h2 className="text-sm font-bold text-white">EOD Analysis · Tomorrow Trade Planner</h2><p className="mt-1 text-[11px] text-slate-400">निवडलेल्या वैध (न संपलेल्या) expiry च्या NSE Option Chain EOD CSV वर आधारित · Spot ±1,500 strikes.</p></div><span className="rounded-lg bg-cyan-300/10 px-3 py-2 text-[10px] font-bold text-cyan-200">EOD · 1-day Theta estimate</span></div>
       <p className="mt-2 text-[10px] leading-5 text-slate-500">Theta हा Black-Scholes estimate आहे: उपलब्ध IV, Spot, Strike, Expiry आणि 6.5% गृहीत interest rate वापरून पुढील 1 calendar day साठी. IV नसल्यास estimate दाखवला जाणार नाही. प्रत्यक्ष premium बदल market move, IV आणि weekend/holiday मुळे वेगळा असू शकतो.</p>
       {(() => {
-        const ranked = rangeRows.map(r => ({ ...r, theta: estimateDailyTheta(r) })).filter(r => r.theta && r.ltp > 0).sort((a, b) => (a.theta!.pct - b.theta!.pct) || (b.volume - a.volume)).slice(0, 12);
+        const ranked = eodRows.map(r => ({ ...r, theta: estimateDailyTheta(r) })).filter(r => r.theta && r.ltp > 0).sort((a, b) => (a.theta!.pct - b.theta!.pct) || (b.volume - a.volume)).slice(0, 12);
         return ranked.length ? <div className="mt-3 overflow-x-auto"><table className="w-full min-w-[760px] text-left text-xs"><thead className="text-[10px] uppercase text-slate-400"><tr>{['Strike','Type','EOD LTP','IV','Est. Theta / day','Est. Decay %','Decay Risk','OI / Volume'].map(x => <th key={x} className="px-3 py-2">{x}</th>)}</tr></thead><tbody className="divide-y divide-[#1e2e4f]">{ranked.map(r => { const risk = r.theta!.pct >= 3 ? 'HIGH' : r.theta!.pct >= 1.5 ? 'MEDIUM' : 'LOW'; return <tr key={r.expiry + r.strike + r.type}><td className="px-3 py-2 font-bold text-white">{fmt(r.strike)}</td><td className="px-3 py-2">{r.type}</td><td className="px-3 py-2">₹{fmt(r.ltp)}</td><td className="px-3 py-2">{r.theta!.iv.toFixed(2)}%</td><td className="px-3 py-2 text-amber-200">₹{fmt(r.theta!.daily)}</td><td className="px-3 py-2">{r.theta!.pct.toFixed(2)}%</td><td className={'px-3 py-2 font-bold ' + (risk === 'HIGH' ? 'text-rose-300' : risk === 'MEDIUM' ? 'text-amber-200' : 'text-emerald-300')}>{risk}</td><td className="px-3 py-2">{fmt(r.oi)} / {fmt(r.volume)}</td></tr>; })}</tbody></table></div> : <p className="mt-3 rounded-lg bg-[#080f1b] p-3 text-xs text-amber-200">या expiry च्या उपलब्ध data मध्ये वैध IV नाही किंवा expiry data अपुरा आहे. IV असलेला NSE EOD CSV upload करा.</p>;
       })()}
     </section>
