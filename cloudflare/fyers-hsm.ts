@@ -365,3 +365,24 @@ export function applyFyersNiftyIndexFullUpdate(
     exchFeedTime: update.exchFeedTime !== undefined ? update.exchFeedTime : snapshot.exchFeedTime,
   };
 }
+
+
+/**
+ * Reads the application-level acknowledgement used by FYERS HSM AUTH (1)
+ * and SUBSCRIBE (4) responses. The SDK response carries a length-prefixed
+ * status string after the message header and field identifier.
+ */
+export function parseFyersHsmAcknowledgement(
+  input: ArrayBuffer | Uint8Array,
+  expectedMessageType: 1 | 4,
+): { ok: boolean; status: string } {
+  const bytes = input instanceof Uint8Array ? input : new Uint8Array(input);
+  if (bytes.length < 7) throw new Error("FYERS HSM acknowledgement is too short");
+  if (readU16(bytes, 0) !== bytes.length - 2) throw new Error("FYERS HSM acknowledgement length mismatch");
+  if (bytes[2] !== expectedMessageType) return { ok: false, status: "unexpected-message-type" };
+  const statusLength = readU16(bytes, 5);
+  const statusEnd = 7 + statusLength;
+  if (statusEnd > bytes.length) throw new Error("Truncated FYERS HSM acknowledgement status");
+  const status = new TextDecoder("utf-8", { fatal: true }).decode(bytes.subarray(7, statusEnd));
+  return { ok: status === "K", status };
+}
