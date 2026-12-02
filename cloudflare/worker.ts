@@ -1383,12 +1383,25 @@ export default {
             continue;
           }
           const v = item.v;
-          const lastTradeAt = fyersQuoteTimestamp(v.exch_feed_time, v.tt, v.last_traded_time, v.ltt);
+          // Quotes API "tt" is the start of the current day, NOT the last-trade time.
+          // Get the actual last-traded timestamp from Market Depth (ltt).
+          let depthTimestamp = 0;
+          let depthLtt = null;
+          try {
+            const depthUrl = new URL('https://api-t1.fyers.in/data/depth');
+            depthUrl.searchParams.set('symbol', symbol);
+            depthUrl.searchParams.set('ohlcv_flag', '1');
+            const depthResponse = await fyersRequest(env, depthUrl, { 'Authorization': env.FYERS_APP_ID + ':' + accessToken }, 15, usageFeature);
+            const depthBody = await depthResponse.json();
+            const depth = depthBody?.d?.[symbol];
+            depthLtt = depth?.ltt ?? null;
+            depthTimestamp = Number(depthLtt || 0);
+          } catch (_) {}
           quotes[symbol] = {
             symbol,
             ltp: v.lp ?? null,
-            lastTradeAt: lastTradeAt || null,
-            timestampFields: { exch_feed_time: v.exch_feed_time ?? null, tt: v.tt ?? null, last_traded_time: v.last_traded_time ?? null, ltt: v.ltt ?? null },
+            lastTradeAt: depthTimestamp || null,
+            timestampFields: { source: 'market-depth', ltt: depthLtt, quoteApiTt: v.tt ?? null },
             change: v.ch ?? null,
             changePercent: v.chp ?? null,
             open: v.open_price ?? null,
@@ -1411,23 +1424,23 @@ export default {
           if (!futuresResponse.ok || futuresBody.s !== 'ok' || !contract) {
             niftyFutureError = String(futuresBody.message || 'Active NIFTY futures quote unavailable.');
           } else {
-            // The futures-chain endpoint can omit trade timestamps. Fetch the selected
-            // contract through /data/quotes, which exposes the quote timestamp fields.
-            const futureQuoteUrl = new URL('https://api-t1.fyers.in/data/quotes');
-            futureQuoteUrl.searchParams.set('symbols', contract.symbol);
-            const futureQuoteResponse = await fyersRequest(env, futureQuoteUrl, { 'Authorization': env.FYERS_APP_ID + ':' + accessToken }, 15, usageFeature);
-            const futureQuoteBody = await futureQuoteResponse.json();
-            const futureQuoteItem = (futureQuoteBody.d || []).find(item => item.n === contract.symbol || item.v?.symbol === contract.symbol);
-            const futureQuote = futureQuoteItem?.v;
-            const futureLastTradeAt = fyersQuoteTimestamp(
-              futureQuote?.exch_feed_time, futureQuote?.tt, futureQuote?.last_traded_time, futureQuote?.ltt,
-              contract.exch_feed_time, contract.tt, contract.last_traded_time, contract.ltt
-            );
+            // Use Market Depth's ltt for the actual last-trade time.
+            // Quotes API "tt" is only today's start date and must never be used for freshness.
+            const futureDepthUrl = new URL('https://api-t1.fyers.in/data/depth');
+            futureDepthUrl.searchParams.set('symbol', contract.symbol);
+            futureDepthUrl.searchParams.set('ohlcv_flag', '1');
+            const futureDepthResponse = await fyersRequest(env, futureDepthUrl, { 'Authorization': env.FYERS_APP_ID + ':' + accessToken }, 15, usageFeature);
+            const futureDepthBody = await futureDepthResponse.json();
+            const futureDepth = futureDepthBody?.d?.[contract.symbol];
+            const futureLastTradeAt = Number(futureDepth?.ltt || 0);
+            if (!futureDepthResponse.ok || futureDepthBody.s !== 'ok' || !futureDepth || !(futureLastTradeAt > 0)) {
+              throw new Error(String(futureDepthBody.message || 'NIFTY futures last-trade timestamp unavailable from market depth.'));
+            }
             niftyFuture = {
               symbol: contract.symbol,
-              ltp: futureQuote?.lp ?? contract.lp ?? null,
+              ltp: futureDepth.ltp ?? contract.lp ?? null,
               lastTradeAt: futureLastTradeAt || null,
-              timestampFields: { exch_feed_time: futureQuote?.exch_feed_time ?? contract.exch_feed_time ?? null, tt: futureQuote?.tt ?? contract.tt ?? null, last_traded_time: futureQuote?.last_traded_time ?? contract.last_traded_time ?? null, ltt: futureQuote?.ltt ?? contract.ltt ?? null },
+              timestampFields: { source: 'market-depth', ltt: futureDepth.ltt ?? null, quoteApiTt: contract.tt ?? null },
               change: futureQuote?.ch ?? contract.ch ?? null,
               changePercent: futureQuote?.chp ?? contract.chp ?? null,
               expiry: contract.expiry ? new Date(Number(contract.expiry) * 1000).toISOString().slice(0, 10) : null
