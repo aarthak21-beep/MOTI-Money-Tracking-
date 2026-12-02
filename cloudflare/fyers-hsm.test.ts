@@ -188,5 +188,5 @@ test("parses FYERS HSM AUTH and SUBSCRIBE acknowledgements", () => {
   assert.deepEqual(parseFyersHsmAcknowledgement(ack(4, "K"), 4), { ok: true, status: "K" });
   assert.deepEqual(parseFyersHsmAcknowledgement(ack(1, "N"), 1), { ok: false, status: "N" });
   assert.deepEqual(parseFyersHsmAcknowledgement(ack(4, "K"), 1), { ok: false, status: "unexpected-message-type" });
-  assert.throws(() => parseFyersHsmAcknowledgement(ack(1, "K").slice(0, 8), 1));
+  assert.throws(() => parseFyersHsmAcknowledgement(ack(1, "K").slice(0, 7), 1));
 });
