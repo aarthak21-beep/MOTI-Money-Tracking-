@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { loadScannerData, saveScannerData, deleteScannerData, loadNiftyOptionsHistory, saveNiftyOptionsSnapshot } from '../services/cloudScannerStorage';
+import { loadScannerData, saveScannerData, deleteScannerData, loadNiftyOptionsHistory, saveNiftyOptionsSnapshot, loadNiftyFuturesEod } from '../services/cloudScannerStorage';
 import { Activity, Upload, Download, AlertTriangle, CalendarClock } from 'lucide-react';
 
 type OptionRow = {
@@ -294,6 +294,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
   const [liveDiagnostics, setLiveDiagnostics] = useState<Record<string, string>>({ chain: 'Waiting for refresh', quote: 'Waiting for refresh', vwap: 'Waiting for refresh', buildup: 'Waiting for refresh' });
   const [marketQuotes] = useState<any>(null);
   const [futuresEodQuote, setFuturesEodQuote] = useState<FuturesEodQuote | null>(() => { try { return JSON.parse(localStorage.getItem(FUTURES_EOD_KEY) || 'null') as FuturesEodQuote | null; } catch { return null; } });
+  useEffect(() => { let active = true; loadNiftyFuturesEod<FuturesEodQuote>().then(data => { if (active && data?.price) { setFuturesEodQuote(data); localStorage.setItem(FUTURES_EOD_KEY, JSON.stringify(data)); } }).catch(() => undefined); return () => { active = false; }; }, []);
   const [marketQuoteError, setMarketQuoteError] = useState('');
   const [marketQuoteBusy, setMarketQuoteBusy] = useState(false);
   const [indiaVix, setIndiaVix] = useState<{ value: number; updatedAt: string } | null>(null);
