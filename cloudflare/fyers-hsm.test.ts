@@ -1,6 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { extractFyersHsmKey, parseFyersNiftyIndexSnapshot } from "./fyers-hsm.ts";
+import {
+  extractFyersHsmKey,
+  parseFyersNiftyIndexSnapshot,
+  buildFyersHsmAuthFrame,
+  buildFyersHsmModeFrame,
+  buildFyersHsmSubscribeFrame,
+  resolveFyersNiftyHsmToken,
+  FYERS_HSM_PING_FRAME,
+} from "./fyers-hsm.ts";
 
 function u16(n: number): number[] { return [(n >>> 8) & 255, n & 255]; }
 function i32(n: number): number[] {
@@ -78,19 +86,13 @@ test("rejects JWTs without expiry or HSM key", () => {
 });
 
 
-import {
-  buildFyersHsmAuthFrame,
-  buildFyersHsmModeFrame,
-  buildFyersHsmSubscribeFrame,
-  FYERS_HSM_PING_FRAME,
-} from "./fyers-hsm.ts";
 
 test("builds SDK-compatible authentication frame with HSM key only", () => {
   const frame = buildFyersHsmAuthFrame("hsm-secret", "TEST-SDK");
   assert.deepEqual([...frame.slice(0, 4)], [0, 34, 1, 4]);
   assert.equal(new TextDecoder().decode(frame).includes("hsm-secret"), true);
   assert.equal(new TextDecoder().decode(frame).includes("TEST-SDK"), true);
-  assert.equal(frame[frame.length - 1], "K".charCodeAt(0) === 75 ? "K".charCodeAt(0) : "K".charCodeAt(0));
+  assert.equal(frame[frame.length - 1], "K".charCodeAt(0));
 });
 
 test("builds full-mode frame with little-endian channel bitset", () => {
@@ -111,4 +113,17 @@ test("rejects invalid HSM frame builder inputs", () => {
   assert.throws(() => buildFyersHsmModeFrame(0));
   assert.throws(() => buildFyersHsmSubscribeFrame([], 11));
   assert.throws(() => buildFyersHsmSubscribeFrame([""], 11));
+});
+
+
+test("resolves the official NIFTY 50 HSM token from FYERS symbol-token response", () => {
+  assert.equal(
+    resolveFyersNiftyHsmToken({ s: "ok", validSymbol: { "NSE:NIFTY50-INDEX": "1010-999999" } }),
+    "if|nse_cm|Nifty 50",
+  );
+});
+
+test("rejects failed or unexpected symbol-token responses", () => {
+  assert.throws(() => resolveFyersNiftyHsmToken({ s: "error", message: "bad symbol" }), /bad symbol/);
+  assert.throws(() => resolveFyersNiftyHsmToken({ s: "ok", validSymbol: { "NSE:NIFTY50-INDEX": "1011-123" } }), /NSE cash-market/);
 });
