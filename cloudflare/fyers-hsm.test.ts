@@ -47,3 +47,32 @@ test("extracts HSM key and requires an unexpired JWT", () => {
   assert.equal(extractFyersHsmKey("client:header." + payload + ".signature", 1000), "test-hsm-key");
   assert.throws(() => extractFyersHsmKey("header." + payload + ".signature", 2000), /expired/);
 });
+
+test("returns null for a valid snapshot of a different symbol", () => {
+  const other = frame();
+  const encoded = new TextEncoder().encode("NSE:BANKNIFTY-INDEX");
+  // Replace the final length-prefixed symbol without changing the frame shape.
+  const oldSymbol = new TextEncoder().encode("NSE:NIFTY50-INDEX");
+  const start = other.length - oldSymbol.length;
+  other[start - 1] = encoded.length;
+  const replacement = new Uint8Array([...other.slice(0, start), ...encoded]);
+  const declared = replacement.length - 2;
+  replacement[0] = (declared >>> 8) & 255;
+  replacement[1] = declared & 255;
+  assert.equal(parseFyersNiftyIndexSnapshot(replacement), null);
+});
+
+test("rejects unsupported HSM record types rather than guessing their layout", () => {
+  const unsupported = frame();
+  unsupported[9] = 85;
+  assert.throws(() => parseFyersNiftyIndexSnapshot(unsupported), /Unsupported HSM record type/);
+});
+
+test("rejects JWTs without expiry or HSM key", () => {
+  const encode = (claims: object) => btoa(JSON.stringify(claims))
+    .replace(/=/g, "").replace(/\\+/g, "-").replace(/\\//g, "_");
+  const noExpiry = encode({ hsm_key: "key" });
+  const noKey = encode({ exp: 2000 });
+  assert.throws(() => extractFyersHsmKey("h." + noExpiry + ".s", 1000), /expiry/);
+  assert.throws(() => extractFyersHsmKey("h." + noKey + ".s", 1000), /hsm_key/);
+});
