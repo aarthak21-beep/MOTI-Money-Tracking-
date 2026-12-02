@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Plus, Trash2, Wallet, TrendingUp, BriefcaseBusiness, IndianRupee, Link2, RefreshCw, FileDown } from 'lucide-react';
+import { Plus, Trash2, Wallet, TrendingUp, BriefcaseBusiness, IndianRupee, FileDown } from 'lucide-react';
 import { CLOUD_WORKER_URL, getCloudSessionToken } from '../services/pinAuth';
 
 type Holding = { id: string; symbol: string; buyPrice: number; quantity: number; currentPrice: number };
@@ -17,16 +17,6 @@ const expiryDateISO = (value: string) => {
   if (parts[0].length === 4) return parts[0] + '-' + parts[1].padStart(2, '0') + '-' + parts[2].padStart(2, '0');
   if (parts[2].length === 4) return parts[2] + '-' + parts[1].padStart(2, '0') + '-' + parts[0].padStart(2, '0');
   return '';
-};
-
-const NSE_HOLIDAYS_2026 = new Set(['2026-01-15', '2026-01-26', '2026-03-03', '2026-03-26', '2026-03-31', '2026-04-03', '2026-04-14', '2026-05-01', '2026-05-28', '2026-06-26', '2026-09-14', '2026-10-02', '2026-10-20', '2026-11-10', '2026-11-24', '2026-12-25']);
-const isIndianMarketOpenNow = () => {
-  const now = new Date();
-  const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit', weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(now);
-  const get = (type: string) => parts.find(part => part.type === type)?.value || '';
-  const date = `${get('year')}-${get('month')}-${get('day')}`;
-  const minutes = Number(get('hour')) * 60 + Number(get('minute'));
-  return !NSE_HOLIDAYS_2026.has(date) && ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'].includes(get('weekday')) && minutes >= 9 * 60 + 15 && minutes < 15 * 60 + 30;
 };
 
 export const MotiTradexView: React.FC = () => {
@@ -51,16 +41,6 @@ export const MotiTradexView: React.FC = () => {
   const [buyPrice, setBuyPrice] = useState('');
   const [quantity, setQuantity] = useState('');
   const [currentPrice, setCurrentPrice] = useState('');
-  const [fyersConnected, setFyersConnected] = useState<boolean | null>(null);
-  const [fyersConnectedAt, setFyersConnectedAt] = useState<string | null>(null);
-  const [fyersBusy, setFyersBusy] = useState(false);
-  const [fyersError, setFyersError] = useState('');
-
-  type IndexQuote = { symbol: string; ltp: number | null; change: number | null; changePercent: number | null; open: number | null; high: number | null; low: number | null; previousClose: number | null; error?: string };
-  const [indexQuotes, setIndexQuotes] = useState<Record<string, IndexQuote>>({});
-  const [quoteUpdatedAt, setQuoteUpdatedAt] = useState<string | null>(null);
-  const [quoteBusy, setQuoteBusy] = useState(false);
-  const [quoteError, setQuoteError] = useState('');
   type OptionChainData = { callOi?: number; putOi?: number; expiryData?: Array<{ date: string; expiry: string }>; indiavixData?: { ltp?: number; ltpchp?: number }; optionsChain?: Array<{ strike_price: number; option_type: string; ltp?: number; ltpch?: number; ltpchp?: number; oi?: number; oich?: number; oichp?: number; volume?: number; bid?: number; ask?: number; greeks?: { iv?: number; delta?: number; gamma?: number; theta?: number; vega?: number } }> };
   const optionIndex = 'NIFTY' as const;
   const [optionExpiry, setOptionExpiry] = useState('');
@@ -68,14 +48,8 @@ export const MotiTradexView: React.FC = () => {
   // FYERS index option-chain OI/volume values are quantity units; show NSE-style contracts.
   const optionChainLotSize = 65;
   const [optionChainUpdatedAt, setOptionChainUpdatedAt] = useState<string | null>(null);
-  const [optionChainBusy, setOptionChainBusy] = useState(false);
   const [optionChainError, setOptionChainError] = useState('');
   const [optionChainCacheChecked, setOptionChainCacheChecked] = useState(false);
-  const optionChainRequestId = useRef(0);
-  const niftyExpiryRotation = useRef<string[]>([]);
-  const niftyExpiryCursor = useRef(0);
-  const niftyOpenPositionExpiry = useRef<string | null>(null);
-  const optionChainAbort = useRef<AbortController | null>(null);
   const [paperPrefillNote, setPaperPrefillNote] = useState('');
   const [tradeFilter, setTradeFilter] = useState<'ALL' | 'OPEN' | 'CLOSED'>('ALL');
   const [tradeSearch, setTradeSearch] = useState('');
@@ -86,36 +60,6 @@ export const MotiTradexView: React.FC = () => {
   const [portfolioCloudReady, setPortfolioCloudReady] = useState(false);
   const [portfolioCloudStatus, setPortfolioCloudStatus] = useState('Cloud backup तपासत आहे…');
 
-
-  const refreshFyersStatus = async () => {
-    setFyersBusy(true); setFyersError('');
-    try {
-      const jwt = await getCloudSessionToken();
-      const res = await fetch(`${CLOUD_WORKER_URL}/api/fyers/status`, { headers: { authorization: `Bearer ${jwt}`, 'x-finova-feature': 'moti-tradex' }, cache: 'no-store' });
-      const body = await res.json();
-      if (!res.ok) throw new Error(body.error || 'FYERS status check failed.');
-      setFyersConnected(Boolean(body.connected)); setFyersConnectedAt(body.connectedAt || null);
-    } catch (error) { setFyersError(error instanceof Error ? error.message : 'FYERS status check failed.'); }
-    finally { setFyersBusy(false); }
-  };
-
-
-  const fetchIndexQuotes = async () => {
-    if (quoteBusy || !fyersConnected || !isIndianMarketOpenNow()) return;
-    setQuoteBusy(true); setQuoteError('');
-    try {
-      const jwt = await getCloudSessionToken();
-      const res = await fetch(`${CLOUD_WORKER_URL}/api/fyers/quote`, { headers: { authorization: `Bearer ${jwt}`, 'x-finova-feature': 'moti-tradex' }, cache: 'no-store' });
-      const body = await res.json();
-      if (!res.ok) throw new Error(body.error || 'Index quotes fetch failed.');
-      setIndexQuotes(body.quotes || {});
-      setQuoteUpdatedAt(body.updatedAt || new Date().toISOString());
-      const failed = Object.values(body.quotes || {}).filter((q: any) => q.error);
-      if (failed.length) setQuoteError(failed.map((q: any) => q.error).join(' '));
-    } catch (error) {
-      setQuoteError(error instanceof Error ? error.message : 'Index quotes fetch failed.');
-    } finally { setQuoteBusy(false); }
-  };
 
   const fetchCachedOptionChain = async () => {
     try {
@@ -166,133 +110,7 @@ export const MotiTradexView: React.FC = () => {
     }
   };
 
-  const fetchOptionChain = async (requestExpiry: string = optionExpiry, force = false) => {
-    // Try FYERS Option Chain even after market hours; if FYERS returns data,
-    // the Worker persists it to D1. If it fails, the last D1 snapshot stays visible.
-    if (!fyersConnected) return;
-    if (optionChainAbort.current && !force) return;
-    optionChainAbort.current?.abort();
-    const controller = new AbortController();
-    optionChainAbort.current = controller;
-    const requestId = ++optionChainRequestId.current;
-    setOptionChainBusy(true);
-    setOptionChainError('');
-    try {
-      const jwt = await getCloudSessionToken();
-      if (controller.signal.aborted || requestId !== optionChainRequestId.current) return;
-      const params = new URLSearchParams({ index: 'NIFTY', strikecount: '10' });
-      if (requestExpiry) params.set('timestamp', requestExpiry);
-      const res = await fetch(`${CLOUD_WORKER_URL}/api/fyers/option-chain?${params.toString()}`, {
-        headers: { authorization: `Bearer ${jwt}`, 'x-finova-feature': 'moti-tradex' }, cache: 'no-store', signal: controller.signal
-      });
-      const body = await res.json();
-      if (!res.ok) throw new Error(body.error || 'Option chain fetch failed.');
-      if (controller.signal.aborted || requestId !== optionChainRequestId.current) return;
-      setOptionChain(body.data || null);
-      // This timestamp is when MOTI received the response, not an exchange tick timestamp.
-      const receivedAt = body.updatedAt || new Date().toISOString();
-      setOptionChainUpdatedAt(receivedAt);
-      const expiries = body.data?.expiryData || [];
-      {
-        // Rotate through the nearest five expiries in chronological order, then
-        // append any OPEN paper-position expiry that falls outside those five.
-        // Keeping the nearest expiries first prevents the first rotation tick
-        // from skipping the next expiry when an OPEN position is prioritized.
-        const openPositionExpiries = optionsRef.current
-          .filter(trade => trade.status !== 'CLOSED' && trade.index === 'NIFTY')
-          .map(trade => trade.expiry);
-        const positionExpiryKeys = openPositionExpiries
-          .map(iso => expiries.find((item: { date: string; expiry: string }) => expiryDateISO(item.date) === iso)?.expiry)
-          .filter((value): value is string => Boolean(value));
-        const rotationKeys = expiries.slice(0, 5).map((item: { expiry: string }) => String(item.expiry));
-        niftyExpiryRotation.current = [...new Set([...rotationKeys, ...positionExpiryKeys.map(String)])];
-        niftyOpenPositionExpiry.current = positionExpiryKeys.length ? String(positionExpiryKeys[0]) : null;
-        const activePosition = niftyExpiryRotation.current.indexOf(String(requestExpiry));
-        if (activePosition >= 0) niftyExpiryCursor.current = activePosition;
-        else if (!requestExpiry && positionExpiryKeys.length) niftyExpiryCursor.current = niftyExpiryRotation.current.length - 1;
-      }
-      const activeExpiry = expiries.find((item: { date: string; expiry: string }) => String(item.expiry) === requestExpiry)
-        || (!requestExpiry ? expiries[0] : undefined);
-      if (!requestExpiry && expiries.length) setOptionExpiry(String(expiries[0].expiry));
-      // Never apply a fallback expiry's prices to positions from a different selected expiry.
-      if (activeExpiry?.date) {
-        const expiryISO = expiryDateISO(activeExpiry.date);
-        const rows = body.data?.optionsChain || [];
-        if (expiryISO && rows.length) setOptions(old => old.map(trade => {
-          if (trade.status === 'CLOSED' || trade.index !== 'NIFTY' || trade.expiry !== expiryISO) return trade;
-          // FYERS payloads may encode strike/LTP as strings; normalize before matching/updating.
-          const quote = rows.find((row: { strike_price: number | string; option_type: string; ltp?: number | string }) =>
-            Number(row.strike_price) === Number(trade.strike) && String(row.option_type).toUpperCase() === trade.side
-          );
-          const livePremium = Number(quote?.ltp);
-          return Number.isFinite(livePremium) && livePremium > 0
-            ? { ...trade, currentPremium: livePremium }
-            : trade;
-        }));
-      }
-    } catch (error) {
-      if (!controller.signal.aborted && requestId === optionChainRequestId.current) {
-        setOptionChainError(error instanceof Error ? error.message : 'Option chain fetch failed.');
-      }
-    } finally {
-      if (requestId === optionChainRequestId.current) {
-        optionChainAbort.current = null;
-        setOptionChainBusy(false);
-      }
-    }
-  };
-
-  const connectFyers = async () => {
-    setFyersBusy(true); setFyersError('');
-    try {
-      const jwt = await getCloudSessionToken();
-      const res = await fetch(`${CLOUD_WORKER_URL}/api/fyers/login`, { headers: { authorization: `Bearer ${jwt}` }, cache: 'no-store' });
-      const body = await res.json();
-      if (!res.ok || !body.loginUrl) throw new Error(body.error || 'Could not start FYERS login.');
-      window.location.assign(body.loginUrl);
-    } catch (error) { setFyersError(error instanceof Error ? error.message : 'Could not start FYERS login.'); setFyersBusy(false); }
-  };
-
-  useEffect(() => { void refreshFyersStatus(); }, []);
-
-  useEffect(() => {
-    if (!fyersConnected) return;
-    if (isIndianMarketOpenNow()) void fetchIndexQuotes();
-    const timer = window.setInterval(() => { if (isIndianMarketOpenNow()) void fetchIndexQuotes(); }, 60000);
-    return () => window.clearInterval(timer);
-  }, [fyersConnected]);
-
-  useEffect(() => {
-    // Always hydrate the shared D1 snapshot first, even before FYERS status resolves
-    // or when FYERS is disconnected. This keeps the last saved chain visible.
-    void fetchCachedOptionChain();
-    // Wait for the cloud portfolio to finish hydrating before applying live quotes.
-    // Otherwise an early quote can be overwritten by the later cloud setOptions().
-    if (!fyersConnected || !portfolioCloudReady) return;
-    void fetchOptionChain(optionExpiry, true);
-    const refreshMs = 60 * 1000;
-    const timer = window.setInterval(() => {
-      if (!fyersConnected || !portfolioCloudReady) return;
-      // Rotate through nearest expiries plus every distinct OPEN-position expiry.
-      // This lets different open trades (e.g. Dec 1 and Dec 8) receive their own quotes.
-      if (optionIndex === 'NIFTY') {
-        const expiries = niftyExpiryRotation.current;
-        if (expiries.length > 1) {
-          niftyExpiryCursor.current = (niftyExpiryCursor.current + 1) % expiries.length;
-          void fetchOptionChain(expiries[niftyExpiryCursor.current]);
-          return;
-        }
-      }
-      void fetchOptionChain(optionExpiry);
-    }, refreshMs);
-    return () => {
-      window.clearInterval(timer);
-      optionChainAbort.current?.abort();
-      optionChainRequestId.current += 1;
-      optionChainAbort.current = null;
-      setOptionChainBusy(false);
-    };
-  }, [fyersConnected, portfolioCloudReady, optionIndex, optionExpiry]);
+  useEffect(() => { void fetchCachedOptionChain(); }, []);
 
   useEffect(() => { localStorage.setItem(STORAGE_KEY, JSON.stringify(holdings)); }, [holdings]);
   useEffect(() => { localStorage.setItem(OPTIONS_KEY, JSON.stringify(options)); }, [options]);
@@ -494,91 +312,38 @@ export const MotiTradexView: React.FC = () => {
       <p className="mt-2 text-sm text-slate-300">Starting capital ₹1,00,000 · तुमचे holdings आणि P&L इथे track करा. Prices manually update करा.</p>
     </section>
     <section className="rounded-xl border border-emerald-300/20 bg-emerald-300/5 px-4 py-3"><p className="text-xs text-emerald-200">{portfolioCloudStatus}</p></section>
-    <section className="rounded-2xl border border-cyan-300/20 bg-[#0d1527] p-4 sm:p-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div><h2 className="text-sm font-bold text-white">FYERS Market Data Connection</h2>
-          <p className="mt-1 text-xs text-slate-400">फक्त market data access. MOTI मधून कोणतेही broker orders place केले जाणार नाहीत.</p>
-          <p className={`mt-2 text-xs ${fyersConnected ? "text-emerald-300" : "text-amber-300"}`}>{fyersConnected === null ? "Status तपासत आहे…" : fyersConnected ? "FYERS connected" : "FYERS not connected"}</p>
-          {fyersConnectedAt && <p className="mt-1 text-[11px] text-slate-500">Connected: {new Date(fyersConnectedAt).toLocaleString("en-IN")}</p>}
-        </div>
-        <div className="flex gap-2">
-          <button type="button" onClick={() => void refreshFyersStatus()} disabled={fyersBusy} className="inline-flex items-center gap-2 rounded-xl border border-slate-600 px-3 py-2 text-xs font-semibold text-slate-200 disabled:opacity-50"><RefreshCw className="h-4 w-4"/>Refresh</button>
-          <button type="button" onClick={() => void connectFyers()} disabled={fyersBusy} className="inline-flex items-center gap-2 rounded-xl bg-cyan-300 px-3 py-2 text-xs font-bold text-slate-950 disabled:opacity-50"><Link2 className="h-4 w-4"/>Connect FYERS</button>
-        </div>
-      </div>
-      {fyersError && <p role="alert" className="mt-3 text-xs text-rose-300">{fyersError}</p>}
-      <p className="mt-3 text-[11px] text-slate-500">FYERS login पूर्ण झाल्यावर MOTI मध्ये परत येऊन Refresh दाबा. Daily token expiry मुळे पुन्हा login लागू शकतो.</p>
+    <section className="rounded-xl border border-amber-300/20 bg-amber-300/5 px-4 py-3">
+      <p className="text-xs font-semibold text-amber-200">FYERS API बंद · या स्क्रीनवर live quotes किंवा live option-chain refresh होत नाही. Portfolio prices manually update करा.</p>
     </section>
-
     <section className="rounded-2xl border border-cyan-300/20 bg-[#0d1527] p-4 sm:p-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div><h2 className="text-sm font-bold text-white">NIFTY 50 · FYERS Quotes</h2>
-          <p className="mt-1 text-xs text-slate-400">NIFTY market-data quote snapshot. दर 60 सेकंदांनी automatic refresh; order placement नाही.</p>
-        </div>
-        <button type="button" onClick={() => void fetchIndexQuotes()} disabled={quoteBusy || !fyersConnected || !isIndianMarketOpenNow()} className="rounded-xl bg-cyan-300 px-3 py-2 text-xs font-bold text-slate-950 disabled:opacity-50">{quoteBusy ? 'Fetching…' : 'Refresh Quotes'}</button>
-      </div>
-      <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2">
-        {([{ key: 'NSE:NIFTY50-INDEX', label: 'NIFTY 50' }] as const).map(item => {
-          const q = indexQuotes[item.key];
-          return <div key={item.key} className="rounded-xl border border-white/10 bg-[#080f1b] p-3">
-            <p className="text-xs font-bold text-cyan-300">{item.label}</p>
-            {q ? <>
-              <p className="mt-2 text-2xl font-black text-white">{q.ltp == null ? '—' : money(q.ltp)}</p>
-              <p className={`mt-1 text-xs font-bold ${(q.change ?? 0) >= 0 ? 'text-emerald-300' : 'text-rose-300'}`}>{q.error || (q.change == null ? '—' : `${q.change} (${q.changePercent ?? 0}%)`)}</p>
-              <div className="mt-3 grid grid-cols-2 gap-2 text-xs"><div><p className="text-slate-500">Day High / Low</p><p className="mt-1 text-slate-200">{q.high == null ? '—' : money(q.high)} / {q.low == null ? '—' : money(q.low)}</p></div><div><p className="text-slate-500">Previous Close</p><p className="mt-1 text-slate-200">{q.previousClose == null ? '—' : money(q.previousClose)}</p></div></div>
-            </> : <p className="mt-3 text-xs text-slate-500">{quoteError ? quoteError : fyersConnected ? 'Quote मिळवत आहे…' : 'FYERS connect करा.'}</p>}
-          </div>;
-        })}
-      </div>
-      {quoteError && !Object.values(indexQuotes).some((q: any) => q.error && quoteError.includes(q.error)) && <p role="alert" className="mt-3 text-xs text-rose-300">{quoteError}</p>}
-      {quoteUpdatedAt && <p className="mt-3 text-[11px] text-slate-500">Last checked: {new Date(quoteUpdatedAt).toLocaleString('en-IN')} · Auto refresh: 60 sec</p>}
-    </section>
-
-    <section className="rounded-2xl border border-cyan-300/20 bg-[#0d1527] p-4 sm:p-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="text-sm font-bold text-white">Live Option Chain · FYERS</h2>
-          <p className="mt-1 text-xs text-slate-400">NIFTY: 5 expiry rotation (दर 1 मिनिटाला पुढची expiry) · ATM ±10 strikes.</p>
-        </div>
-        <button type="button" onClick={() => void fetchOptionChain(optionExpiry, true)} disabled={optionChainBusy || !fyersConnected || !isIndianMarketOpenNow()} className="rounded-xl bg-cyan-300 px-3 py-2 text-xs font-bold text-slate-950 disabled:opacity-50">{optionChainBusy ? 'Fetching…' : 'Refresh Chain'}</button>
-      </div>
-      <div className="mt-4 flex flex-wrap items-end gap-4">
-        <div>
-          <label htmlFor="moti-option-expiry" className="mb-2 block text-[11px] font-semibold uppercase tracking-wide text-slate-400">Expiry Date</label>
-          <select id="moti-option-expiry" aria-label="Option expiry" value={optionExpiry} onChange={e => setOptionExpiry(e.target.value)} disabled={!optionChain?.expiryData?.length} className="min-w-44 rounded-xl border border-slate-700 bg-[#080f1b] px-3 py-2.5 text-xs text-white disabled:opacity-50">
-            {(optionChain?.expiryData || []).map(item => <option key={item.expiry} value={item.expiry}>{item.date}</option>)}
-          </select>
-        </div>
-      </div>
+      <div><h2 className="text-sm font-bold text-white">Saved Option Chain Snapshot</h2>
+        <p className="mt-1 text-xs text-slate-400">D1 मध्ये आधी save केलेला snapshot फक्त वाचला जातो; FYERS कडे कोणताही live request जात नाही.</p></div>
+      <div className="mt-4 flex flex-wrap items-end gap-4"><div>
+        <label htmlFor="moti-option-expiry" className="mb-2 block text-[11px] font-semibold uppercase tracking-wide text-slate-400">Expiry Date</label>
+        <select id="moti-option-expiry" aria-label="Option expiry" value={optionExpiry} onChange={e => setOptionExpiry(e.target.value)} disabled={!optionChain?.expiryData?.length} className="min-w-44 rounded-xl border border-slate-700 bg-[#080f1b] px-3 py-2.5 text-xs text-white disabled:opacity-50">
+          {(optionChain?.expiryData || []).map(item => <option key={item.expiry} value={item.expiry}>{item.date}</option>)}
+        </select>
+      </div></div>
       {optionChain && <div className="mt-3 flex flex-wrap gap-4 text-xs text-slate-300">
         <span>Call OI: <b className="text-emerald-300">{money(Math.round((optionChain.callOi || 0) / optionChainLotSize))}</b></span>
         <span>Put OI: <b className="text-rose-300">{money(Math.round((optionChain.putOi || 0) / optionChainLotSize))}</b></span>
         {optionChain.indiavixData?.ltp != null && <span>India VIX: <b className="text-white">{money(optionChain.indiavixData.ltp)}</b></span>}
       </div>}
       {optionChainError && <p role="alert" className="mt-3 text-xs text-rose-300">{optionChainError}</p>}
-      {optionChainUpdatedAt && Date.now() - new Date(optionChainUpdatedAt).getTime() > 120000 && <p role="status" className="mt-3 rounded-lg border border-amber-400/30 bg-amber-400/10 px-3 py-2 text-xs text-amber-200">Option Chain डेटा 2 मिनिटांपेक्षा जुना आहे. Refresh करा; जुना premium पाहून trade घेऊ नका.</p>}
+      {optionChainUpdatedAt && <p className="mt-3 text-[11px] text-slate-500">Saved snapshot: {new Date(optionChainUpdatedAt).toLocaleString('en-IN')} · historical/reference only</p>}
       {!optionChain && !optionChainError && !optionChainCacheChecked ? <p className="mt-4 text-xs text-slate-500">D1 मधून saved Option Chain load होत आहे…</p> : null}
-      {!optionChain && !optionChainError && optionChainCacheChecked ? <p className="mt-4 text-xs text-amber-300">D1 मध्ये अजून saved Option Chain उपलब्ध नाही. Market open असताना FYERS कडून पहिला successful fetch झाला की डेटा इथे save होईल.</p> : null}
-      {optionChain?.optionsChain && <div className="mt-4 overflow-x-auto">
-        <table className="w-full min-w-[1050px] text-right text-[11px]">
-          <thead className="text-slate-400"><tr>
-            <th className="p-2 text-left">CE LTP</th><th className="p-2">CE Chg (₹)</th><th className="p-2">CE OI</th><th className="p-2">CE OI Chg</th><th className="p-2">CE Vol</th><th className="p-2">CE IV</th>
-            <th className="bg-slate-800 p-2 text-center text-white">STRIKE</th>
-            <th className="p-2">PE IV</th><th className="p-2">PE Vol</th><th className="p-2">PE OI Chg</th><th className="p-2">PE OI</th><th className="p-2">PE Chg (₹)</th><th className="p-2 text-right">PE LTP</th>
-          </tr></thead>
-          <tbody>{Array.from(new Set(optionChain.optionsChain.filter(x => x.strike_price >= 0).map(x => x.strike_price))).sort((a,b) => a-b).map(price => {
-            const ce = optionChain.optionsChain?.find(x => x.strike_price === price && x.option_type === 'CE');
-            const pe = optionChain.optionsChain?.find(x => x.strike_price === price && x.option_type === 'PE');
-            return <tr key={price} className="border-t border-slate-700/70 text-slate-200">
-              <td className="p-2 text-left">{ce?.ltp == null ? '—' : <span className="px-2 py-1 font-bold text-emerald-300">{money(ce.ltp)}</span>}</td><td className="p-2">{ce?.ltpch == null ? '—' : '₹'+money(ce.ltpch)}</td><td className="p-2">{ce?.oi == null ? '—' : money(Math.round(ce.oi / optionChainLotSize))}</td><td className="p-2">{ce?.oich == null ? '—' : money(Math.round(ce.oich / optionChainLotSize))}</td><td className="p-2">{ce?.volume == null ? '—' : money(Math.round(ce.volume / optionChainLotSize))}</td><td className="p-2">{ce?.greeks?.iv == null ? '—' : ce.greeks.iv.toFixed(2)}</td>
-              <td className="bg-slate-800/70 p-2 text-center font-black text-white">{money(price)}</td>
-              <td className="p-2">{pe?.greeks?.iv == null ? '—' : pe.greeks.iv.toFixed(2)}</td><td className="p-2">{pe?.volume == null ? '—' : money(Math.round(pe.volume / optionChainLotSize))}</td><td className="p-2">{pe?.oich == null ? '—' : money(Math.round(pe.oich / optionChainLotSize))}</td><td className="p-2">{pe?.oi == null ? '—' : money(Math.round(pe.oi / optionChainLotSize))}</td><td className="p-2">{pe?.ltpch == null ? '—' : '₹'+money(pe.ltpch)}</td><td className="p-2 text-right">{pe?.ltp == null ? '—' : <span className="px-2 py-1 font-bold text-rose-300">{money(pe.ltp)}</span>}</td>
-            </tr>;
-          })}</tbody>
-        </table>
-      </div>}
-      {optionChain && <p className="mt-2 text-[10px] text-slate-500">OI आणि Volume Contracts मध्ये दाखवले आहेत (FYERS quantity ÷ {optionChainLotSize} lot size). LTP, Change% आणि IV मध्ये conversion नाही.</p>}
-      {optionChainUpdatedAt && <p className="mt-3 text-[11px] text-slate-500">MOTI response received: {new Date(optionChainUpdatedAt).toLocaleString('en-IN')} · Auto refresh: 5 expiry rotation / 60 sec · Exchange tick-time may differ</p>}
+      {!optionChain && !optionChainError && optionChainCacheChecked ? <p className="mt-4 text-xs text-amber-300">D1 मध्ये saved Option Chain उपलब्ध नाही.</p> : null}
+      {optionChain?.optionsChain && <div className="mt-4 overflow-x-auto"><table className="w-full min-w-[1050px] text-right text-[11px]">
+        <thead className="text-slate-400"><tr>
+          <th className="p-2 text-left">CE LTP</th><th className="p-2">CE Chg (₹)</th><th className="p-2">CE OI</th><th className="p-2">CE OI Chg</th><th className="p-2">CE Vol</th><th className="p-2">CE IV</th><th className="bg-slate-800 p-2 text-center text-white">STRIKE</th><th className="p-2">PE IV</th><th className="p-2">PE Vol</th><th className="p-2">PE OI Chg</th><th className="p-2">PE OI</th><th className="p-2">PE Chg (₹)</th><th className="p-2 text-right">PE LTP</th>
+        </tr></thead><tbody>{Array.from(new Set(optionChain.optionsChain.filter(x => x.strike_price >= 0).map(x => x.strike_price))).sort((a,b) => a-b).map(price => {
+          const ce = optionChain.optionsChain?.find(x => x.strike_price === price && x.option_type === 'CE');
+          const pe = optionChain.optionsChain?.find(x => x.strike_price === price && x.option_type === 'PE');
+          return <tr key={price} className="border-t border-slate-700/70 text-slate-200">
+            <td className="p-2 text-left">{ce?.ltp == null ? '—' : <span className="px-2 py-1 font-bold text-emerald-300">{money(ce.ltp)}</span>}</td><td className="p-2">{ce?.ltpch == null ? '—' : '₹'+money(ce.ltpch)}</td><td className="p-2">{ce?.oi == null ? '—' : money(Math.round(ce.oi / optionChainLotSize))}</td><td className="p-2">{ce?.oich == null ? '—' : money(Math.round(ce.oich / optionChainLotSize))}</td><td className="p-2">{ce?.volume == null ? '—' : money(Math.round(ce.volume / optionChainLotSize))}</td><td className="p-2">{ce?.greeks?.iv == null ? '—' : ce.greeks.iv.toFixed(2)}</td><td className="bg-slate-800/70 p-2 text-center font-black text-white">{money(price)}</td><td className="p-2">{pe?.greeks?.iv == null ? '—' : pe.greeks.iv.toFixed(2)}</td><td className="p-2">{pe?.volume == null ? '—' : money(Math.round(pe.volume / optionChainLotSize))}</td><td className="p-2">{pe?.oich == null ? '—' : money(Math.round(pe.oich / optionChainLotSize))}</td><td className="p-2">{pe?.oi == null ? '—' : money(Math.round(pe.oi / optionChainLotSize))}</td><td className="p-2">{pe?.ltpch == null ? '—' : '₹'+money(pe.ltpch)}</td><td className="p-2 text-right">{pe?.ltp == null ? '—' : <span className="px-2 py-1 font-bold text-rose-300">{money(pe.ltp)}</span>}</td>
+          </tr>;
+        })}</tbody></table></div>}
+      {optionChain && <p className="mt-2 text-[10px] text-slate-500">OI आणि Volume contracts मध्ये दाखवले आहेत. Saved snapshot live नाही.</p>}
     </section>
 
     <section className="rounded-2xl border border-white/10 bg-[#0d1527] p-4 sm:p-5">
