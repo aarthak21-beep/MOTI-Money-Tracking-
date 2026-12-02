@@ -701,7 +701,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
 
       // Keep other expiries already uploaded today; replace only expiries present in this CSV.
       const cloudRows = await loadScannerData<OptionRow[]>('nifty-options');
-      const existingRows = (cloudRows || rows).filter(row => isEligiblePositionalExpiry(row.expiry));
+      const existingRows = (cloudRows || rows).filter(row => row.source === 'CSV IMPORT' && isEligiblePositionalExpiry(row.expiry));
       const eligibleParsed = parsed.filter(row => isEligiblePositionalExpiry(row.expiry));
       // Preserve every eligible expiry from this upload and any other expiry already stored in D1.
       const retainedExpiryDates = new Set([...existingRows, ...eligibleParsed].map(row => row.expiry));
@@ -830,7 +830,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
       <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
         {[
           { label: 'NIFTY 50', quote: marketQuotes?.['NSE:NIFTY50-INDEX'], fallbackLtp: summary.spot, fallbackLabel: 'LAST EOD OPTION-CHAIN SPOT' },
-          { label: 'NIFTY FUT · Near Month', quote: marketQuotes?.niftyFuture, fallbackLtp: futuresEodQuote?.price || 0, fallbackLabel: 'NSE F&O BHAVCOPY EOD CLOSE' }
+          { label: 'NIFTY FUT · Near Month EOD', quote: marketQuotes?.niftyFuture, fallbackLtp: futuresEodQuote?.price || 0, fallbackLabel: 'NSE F&O BHAVCOPY EOD CLOSE' }
         ].map(item => {
           const q = item.quote;
           const usingFallback = !q?.ltp && item.fallbackLtp > 0;
@@ -842,9 +842,9 @@ export const NiftyOptionsScannerView: React.FC = () => {
               <span className={'text-[10px] font-bold ' + (q ? (positive ? 'text-emerald-300' : 'text-rose-300') : 'text-slate-500')}>{q ? (positive ? '+' : '') + change.toFixed(2) + ' (' + (Number(q.changePercent || 0) >= 0 ? '+' : '') + Number(q.changePercent || 0).toFixed(2) + '%)' : usingFallback ? 'ARCHIVED' : '—'}</span>
             </div>
             <p className="mt-1 text-xl font-black text-white">{q?.ltp != null ? '₹' + fmt(Number(q.ltp)) : usingFallback ? '₹' + fmt(item.fallbackLtp) : item.label === 'NIFTY 50' ? 'CSV / EOD DATA UNAVAILABLE' : 'NSE F&O BHAVCOPY NEEDED'}</p>
-            {usingFallback && <p className="mt-1 text-[10px] text-amber-200">{item.fallbackLabel} · historical, not live</p>}
+            {usingFallback && <p className="mt-1 text-[10px] text-amber-200">{item.fallbackLabel} · CSV EOD · manual upload</p>}
             {item.label.includes('FUT') && (q?.expiry || (usingFallback && futuresEodQuote?.expiry)) && <p className="mt-1 text-[10px] text-slate-400">Expiry: {q?.expiry || futuresEodQuote?.expiry}</p>}
-            {item.label.includes('FUT') && usingFallback && futuresEodQuote && <p className="mt-1 text-[10px] text-amber-200">{futuresEodQuote.source} · {futuresEodQuote.tradeDate} · EOD, not live</p>}
+            {item.label.includes('FUT') && usingFallback && futuresEodQuote && <p className="mt-1 text-[10px] text-amber-200">{futuresEodQuote.source} · {futuresEodQuote.tradeDate} · CSV EOD · D1 saved</p>}
           </div>;
         })}
       </div>
@@ -855,7 +855,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
         const basisPct = basis !== null && cash > 0 ? basis / cash * 100 : null;
         const updated = marketQuotes?.updatedAt ? new Date(marketQuotes.updatedAt) : null;
         const quoteAgeMinutes = updated ? Math.max(0, (Date.now() - updated.getTime()) / 60000) : null;
-        const marketOpen = isNseMarketHoursNow();
+        const marketOpen = false;
         const marketLabel = 'CSV EOD ONLY · MANUAL UPLOAD';
         const basisLabel = basis === null ? 'Basis unavailable' : (basis >= 0 ? '+' : '') + fmt(basis) + ' pts (' + (basisPct! >= 0 ? '+' : '') + basisPct!.toFixed(2) + '%)';
         const basisDelta = marketQuotes?.basisChange == null ? Number.NaN : Number(marketQuotes.basisChange);
