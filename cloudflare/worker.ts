@@ -1680,7 +1680,7 @@ export default {
           const updatedAt = typeof payload.updatedAt === 'string' && !Number.isNaN(Date.parse(payload.updatedAt))
             ? payload.updatedAt : new Date().toISOString();
           await env.MOTI_DB.prepare(
-            'INSERT INTO moti_fyers_option_chain_cache (index_key, data_json, updated_at) VALUES (?1, ?2, ?3) ON CONFLICT(index_key) DO NOTHING'
+            'INSERT INTO moti_fyers_option_chain_cache (index_key, data_json, updated_at) VALUES (?1, ?2, ?3) ON CONFLICT(index_key) DO UPDATE SET data_json = excluded.data_json, updated_at = excluded.updated_at'
           ).bind(indexKey, json, updatedAt).run();
           const saved = await env.MOTI_DB.prepare(
             'SELECT data_json, updated_at FROM moti_fyers_option_chain_cache WHERE index_key = ?1'
