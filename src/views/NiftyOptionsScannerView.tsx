@@ -92,6 +92,8 @@ const parseNseOptionChain = (text: string, filename: string, fallbackSpot = 0): 
   const changeOiIndexes = headers.map((h, i) => ['chnginoi', 'changeinoi', 'chginoi'].includes(h) ? i : -1).filter(i => i >= 0);
   const volumeIndexes = indexes('volume');
   const ivIndexes = indexes('iv');
+  const bidIndexes = indexes('bidprice');
+  const askIndexes = indexes('askprice');
   const ltpIndexes = indexes('ltp');
   const ceLtpIndex = ltpIndexes[0] ?? -1;
   const peLtpIndex = ltpIndexes[ltpIndexes.length - 1] ?? -1;
@@ -113,14 +115,14 @@ const parseNseOptionChain = (text: string, filename: string, fallbackSpot = 0): 
     if (ceLtp > 0) rows.push({
       expiry, strike, type: 'CE', ltp: ceLtp,
       oi: number(c[oiIndexes[0]]), changeOi: number(c[changeOiIndexes[0]]),
-      volume: number(c[volumeIndexes[0]]), iv: number(c[ivIndexes[0]]) || undefined, spot: 0
+      volume: number(c[volumeIndexes[0]]), iv: number(c[ivIndexes[0]]) || undefined, bid: bidIndexes.length ? number(c[bidIndexes[0]]) || undefined : undefined, ask: askIndexes.length ? number(c[askIndexes[0]]) || undefined : undefined, spot: 0
     });
     if (peLtp > 0) rows.push({
       expiry, strike, type: 'PE', ltp: peLtp,
       oi: number(c[oiIndexes[oiIndexes.length - 1]]),
       changeOi: number(c[changeOiIndexes[changeOiIndexes.length - 1]]),
       volume: number(c[volumeIndexes[volumeIndexes.length - 1]]),
-      iv: number(c[ivIndexes[ivIndexes.length - 1]]) || undefined, spot: 0
+      iv: number(c[ivIndexes[ivIndexes.length - 1]]) || undefined, bid: bidIndexes.length ? number(c[bidIndexes[bidIndexes.length - 1]]) || undefined : undefined, ask: askIndexes.length ? number(c[askIndexes[askIndexes.length - 1]]) || undefined : undefined, spot: 0
     });
     if (rows.length) raw.push({ strike, expiry, ce: ceLtp, pe: peLtp, rows });
   }
@@ -142,6 +144,8 @@ const parseCsv = (text: string, filename = '', fallbackSpot = 0): OptionRow[] =>
   const coi = find('changeoi', 'changeinopeninterest', 'chginoi');
   const volume = find('volume', 'totaltradedvolume', 'tradedvolume', 'vol');
   const iv = find('iv', 'impliedvolatility');
+  const bid = find('bidprice', 'bid');
+  const ask = find('askprice', 'ask');
   const spot = find('underlyingvalue', 'underlying', 'spot', 'underlyingprice', 'indexvalue');
   if ([expiry, strike, type, ltp, oi, coi, volume, spot].some(i => i < 0)) return parseNseOptionChain(text, filename, fallbackSpot);
   const parsed = lines.slice(1).flatMap(line => {
@@ -153,6 +157,7 @@ const parseCsv = (text: string, filename = '', fallbackSpot = 0): OptionRow[] =>
       expiry: exp, strike: number(c[strike]), type: optType as 'CE' | 'PE',
       ltp: number(c[ltp]), oi: number(c[oi]), changeOi: number(c[coi]),
       volume: number(c[volume]), iv: iv >= 0 ? number(c[iv]) : undefined,
+      bid: bid >= 0 ? number(c[bid]) || undefined : undefined, ask: ask >= 0 ? number(c[ask]) || undefined : undefined,
       spot: number(c[spot]) || fallbackSpot
     };
     return exp && optType && row.strike > 0 && row.ltp > 0 && row.spot > 0 ? [row] : [];
@@ -160,7 +165,7 @@ const parseCsv = (text: string, filename = '', fallbackSpot = 0): OptionRow[] =>
   if (!parsed.length) throw new Error('CSV मधून वैध CE/PE rows मिळाले नाहीत. Expiry, Strike, OptionType, LTP, OI, ChangeOI, Volume आणि Spot तपासा.');
   return parsed;
 };
-const csvTemplate = 'Expiry,Strike,OptionType,LTP,OI,ChangeOI,Volume,IV,UnderlyingValue\n2026-12-03,26000,CE,150,120000,15000,45000,14.2,25950\n2026-12-03,26000,PE,175,145000,22000,51000,14.8,25950';
+const csvTemplate = 'Expiry,Strike,OptionType,LTP,OI,ChangeOI,Volume,IV,BidPrice,AskPrice,UnderlyingValue\n2026-12-03,26000,CE,150,120000,15000,45000,14.2,149.5,150.5,25950\n2026-12-03,26000,PE,175,145000,22000,51000,14.8,174.5,175.5,25950';
 const fmt = (v: number) => v.toLocaleString('en-IN', { maximumFractionDigits: 2 });
 const localDateKey = () => indiaDateKey();
 const today = () => { const [year, month, day] = localDateKey().split('-').map(Number); return new Date(Date.UTC(year, month - 1, day)); };
@@ -709,7 +714,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
       setRows(mergedRows);
       const now = new Date();
       const snapshotDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
-      const snapshot: DailySnapshot = { date: snapshotDate, spot: parsed[0]?.spot || 0, source: 'CSV IMPORT', rows: parsed.map(r => ({ expiry: r.expiry, strike: r.strike, type: r.type, ltp: r.ltp, oi: r.oi, changeOi: r.changeOi, volume: r.volume, iv: r.iv })) };
+      const snapshot: DailySnapshot = { date: snapshotDate, spot: parsed[0]?.spot || 0, source: 'CSV IMPORT', rows: parsed.map(r => ({ expiry: r.expiry, strike: r.strike, type: r.type, ltp: r.ltp, oi: r.oi, changeOi: r.changeOi, volume: r.volume, iv: r.iv, bid: r.bid, ask: r.ask })) };
       // Worker stores each expiry independently under (upload date + expiry).
       await saveNiftyOptionsSnapshot(snapshot);
       const cloudHistory = await loadNiftyOptionsHistory<DailySnapshot>();
