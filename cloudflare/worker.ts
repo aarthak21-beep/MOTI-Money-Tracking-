@@ -1351,6 +1351,8 @@ export default {
     }
 
     if (url.pathname === '/api/fyers/quote' && request.method === 'GET') {
+      const authorizedUserId = await authorizeFinovaUser(request, env);
+      if (!authorizedUserId) return response({ error: 'Sign in with an approved MOTI Finova account to continue.' }, 401, origin);
       try {
         await env.MOTI_DB.prepare(`CREATE TABLE IF NOT EXISTS nifty_market_quote_cache (id TEXT PRIMARY KEY, payload_json TEXT NOT NULL, updated_at TEXT NOT NULL)`).run();
         const marketHours = isNseFoMarketOpen(new Date(), env);
