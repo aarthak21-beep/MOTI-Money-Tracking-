@@ -2527,7 +2527,7 @@ export class FyersCoordinator {
   async fetchAndCache(target, headers, cacheKey, ttl, feature) {
     const slot = await this.reserveSlot();
     if (!slot.allowed) {
-      return {
+      const throttled = {
         status: 429,
         contentType: 'application/json',
         body: JSON.stringify({
@@ -2535,6 +2535,10 @@ export class FyersCoordinator {
           retryAfterSeconds: Math.ceil(slot.retryAfterMs / 1000)
         })
       };
+      // Cache the coordinator's own throttle response briefly too, so repeated
+      // refreshes cannot keep re-entering the rate-budget path for this URL.
+      await this.state.storage.put(cacheKey, { ...throttled, expiresAt: Date.now() + 15000 });
+      return throttled;
     }
     const waitMs = slot.scheduledAt - Date.now();
     if (waitMs > 0) await new Promise(resolve => setTimeout(resolve, waitMs));
@@ -2549,12 +2553,22 @@ export class FyersCoordinator {
         body
       };
       if (!upstream.ok) await this.recordUsage(feature, target.pathname, 'errors');
-      if (upstream.ok && ttl > 0) {
-        await this.state.storage.put(cacheKey, { ...result, expiresAt: Date.now() + ttl * 1000 });
-      } else if (upstream.status === 429) {
-        // Briefly cache FYERS rate-limit responses so repeated UI refreshes do not
-        // immediately hammer the same endpoint while its limit window is active.
+      let isRateLimited = upstream.status === 429;
+      if (!isRateLimited) {
+        try {
+          const parsedBody = JSON.parse(body);
+          const message = String(parsedBody?.message || parsedBody?.error || '');
+          isRateLimited = /too many requests|rate[- ]?limit/i.test(message);
+        } catch {
+          // Non-JSON and malformed responses are not treated as rate limits.
+        }
+      }
+      if (isRateLimited) {
+        // FYERS may signal throttling as HTTP 429 or as an error inside HTTP 200.
+        // Cache either form briefly to prevent refresh loops from hammering it.
         await this.state.storage.put(cacheKey, { ...result, expiresAt: Date.now() + 15000 });
+      } else if (upstream.ok && ttl > 0) {
+        await this.state.storage.put(cacheKey, { ...result, expiresAt: Date.now() + ttl * 1000 });
       }
       return result;
     } catch (error) {
