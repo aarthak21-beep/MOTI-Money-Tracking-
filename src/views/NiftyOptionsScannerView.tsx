@@ -822,18 +822,14 @@ export const NiftyOptionsScannerView: React.FC = () => {
             <label className="flex flex-col gap-1 text-[10px] font-bold text-slate-300">NIFTY Spot (optional)
               <input type="number" min="1" step="0.05" value={manualSpot} onChange={e => setManualSpot(e.target.value)} placeholder="उदा. 25144.30" className="w-44 rounded-xl border border-slate-600 bg-[#080f1b] px-3 py-3 text-sm text-white placeholder:text-slate-500" />
             </label>
-            <label className={`relative inline-flex items-center gap-2 overflow-hidden rounded-xl bg-cyan-300 px-4 py-3 text-xs font-black text-slate-950 hover:bg-cyan-200 ${loading ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'}`}>
-              <Upload className="h-4 w-4" />
-              <span>{loading ? 'Reading CSV...' : 'Import NSE Option Chain CSV'}</span>
-              <input
-                type="file"
-                accept=".csv,text/csv"
-                aria-label="Import NSE Option Chain CSV"
-                disabled={loading}
-                onChange={e => { const file = e.currentTarget.files?.[0]; e.currentTarget.value = ''; if (file) void handleUpload(file); }}
-                className="absolute inset-0 h-full w-full cursor-pointer opacity-0 disabled:cursor-not-allowed"
-              />
-            </label>
+            <input
+              type="file"
+              accept=".csv,text/csv"
+              aria-label="Import NSE Option Chain CSV"
+              disabled={loading}
+              onChange={e => { const file = e.currentTarget.files?.[0]; e.currentTarget.value = ''; if (file) void handleUpload(file); }}
+              className="block max-w-full cursor-pointer rounded-xl border border-cyan-300/40 bg-[#080f1b] text-xs text-slate-200 file:mr-3 file:cursor-pointer file:border-0 file:bg-cyan-300 file:px-4 file:py-3 file:text-xs file:font-black file:text-slate-950 hover:file:bg-cyan-200 disabled:cursor-not-allowed disabled:opacity-60"
+            />
             <button onClick={downloadTemplate} className="inline-flex items-center gap-2 rounded-xl border border-slate-600 px-4 py-3 text-xs font-bold text-slate-200 hover:bg-white/5"><Download className="h-4 w-4" /> CSV Template</button>
           </div>
           <p className="mt-2 text-[10px] text-slate-500">NSE Option Chain CSV मधून NIFTY 50 Underlying Value मिळेल. हा EOD data आहे, LIVE नाही.</p>
