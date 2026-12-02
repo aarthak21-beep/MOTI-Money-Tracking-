@@ -286,7 +286,6 @@ export const NiftyOptionsScannerView: React.FC = () => {
   const [indiaVix, setIndiaVix] = useState<{ value: number; updatedAt: string } | null>(null);
   const [futuresVwap, setFuturesVwap] = useState<{ value: number; symbol: string; updatedAt: string; lastCandleAt: number } | null>(null);
   const [futuresBuildup, setFuturesBuildup] = useState<{ symbol: string; ltp: number; priceChange: number; priceChangePct: number; oi: number; previousOi: number; oiChange: number; oiChangePct: number; classification: string; label: string; lastTradeAt: number } | null>(null);
-  const [intradayPreviousRows, setIntradayPreviousRows] = useState<OptionRow[]>(() => { try { return JSON.parse(localStorage.getItem('moti_nifty_intraday_previous_v1') || '[]') as OptionRow[]; } catch { return []; } });
 
   // FYERS live market-data integration is intentionally disabled.
   useEffect(() => {
@@ -423,7 +422,8 @@ export const NiftyOptionsScannerView: React.FC = () => {
   const previousSnapshot = latestSnapshot
     ? expirySnapshots.filter(h => h.date < latestSnapshot.date).sort((a, b) => b.date.localeCompare(a.date))[0] || null
     : null;
-  const comparisonSnapshot = expirySnapshots.filter(h => h.date < localDateKey()).sort((a, b) => b.date.localeCompare(a.date))[0] || null;
+  const comparisonSnapshot = expirySnapshots.filter(h => h.source === 'CSV IMPORT' && h.date < localDateKey()).sort((a, b) => b.date.localeCompare(a.date))[0] || null;
+  const previousCsvRows = useMemo(() => history.filter(h => h.source === 'CSV IMPORT' && h.date < localDateKey()).sort((a, b) => a.date.localeCompare(b.date)).slice(-1)[0]?.rows || [], [history, todayKey]);
   const activeExpirySet = useMemo(() => new Set(expiries), [expiries]);
   const activeHistory = useMemo(() => history.filter(snapshot => snapshot.rows.some(row => activeExpirySet.has(row.expiry))), [history, activeExpirySet]);
   const historyDays = useMemo(() => new Set(activeHistory.map(h => h.date)).size, [activeHistory]);
@@ -496,7 +496,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
       const pcr = ceOi ? peOi / ceOi : 0;
       const bias = pcr >= 1.1 && peChg > ceChg ? 'BULLISH' : pcr <= 0.9 && ceChg > peChg ? 'BEARISH' : 'WAIT';
       const expiryRangeRows = expiryChain.filter(r => r.strike >= spot - 600 && r.strike <= spot + 600);
-      const intradayByContract = new Map(intradayPreviousRows.filter(r => r.expiry === expiry).map(r => [`${r.strike}-${r.type}`, r]));
+      const intradayByContract = new Map(previousCsvRows.filter(r => r.expiry === expiry).map(r => [`${r.strike}-${r.type}`, r]));
       const types: ('CE' | 'PE')[] = bias === 'BULLISH' ? ['CE'] : bias === 'BEARISH' ? ['PE'] : ['CE', 'PE'];
       return types.flatMap(type => {
         const eligibleOptions = expiryRangeRows.filter(r => r.type === type && r.ltp > 0 && r.ltp * lotSize <= 10000);
@@ -511,15 +511,14 @@ export const NiftyOptionsScannerView: React.FC = () => {
           const nearAtmScore = Math.max(0, 10 - distance * 8);
           const pcrScore = type === 'CE' ? (pcr >= 1.2 ? 15 : pcr >= 1.05 ? 10 : 0) : (pcr <= 0.8 ? 15 : pcr <= 0.95 ? 10 : 0);
           const oiScore = supportiveOi ? 20 : 0;
-          const liveOld = option.source === 'FYERS LIVE' ? intradayByContract.get(`${option.strike}-${option.type}`) : undefined;
-          const old = liveOld;
-          const volumeDelta = old ? Math.max(0, option.volume - old.volume) : 0;
-          const volumeScore = Math.min(15, volumeDelta / maxVolume * 15);
+          const old = intradayByContract.get(`${option.strike}-${option.type}`);
+          const volumeDelta = option.volume;
+          const volumeScore = Math.min(15, volumeDelta / Math.max(1, ...eligibleOptions.map(x => x.volume)) * 15);
           const priceUp = Boolean(old && option.ltp > old.ltp);
           const oiUp = Boolean(old && option.oi > old.oi);
           const priceDown = Boolean(old && option.ltp < old.ltp);
           const oiDown = Boolean(old && option.oi < old.oi);
-          const signal = !old ? 'NO PRIOR LIVE REFRESH' : priceUp && oiUp ? 'LONG BUILDUP' : priceDown && oiUp ? 'SHORT BUILDUP' : priceUp && oiDown ? 'SHORT COVERING' : priceDown && oiDown ? 'LONG UNWINDING' : 'NO CLEAR CHANGE';
+          const signal = !old ? 'INSUFFICIENT HISTORY' : priceUp && oiUp ? 'LONG BUILDUP' : priceDown && oiUp ? 'SHORT BUILDUP' : priceUp && oiDown ? 'SHORT COVERING' : priceDown && oiDown ? 'LONG UNWINDING' : 'NO CLEAR CHANGE';
           const priceChangePct = old && old.ltp > 0 ? (option.ltp - old.ltp) / old.ltp * 100 : 0;
           const oiChangePct = old && old.oi > 0 ? (option.oi - old.oi) / old.oi * 100 : 0;
           const mid = option.bid && option.ask ? (option.bid + option.ask) / 2 : 0;
@@ -542,13 +541,13 @@ export const NiftyOptionsScannerView: React.FC = () => {
           const strength = !hasPriorSnapshot ? 'UNCONFIRMED' : signal === 'NO CLEAR CHANGE' ? 'NO CLEAR CHANGE' : !thresholdsMet || volumeDelta <= 0 ? 'WEAK' : strengthScore >= 75 && volumeConfirmed ? 'STRONG' : strengthScore >= 50 ? 'MEDIUM' : 'WEAK';
           const alignedMomentum = signal === 'LONG BUILDUP' || signal === 'SHORT COVERING';
           const optionAge = option.sourceUpdatedAt ? liveFreshnessNow - new Date(option.sourceUpdatedAt).getTime() : Number.POSITIVE_INFINITY;
-          const liveDataFresh = option.source === 'FYERS LIVE' && optionAge >= 0 && optionAge <= LIVE_DATA_MAX_AGE_MS;
-          const decision = !liveDataFresh || !hasPriorSnapshot || bias === 'WAIT' || !volumeConfirmed || !spreadValid || !ivValid || !alignedMomentum || score < 75 ? ((spreadPct !== null && spreadPct > 3) || (option.iv && option.iv > 60) ? 'AVOID' : 'WAIT') : 'BUY';
-          return { ...option, bias, score, distance, signal, hasPriorSnapshot, priceChangePct, oiChangePct, medianVolume, volumeDelta, volumeConfirmed, strength, strengthScore, spreadPct, spreadValid, ivValid, decision, intradayCompared: Boolean(liveOld) };
+          const csvDataAvailable = option.source === 'CSV IMPORT' && hasPriorSnapshot;
+          const decision = !csvDataAvailable || !hasPriorSnapshot || bias === 'WAIT' || !volumeConfirmed || !spreadValid || !ivValid || !alignedMomentum || score < 75 ? ((spreadPct !== null && spreadPct > 3) || (option.iv && option.iv > 60) ? 'AVOID' : 'WAIT') : 'BUY';
+          return { ...option, bias, score, distance, signal, hasPriorSnapshot, priceChangePct, oiChangePct, medianVolume, volumeDelta, volumeConfirmed, strength, strengthScore, spreadPct, spreadValid, ivValid, decision, intradayCompared: Boolean(old) };
         }).sort((a, b) => b.score - a.score).slice(0, 3).map(option => ({ ...option, expiry }));
       });
     });
-  }, [expiries, selectedExpiry, analyticsRows, lotSize, intradayPreviousRows, liveUpdatedAt, liveFreshnessNow]);
+  }, [expiries, selectedExpiry, analyticsRows, lotSize, previousCsvRows, liveUpdatedAt, liveFreshnessNow]);
   const allExpiryAnalytics = useMemo(() => expiries.map(expiry => {
     const expiryRows = analyticsRows.filter(r => r.expiry === expiry);
     const spot = expiryRows[0]?.spot || 0;
@@ -559,17 +558,17 @@ export const NiftyOptionsScannerView: React.FC = () => {
     const grouped = new Map<number,{strike:number;ceOi:number;peOi:number;ceChange:number;peChange:number}>();
     expiryRows.filter(r=>r.strike>=spot-600&&r.strike<=spot+600).forEach(r=>{const x=grouped.get(r.strike)||{strike:r.strike,ceOi:0,peOi:0,ceChange:0,peChange:0};if(r.type==='CE'){x.ceOi+=r.oi;x.ceChange+=r.changeOi;}else{x.peOi+=r.oi;x.peChange+=r.changeOi;}grouped.set(r.strike,x);});
     const strikes=Array.from(grouped.values()), resistance=strikes.slice().sort((a,b)=>b.ceOi-a.ceOi)[0], support=strikes.slice().sort((a,b)=>b.peOi-a.peOi)[0];
-    const previousRows=intradayPreviousRows.filter(r=>r.expiry===expiry);
+    const previousRows=previousCsvRows.filter(r=>r.expiry===expiry);
     const oldMap=new Map(previousRows.map(r=>[`${r.strike}-${r.type}`,r]));
     const buildup={long:0,short:0,covering:0,unwinding:0};
     if(previousRows.length)expiryRows.forEach(r=>{const old=oldMap.get(`${r.strike}-${r.type}`);if(!old)return;const up=r.ltp>old.ltp,down=r.ltp<old.ltp,oiUp=r.oi>old.oi,oiDown=r.oi<old.oi;if(up&&oiUp)buildup.long++;else if(down&&oiUp)buildup.short++;else if(up&&oiDown)buildup.covering++;else if(down&&oiDown)buildup.unwinding++;});
     const oldCe=previousRows.filter(r=>r.type==='CE').reduce((v,r)=>v+r.oi,0),oldPe=previousRows.filter(r=>r.type==='PE').reduce((v,r)=>v+r.oi,0);
-    const previousPcr=oldCe?oldPe/oldCe:0,pcrTrend=previousPcr?(pcr>previousPcr?'UP':pcr<previousPcr?'DOWN':'FLAT'):'NO PRIOR LIVE REFRESH';
+    const previousPcr=oldCe?oldPe/oldCe:0,pcrTrend=previousPcr?(pcr>previousPcr?'UP':pcr<previousPcr?'DOWN':'FLAT'):'NO PRIOR DAY CSV';
     const bias=pcr>=1.1&&peChange>ceChange?'BULLISH':pcr<=0.9&&ceChange>peChange?'BEARISH':'NEUTRAL';
     const heatmap=strikes.filter(x=>x.ceOi>0||x.peOi>0).sort((a,b)=>(b.ceOi+b.peOi)-(a.ceOi+a.peOi)).slice(0,12).sort((a,b)=>a.strike-b.strike);
     const changeHeatmap=strikes.filter(x=>x.ceChange!==0||x.peChange!==0).sort((a,b)=>(Math.abs(b.ceChange)+Math.abs(b.peChange))-(Math.abs(a.ceChange)+Math.abs(a.peChange))).slice(0,12).sort((a,b)=>a.strike-b.strike);
     return {expiry,spot,ceOi,peOi,ceChange,peChange,pcr,previousPcr,pcrTrend,resistance,support,buildup,hasPrevious:Boolean(previousRows.length),rowCount:expiryRows.length,bias,heatmap,changeHeatmap};
-  }).filter(x=>x.rowCount>0),[expiries,analyticsRows,intradayPreviousRows]);
+  }).filter(x=>x.rowCount>0),[expiries,analyticsRows,previousCsvRows]);
   // Market Pulse uses only the five nearest eligible expiries; distant contracts
   // with negligible OI must not distort the combined PCR / directional read.
   const marketPulseExpiries = useMemo(() => allExpiryAnalytics.slice(0, 5), [allExpiryAnalytics]);
@@ -587,18 +586,18 @@ export const NiftyOptionsScannerView: React.FC = () => {
   }, [marketPulseExpiries]);
   const momentumAlerts = useMemo(() => {
     return (selectedExpiry ? [selectedExpiry] : []).flatMap(expiry => {
-      const oldMap = new Map(intradayPreviousRows.filter(r => r.expiry === expiry).map(r => [`${r.strike}-${r.type}`, r]));
-      return freshLiveRows.filter(r => r.expiry === expiry).flatMap(r => {
+      const oldMap = new Map(previousCsvRows.filter(r => r.expiry === expiry).map(r => [`${r.strike}-${r.type}`, r]));
+      return analyticsRows.filter(r => r.expiry === expiry).flatMap(r => {
         const old = oldMap.get(`${r.strike}-${r.type}`);
         if (!old) return [];
         const priceUp = r.ltp > old.ltp, priceDown = r.ltp < old.ltp;
         const oiUp = r.oi > old.oi, oiDown = r.oi < old.oi;
         const signal = priceUp && oiUp ? 'LONG BUILDUP' : priceDown && oiUp ? 'SHORT BUILDUP' : priceUp && oiDown ? 'SHORT COVERING' : priceDown && oiDown ? 'LONG UNWINDING' : '';
         if (!signal) return [];
-        return [{ ...r, previousDate: old.sourceUpdatedAt || '', previousLtp: old.ltp, previousOi: old.oi, priceChangePct: old.ltp > 0 ? (r.ltp - old.ltp) / old.ltp * 100 : 0, oiDelta: r.oi - old.oi, signal, signalType: signal === 'LONG BUILDUP' || signal === 'SHORT COVERING' ? 'bullish' : 'bearish' }];
+        return [{ ...r, previousDate: comparisonSnapshot?.date || '', previousLtp: old.ltp, previousOi: old.oi, priceChangePct: old.ltp > 0 ? (r.ltp - old.ltp) / old.ltp * 100 : 0, oiDelta: r.oi - old.oi, signal, signalType: signal === 'LONG BUILDUP' || signal === 'SHORT COVERING' ? 'bullish' : 'bearish' }];
       });
     }).sort((a, b) => Math.abs(b.oiDelta) - Math.abs(a.oiDelta));
-  }, [selectedExpiry, freshLiveRows, intradayPreviousRows]);
+  }, [selectedExpiry, analyticsRows, previousCsvRows, comparisonSnapshot]);
   const momentumSummary = useMemo(() => ({
     long: momentumAlerts.filter(x => x.signal === 'LONG BUILDUP').length,
     short: momentumAlerts.filter(x => x.signal === 'SHORT BUILDUP').length,
