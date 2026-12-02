@@ -55,7 +55,7 @@ export const MotiTradexView: React.FC = () => {
     window.addEventListener('moti-nifty-options-updated', handleSharedUpload);
     (async () => {
       try {
-        const history = await loadNiftyOptionsHistory<Array<{ date: string; expiry?: string; source?: string; updatedAt?: string | null; rows: Array<{ expiry: string; strike: number; type: 'CE' | 'PE'; ltp: number; oi: number; changeOi?: number; volume?: number; iv?: number; bid?: number; ask?: number }> }>();
+        const history = await loadNiftyOptionsHistory<{ date: string; expiry?: string; source?: string; updatedAt?: string | null; rows: Array<{ expiry: string; strike: number; type: 'CE' | 'PE'; ltp: number; oi: number; changeOi?: number; volume?: number; iv?: number; bid?: number; ask?: number }> }>();
         const latestByExpiry = new Map<string, (typeof history)[number]>();
         for (const snapshot of history) {
           if (snapshot.source !== 'CSV IMPORT') continue;
