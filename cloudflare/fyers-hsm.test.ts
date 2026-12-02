@@ -43,7 +43,7 @@ test("rejects invalid exchange timestamps", () => {
 
 test("extracts HSM key and requires an unexpired JWT", () => {
   const payload = btoa(JSON.stringify({ hsm_key: "test-hsm-key", exp: 2000 }))
-    .replace(/=/g, "").replace(/\\+/g, "-").replace(/\\//g, "_");
+    .replace(/=/g, "").replace(/\+/g, "-").replace(/\//g, "_");
   assert.equal(extractFyersHsmKey("client:header." + payload + ".signature", 1000), "test-hsm-key");
   assert.throws(() => extractFyersHsmKey("header." + payload + ".signature", 2000), /expired/);
 });
@@ -70,7 +70,7 @@ test("rejects unsupported HSM record types rather than guessing their layout", (
 
 test("rejects JWTs without expiry or HSM key", () => {
   const encode = (claims: object) => btoa(JSON.stringify(claims))
-    .replace(/=/g, "").replace(/\\+/g, "-").replace(/\\//g, "_");
+    .replace(/=/g, "").replace(/\+/g, "-").replace(/\//g, "_");
   const noExpiry = encode({ hsm_key: "key" });
   const noKey = encode({ exp: 2000 });
   assert.throws(() => extractFyersHsmKey("h." + noExpiry + ".s", 1000), /expiry/);
