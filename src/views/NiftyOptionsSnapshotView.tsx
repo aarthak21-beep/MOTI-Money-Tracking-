@@ -6,14 +6,6 @@ import { CalendarClock, RefreshCw } from 'lucide-react';
 type SnapshotRow = { expiry: string; strike: number; type: 'CE' | 'PE'; ltp: number; oi: number; changeOi?: number; volume?: number; iv?: number };
 type DailySnapshot = { date: string; expiry?: string; spot: number; updatedAt?: string | null; source?: string; rows: SnapshotRow[] };
 const fmt = (v: number) => Number(v || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 });
-const NSE_FO_HOLIDAYS_2026 = new Set(['2026-01-26','2026-03-03','2026-03-26','2026-03-31','2026-04-03','2026-04-14','2026-05-01','2026-05-28','2026-06-26','2026-09-14','2026-10-02','2026-10-20','2026-11-10','2026-11-24','2026-12-25']);
-const isNseMarketHoursNow = () => {
-  const parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date());
-  const get = (key: string) => parts.find(part => part.type === key)?.value || '';
-  const date = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
-  const minute = Number(get('hour')) * 60 + Number(get('minute'));
-  return ['Mon','Tue','Wed','Thu','Fri'].includes(get('weekday')) && !NSE_FO_HOLIDAYS_2026.has(date) && minute >= 555 && minute < 930;
-};
 const indiaTodayKey = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
 const pcrOf = (rows: SnapshotRow[]) => {
   const ce = rows.filter(r => r.type === 'CE').reduce((s, r) => s + r.oi, 0);
@@ -228,7 +220,7 @@ export const NiftyOptionsSnapshotView: React.FC = () => {
   }, [history, selectedExpiry]);
   const latestCoverage = snapshotCoverage[snapshotCoverage.length - 1];
   const activeExpirySet = useMemo(() => new Set(expiries), [expiries]);
-  // Daily-only historical signal evaluation using three consecutive saved snapshot dates (FYERS LIVE or CSV IMPORT).
+  // Daily-only historical signal evaluation using three consecutive saved snapshot dates (scheduled EOD or CSV upload).
   const dailyAccuracy = useMemo(() => {
     const byExpiry = new Map<string, DailySnapshot[]>();
     for (const snapshot of history) {
@@ -323,7 +315,7 @@ export const NiftyOptionsSnapshotView: React.FC = () => {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-sm font-bold text-white">Automatic NIFTY EOD Snapshot · 4:40 PM IST</h2>
-          <p className="mt-1 text-[11px] text-slate-400">Weekdays Cloud Worker job · Snapshot Scanner साठी daily expiry-wise archive.</p>
+          <p className="mt-1 text-[11px] text-slate-400">Trading days Cloud Worker job · 4:40 PM IST ला EOD option-chain snapshot. Live quote polling बंद आहे.</p>
         </div>
         <button onClick={() => void refreshEodStatus()} disabled={eodStatusLoading} className="inline-flex items-center gap-2 rounded-lg border border-cyan-300/30 px-3 py-2 text-xs font-bold text-cyan-100 disabled:opacity-50"><RefreshCw className={'h-3.5 w-3.5 ' + (eodStatusLoading ? 'animate-spin' : '')} /> Refresh EOD status</button>
       </div>
