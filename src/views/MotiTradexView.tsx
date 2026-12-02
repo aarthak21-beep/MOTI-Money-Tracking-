@@ -60,7 +60,7 @@ export const MotiTradexView: React.FC = () => {
     window.addEventListener('moti-nifty-options-updated', handleSharedUpload);
     (async () => {
       try {
-        const history = await loadNiftyOptionsHistory<{ date: string; expiry?: string; source?: string; updatedAt?: string | null; rows: Array<{ expiry: string; strike: number; type: 'CE' | 'PE'; ltp: number; oi: number; changeOi?: number; volume?: number; iv?: number; bid?: number; ask?: number }> }>();
+        const history = await loadNiftyOptionsHistory<{ date: string; expiry?: string; source?: string; updatedAt?: string | null; spot: number; rows: Array<{ expiry: string; strike: number; type: 'CE' | 'PE'; ltp: number; oi: number; changeOi?: number; volume?: number; iv?: number; bid?: number; ask?: number }> }>();
         const latestByExpiry = new Map<string, (typeof history)[number]>();
         for (const snapshot of history) {
           if (snapshot.source !== 'CSV IMPORT') continue;
@@ -83,7 +83,7 @@ export const MotiTradexView: React.FC = () => {
            volume: Number(row.volume ?? 0), bid: row.bid, ask: row.ask, greeks: { iv: row.iv }
          })));
          const expiries = Array.from(new Set(validChain.map(row => String(row.expiry || '')))).filter(Boolean).sort();
-        const timestamps = snapshots.map(s => s.updatedAt || (s.date ? s.date + 'T15:40:00+05:30' : '')).filter(Boolean).sort();
+        const timestamps = validSnapshots.map(s => s.updatedAt || (s.date ? s.date + 'T15:40:00+05:30' : '')).filter(Boolean).sort();
         if (active) {
           setOptionChain(chain.length ? {
             optionsChain: chain, expiryData: expiries.map(expiry => ({ date: expiry, expiry })),
