@@ -34,6 +34,26 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 }
 
 export const loadScannerData = async <T,>(scanner: string): Promise<T | null> => {
+  if (scanner === 'nifty-options') {
+    const result = await request<{ snapshots: Array<{ date: string; expiry?: string; spot: number; source?: string; updatedAt?: string | null; rows: Array<Record<string, unknown>> }> }>('/api/nifty-options/history');
+    const latestByExpiry = new Map<string, { date: string; expiry: string; spot: number; updatedAt?: string | null; rows: Array<Record<string, unknown>> }>();
+    for (const snapshot of result.snapshots || []) {
+      if (snapshot.source !== 'CSV IMPORT') continue;
+      const expiry = String(snapshot.expiry || snapshot.rows?.[0]?.expiry || '');
+      if (!expiry) continue;
+      const previous = latestByExpiry.get(expiry);
+      if (!previous || snapshot.date > previous.date) latestByExpiry.set(expiry, { ...snapshot, expiry });
+    }
+    const rows = Array.from(latestByExpiry.values()).flatMap(snapshot => (snapshot.rows || []).map(row => ({
+      ...row,
+      expiry: String(row.expiry || snapshot.expiry),
+      spot: Number(snapshot.spot || 0),
+      source: 'CSV IMPORT',
+      sourceUpdatedAt: snapshot.updatedAt || new Date(snapshot.date + 'T15:40:00+05:30').toISOString()
+    })));
+    return rows as T;
+  }
+
   if (scanner === 'swing' || scanner === 'smart-money') {
     const rows: unknown[] = [];
     const basePath = `/api/data?scanner=${encodeURIComponent(scanner)}&offset=`;
@@ -137,6 +157,10 @@ export const loadNiftyOptionsHistory = async <T,>(): Promise<T[]> => {
 };
 export const saveNiftyOptionsSnapshot = async <T,>(snapshot: T): Promise<void> => {
   await request('/api/nifty-options/history', { method: 'PUT', body: JSON.stringify({ snapshot }) });
+};
+
+export const deleteNiftyOptionsHistory = async (): Promise<void> => {
+  await request('/api/nifty-options/history', { method: 'DELETE' });
 };
 
 export const loadPennyStockHistory = async <T,>(): Promise<T[]> => {
