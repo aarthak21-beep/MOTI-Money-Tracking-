@@ -611,7 +611,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
 
   const handleUpload = async (file?: File) => {
     if (!file) return;
-    setLoading(true); setError(''); setMessage('');
+    setLoading(true); setError(''); setMessage(`\"${file.name}\" निवडली — CSV वाचत आहे...`);
     try {
       const suppliedSpot = Number(manualSpot.replace(/[,₹\s]/g, ''));
       if (manualSpot.trim() && (!Number.isFinite(suppliedSpot) || suppliedSpot <= 0)) throw new Error('NIFTY Spot योग्य आकड्यात भरा.');
@@ -827,7 +827,12 @@ export const NiftyOptionsScannerView: React.FC = () => {
               accept=".csv,text/csv"
               aria-label="Import NSE Option Chain CSV"
               disabled={loading}
-              onChange={e => { const file = e.currentTarget.files?.[0]; e.currentTarget.value = ''; if (file) void handleUpload(file); }}
+              onChange={e => {
+                const input = e.currentTarget;
+                const file = input.files?.item(0);
+                if (!file) return;
+                void handleUpload(file).finally(() => { input.value = ''; });
+              }}
               className="block max-w-full cursor-pointer rounded-xl border border-cyan-300/40 bg-[#080f1b] text-xs text-slate-200 file:mr-3 file:cursor-pointer file:border-0 file:bg-cyan-300 file:px-4 file:py-3 file:text-xs file:font-black file:text-slate-950 hover:file:bg-cyan-200 disabled:cursor-not-allowed disabled:opacity-60"
             />
             <button onClick={downloadTemplate} className="inline-flex items-center gap-2 rounded-xl border border-slate-600 px-4 py-3 text-xs font-bold text-slate-200 hover:bg-white/5"><Download className="h-4 w-4" /> CSV Template</button>
