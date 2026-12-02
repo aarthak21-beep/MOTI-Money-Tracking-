@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { loadScannerData, saveScannerData, deleteScannerData, loadNiftyOptionsHistory, saveNiftyOptionsSnapshot, loadNiftyFuturesEod, saveNiftyFuturesEod } from '../services/cloudScannerStorage';
+import { loadScannerData, deleteNiftyOptionsHistory, loadNiftyOptionsHistory, saveNiftyOptionsSnapshot, loadNiftyFuturesEod, saveNiftyFuturesEod } from '../services/cloudScannerStorage';
 import { Activity, Upload, Download, AlertTriangle, CalendarClock } from 'lucide-react';
 
 type OptionRow = {
@@ -219,7 +219,6 @@ export const NiftyOptionsScannerView: React.FC = () => {
       if (!active || !data) return;
       // Keep every uploaded positional expiry in D1; do not silently trim to five expiries.
       const retainedRows = data.filter(row => row.source === 'CSV IMPORT' && isEligiblePositionalExpiry(row.expiry));
-      if (retainedRows.length !== data.length) await saveScannerData('nifty-options', retainedRows);
       if (active) {
         setRows(retainedRows);
         localStorage.setItem(STORAGE_KEY, JSON.stringify(retainedRows));
@@ -703,7 +702,6 @@ export const NiftyOptionsScannerView: React.FC = () => {
       const mergedRows = Array.from(mergedByContract.values()).sort((a, b) =>
         a.expiry.localeCompare(b.expiry) || a.strike - b.strike || a.type.localeCompare(b.type)
       );
-      await saveScannerData('nifty-options', mergedRows);
       setRows(mergedRows);
       const now = new Date();
       const snapshotDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
@@ -805,7 +803,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
   }, [chain, selectedExpirySource, summary, maxPainAnalytics, indiaVix, futuresBuildup, vwapFresh, vwapSpotFresh, futuresVwap, liveFreshnessNow]);
   const clearData = () => {
     if (window.confirm('Saved NIFTY option-chain data delete करायचा?')) {
-      void (async () => { try { await deleteScannerData('nifty-options'); setRows([]); localStorage.removeItem(STORAGE_KEY); setMessage('Option-chain data clear केला.'); } catch (e) { setError(e instanceof Error ? e.message : 'Cloud delete failed.'); } })();
+      void (async () => { try { await deleteNiftyOptionsHistory(); setRows([]); localStorage.removeItem(STORAGE_KEY); setMessage('Option-chain data clear केला.'); } catch (e) { setError(e instanceof Error ? e.message : 'Cloud delete failed.'); } })();
     }
   };
 
