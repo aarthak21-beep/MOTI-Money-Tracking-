@@ -845,13 +845,18 @@ export const NiftyOptionsScannerView: React.FC = () => {
       <div className="mt-3 rounded-xl border border-cyan-300/20 bg-[#080f1b] px-3 py-2 text-[11px] text-cyan-100">
         <div className="flex flex-wrap items-center justify-between gap-2"><span className="font-bold">CSV ONLY MODE · NO LIVE REQUESTS</span><span className="text-[10px] text-slate-300">Scanner कोणतेही live quotes किंवा live option-chain refresh करत नाही.</span></div>
         <p className="mt-1 text-[10px] text-slate-500">खालील analytics फक्त uploaded NSE CSV / saved EOD data उपलब्ध असेल तेव्हाच चालतील. Data नसल्यास WAIT / UNAVAILABLE दाखवले जाईल; जुना data live म्हणून दाखवला जाणार नाही.</p>
-        <p className={`mt-1 text-[10px] font-bold ${selectedLiveRows.length ? 'text-emerald-300' : selectedCsvRows.length ? 'text-cyan-200' : chain.length ? 'text-cyan-200' : 'text-amber-200'}`}>{selectedLiveRows.length ? `LIVE DISABLED` : selectedCsvRows.length ? `CSV ANALYSIS ACTIVE · ${selectedCsvRows.length} NSE CSV rows · uploaded EOD data, not live` : chain.length ? `LAST SAVED EOD DATA · ${chain.length} rows · ${selectedExpirySource.updatedAt ? new Date(selectedExpirySource.updatedAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) : 'timestamp unavailable'} · historical context only` : 'NO CSV CHAIN · NSE Option Chain CSV upload करा.'}</p>
-        <div className="mt-2 grid gap-1 border-t border-slate-700 pt-2 sm:grid-cols-2">{(['chain', 'quote', 'vwap', 'buildup'] as const).map(key => <p key={key} className="text-[10px] leading-4 text-slate-300">{liveDiagnostics[key]}</p>)}</div>
+        <p className={`mt-1 text-[10px] font-bold ${selectedLiveRows.length ? 'text-emerald-300' : selectedCsvRows.length ? 'text-cyan-200' : chain.length ? 'text-cyan-200' : 'text-amber-200'}`}>{selectedLiveRows.length ? `CSV ONLY` : selectedCsvRows.length ? `CSV ANALYSIS ACTIVE · ${selectedCsvRows.length} NSE CSV rows · uploaded EOD data, not live` : chain.length ? `LAST SAVED EOD DATA · ${chain.length} rows · ${selectedExpirySource.updatedAt ? new Date(selectedExpirySource.updatedAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) : 'timestamp unavailable'} · historical context only` : 'NO CSV CHAIN · NSE Option Chain CSV upload करा.'}</p>
+        <div className="mt-2 grid gap-1 border-t border-slate-700 pt-2 sm:grid-cols-2">
+          <p className="text-[10px] leading-4 text-slate-300">Option Chain: manually uploaded NSE CSV</p>
+          <p className="text-[10px] leading-4 text-slate-300">Spot: uploaded chain underlying value</p>
+          <p className="text-[10px] leading-4 text-slate-300">Price + OI: previous available CSV trading day</p>
+          <p className="text-[10px] leading-4 text-slate-300">Futures OI / VWAP: not used in this CSV workflow</p>
+        </div>
       </div>
       <div className="mt-4 rounded-xl border border-slate-700 bg-[#080f1b] p-3">
         <div className="flex flex-wrap items-center gap-2 text-xs">
           <span className="rounded-md bg-cyan-300/15 px-2 py-1 font-black text-cyan-200">PRIMARY · EOD / CSV DATA</span>
-          <span className="text-slate-300">FYERS live बंद आहे. Scanner साठी saved EOD किंवा manually uploaded NSE CSV वापरा.</span>
+          <span className="text-slate-300">Live market data वापरले जात नाही. Scanner manually uploaded NSE Option Chain CSV वर चालतो.</span>
         </div>
         <details className="mt-3 rounded-lg border border-slate-700/80 p-3" open>
           <summary className="cursor-pointer text-xs font-bold text-slate-300">Manual NSE Option Chain CSV Import</summary>
@@ -889,7 +894,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
           </select>
         </div>
       </div>
-      {!groupExpiries.length && <p className="mt-3 rounded-lg border border-amber-300/20 bg-amber-300/5 p-3 text-xs text-amber-100">या expiry गटासाठी सध्या eligible expiry उपलब्ध नाही. FYERS expiry list किंवा saved EOD snapshot मध्ये त्या गटाची expiry आल्यावर ती इथे दिसेल.</p>}
+      {!groupExpiries.length && <p className="mt-3 rounded-lg border border-amber-300/20 bg-amber-300/5 p-3 text-xs text-amber-100">या expiry गटासाठी सध्या eligible expiry उपलब्ध नाही. त्या expiry ची CSV D1 मध्ये save झाल्यावर ती इथे दिसेल.</p>}
       {groupExpiries.length > 0 && !chain.length && <p className="mt-3 rounded-lg border border-amber-300/20 bg-amber-300/5 p-3 text-xs text-amber-100">Expiry {selectedExpiry} निवडली आहे, पण तिचा option-chain data उपलब्ध नाही. दुसऱ्या expiry चा data दाखवलेला नाही. Market hours मध्ये REFRESH NOW करा किंवा त्या expiry चा EOD snapshot येण्याची वाट पाहा.</p>}
       <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-slate-700 bg-[#080f1b] px-3 py-2 text-[11px]">
         <span className="font-bold text-slate-300">Selected Expiry Data Source:</span>
@@ -923,7 +928,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
     {error && <div className="rounded-xl border border-rose-400/20 bg-rose-400/5 p-3 text-xs text-rose-200">{error}</div>}
 
     <section className="rounded-2xl border border-violet-300/20 bg-gradient-to-br from-[#21183b] via-[#101a2d] to-[#0d1527] p-5">
-      <div className="flex flex-wrap items-center justify-between gap-2"><div><p className="text-[10px] font-bold uppercase tracking-[0.2em] text-violet-300">MOTI PRO · Options Radar</p><h2 className="mt-1 text-xl font-black text-white">CE / PE Opportunity Radar · Selected Expiry</h2></div><span className="rounded-full border border-violet-300/30 px-3 py-1 text-[10px] font-bold text-violet-200">LIVE / CSV DATA</span></div>
+      <div className="flex flex-wrap items-center justify-between gap-2"><div><p className="text-[10px] font-bold uppercase tracking-[0.2em] text-violet-300">MOTI PRO · Options Radar</p><h2 className="mt-1 text-xl font-black text-white">CE / PE Opportunity Radar · Selected Expiry</h2></div><span className="rounded-full border border-violet-300/30 px-3 py-1 text-[10px] font-bold text-violet-200">CSV EOD DATA</span></div>
       <p className="mt-2 text-xs text-slate-400">PCR, OI change, volume, ATM जवळीक, मागील उपलब्ध trading-day CSV Price + OI, IV आणि उपलब्ध bid-ask spread यांवर आधारित heuristic score.</p>
       {proRadar.some(option => option.bias === 'WAIT') && <div className="mt-4 rounded-xl border border-amber-300/20 bg-amber-300/5 p-3 text-xs text-amber-100">WAIT असलेल्या expiry मधील CE/PE contracts फक्त Watchlist आहेत — BUY signals नाहीत.</div>}
       <div className="mt-4 grid grid-cols-3 gap-2 text-center text-xs"><div className="rounded-lg border border-emerald-300/20 bg-emerald-300/5 p-2"><b className="block text-emerald-300">{proRadar.filter(x => x.strength === 'STRONG').length}</b><span className="text-slate-300">STRONG</span></div><div className="rounded-lg border border-sky-300/20 bg-sky-300/5 p-2"><b className="block text-sky-300">{proRadar.filter(x => x.strength === 'MEDIUM').length}</b><span className="text-slate-300">MEDIUM</span></div><div className="rounded-lg border border-amber-300/20 bg-amber-300/5 p-2"><b className="block text-amber-200">{proRadar.filter(x => x.strength === 'WEAK' || x.strength === 'UNCONFIRMED' || x.strength === 'NO CLEAR CHANGE').length}</b><span className="text-slate-300">WEAK / OTHER</span></div></div>
