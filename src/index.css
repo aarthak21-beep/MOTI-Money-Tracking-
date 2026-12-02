@@ -685,6 +685,22 @@ nav, aside, header {
 }
 
 
+/* A native file chooser must not sit inside a transformed/composited card.
+   Flatten every ancestor containing this uploader as well as the uploader itself;
+   flattening only the input cannot fix hit-testing when an ancestor creates a 3D layer. */
+@supports selector(div:has(.nifty-csv-upload-panel)) {
+  div:has(.nifty-csv-upload-panel),
+  div:has(.nifty-csv-upload-panel):hover {
+    transform: none !important;
+    transform-style: flat !important;
+    perspective: none !important;
+    filter: none !important;
+    contain: none !important;
+    will-change: auto !important;
+    backface-visibility: visible !important;
+  }
+}
+
 /* NIFTY CSV upload: disable the global 3D card transforms on every device.
    Native file inputs need an untransformed, directly hit-testable surface,
    particularly inside mobile browser/webview compositing layers. */
