@@ -11,7 +11,7 @@ const STARTING_CAPITAL = 100000;
 // NSE index-option market lots currently applicable (NIFTY/BANKNIFTY).
 const INDEX_LOT_SIZES: Record<'NIFTY' | 'BANKNIFTY', number> = { NIFTY: 65, BANKNIFTY: 30 };
 const money = (n: number) => new Intl.NumberFormat('en-IN', { maximumFractionDigits: 2 }).format(n);
-type OptionChainData = { callOi?: number; putOi?: number; expiryData?: Array<{ date: string; expiry: string }>; indiavixData?: { ltp?: number; ltpchp?: number }; optionsChain?: Array<{ strike_price: number; option_type: string; expiry?: string; ltp?: number; ltpch?: number; ltpchp?: number; oi?: number; oich?: number; oichp?: number; volume?: number; bid?: number; ask?: number; greeks?: { iv?: number; delta?: number; gamma?: number; theta?: number; vega?: number } }> };
+type OptionChainData = { callOi?: number; putOi?: number; expiryData?: Array<{ date: string; expiry: string }>; indiavixData?: { ltp?: number; ltpchp?: number }; optionsChain?: Array<{ strike_price: number; option_type: string; expiry?: string; spot?: number; ltp?: number; ltpch?: number; ltpchp?: number; oi?: number; oich?: number; oichp?: number; volume?: number; bid?: number; ask?: number; greeks?: { iv?: number; delta?: number; gamma?: number; theta?: number; vega?: number } }> };
 const expiryDateISO = (value: string) => {
   const normalized = String(value || '').trim().replace(/\//g, '-');
   const parts = normalized.split('-');
@@ -46,6 +46,11 @@ export const MotiTradexView: React.FC = () => {
   
   const [optionExpiry, setOptionExpiry] = useState('');
   const [optionChain, setOptionChain] = useState<OptionChainData | null>(null);
+  const selectedExpiryRows = (optionChain?.optionsChain || []).filter(row => row.expiry === optionExpiry);
+  const selectedExpirySpot = selectedExpiryRows.find(row => Number(row.spot) > 0)?.spot || 0;
+  const sharedVisibleRows = selectedExpirySpot > 0 ? selectedExpiryRows.filter(row => Math.abs(row.strike_price - selectedExpirySpot) <= 1500) : selectedExpiryRows;
+  const sharedCallOi = sharedVisibleRows.filter(row => row.option_type === 'CE').reduce((sum, row) => sum + (row.oi || 0), 0);
+  const sharedPutOi = sharedVisibleRows.filter(row => row.option_type === 'PE').reduce((sum, row) => sum + (row.oi || 0), 0);
   const [optionChainUpdatedAt, setOptionChainUpdatedAt] = useState<string | null>(null);
   const [optionChainError, setOptionChainError] = useState('');
   const [chainRefreshKey, setChainRefreshKey] = useState(0);
@@ -70,7 +75,14 @@ export const MotiTradexView: React.FC = () => {
           ltp: Number(row.ltp), oi: Number(row.oi), oich: Number(row.changeOi ?? 0),
           volume: Number(row.volume ?? 0), bid: row.bid, ask: row.ask, greeks: { iv: row.iv }
         })));
-        const expiries = Array.from(new Set(chain.map(row => String(row.expiry || '')))).filter(Boolean).sort();
+        const todayKey = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+         const validSnapshots = snapshots.filter(snapshot => { const iso = expiryDateISO(String(snapshot.expiry || snapshot.rows?.[0]?.expiry || '')); return Boolean(iso) && iso > todayKey; });
+         const validChain = validSnapshots.flatMap(snapshot => (snapshot.rows || []).map(row => ({
+           strike_price: Number(row.strike), option_type: row.type, expiry: row.expiry || snapshot.expiry,
+           spot: Number(snapshot.spot || 0), ltp: Number(row.ltp), oi: Number(row.oi), oich: Number(row.changeOi ?? 0),
+           volume: Number(row.volume ?? 0), bid: row.bid, ask: row.ask, greeks: { iv: row.iv }
+         })));
+         const expiries = Array.from(new Set(validChain.map(row => String(row.expiry || '')))).filter(Boolean).sort();
         const timestamps = snapshots.map(s => s.updatedAt || (s.date ? s.date + 'T15:40:00+05:30' : '')).filter(Boolean).sort();
         if (active) {
           setOptionChain(chain.length ? {
@@ -325,14 +337,14 @@ export const MotiTradexView: React.FC = () => {
       {optionChain?.optionsChain && <div className="mt-4 overflow-x-auto"><table className="w-full min-w-[1050px] text-right text-[11px]">
         <thead className="text-slate-400"><tr>
           <th className="p-2 text-left">CE LTP</th><th className="p-2">CE OI</th><th className="p-2">CE OI Chg</th><th className="p-2">CE Vol</th><th className="p-2">CE IV</th><th className="bg-slate-800 p-2 text-center text-white">STRIKE</th><th className="p-2">PE IV</th><th className="p-2">PE Vol</th><th className="p-2">PE OI Chg</th><th className="p-2">PE OI</th><th className="p-2 text-right">PE LTP</th>
-        </tr></thead><tbody>{Array.from(new Set(optionChain.optionsChain.filter(x => x.strike_price >= 0 && (!optionExpiry || x.expiry === optionExpiry)).map(x => x.strike_price))).sort((a,b) => a-b).map(price => {
-          const ce = optionChain.optionsChain?.find(x => x.strike_price === price && x.option_type === 'CE' && x.expiry === optionExpiry);
-          const pe = optionChain.optionsChain?.find(x => x.strike_price === price && x.option_type === 'PE' && x.expiry === optionExpiry);
+        </tr></thead><tbody>{Array.from(new Set(sharedVisibleRows.filter(x => x.strike_price >= 0).map(x => x.strike_price))).sort((a,b) => a-b).map(price => {
+          const ce = sharedVisibleRows.find(x => x.strike_price === price && x.option_type === 'CE');
+          const pe = sharedVisibleRows.find(x => x.strike_price === price && x.option_type === 'PE');
           return <tr key={price} className="border-t border-slate-700/70 text-slate-200">
             <td className="p-2 text-left">{ce?.ltp == null ? '—' : <span className="px-2 py-1 font-bold text-emerald-300">{money(ce.ltp)}</span>}</td><td className="p-2">{ce?.oi == null ? '—' : money(ce.oi)}</td><td className="p-2">{ce?.oich == null ? '—' : money(ce.oich)}</td><td className="p-2">{ce?.volume == null ? '—' : money(ce.volume)}</td><td className="p-2">{ce?.greeks?.iv == null ? '—' : ce.greeks.iv.toFixed(2)}</td><td className="bg-slate-800/70 p-2 text-center font-black text-white">{money(price)}</td><td className="p-2">{pe?.greeks?.iv == null ? '—' : pe.greeks.iv.toFixed(2)}</td><td className="p-2">{pe?.volume == null ? '—' : money(pe.volume)}</td><td className="p-2">{pe?.oich == null ? '—' : money(pe.oich)}</td><td className="p-2">{pe?.oi == null ? '—' : money(pe.oi)}</td><td className="p-2 text-right">{pe?.ltp == null ? '—' : <span className="px-2 py-1 font-bold text-rose-300">{money(pe.ltp)}</span>}</td>
           </tr>;
         })}</tbody></table></div>}
-      {optionChain && <p className="mt-2 text-[10px] text-slate-500">Scanner मधील NSE CSV चे OI आणि Volume contracts मध्ये दाखवले आहेत. Snapshot upload वेळेचा आहे; live नाही.</p>}
+      {optionChain && <p className="mt-2 text-[10px] text-slate-500">फक्त निवडलेल्या expiry चे Spot ±1,500 points मधील strikes दाखवले आहेत. Expired expiries लपवलेल्या आहेत. Snapshot upload वेळेचा आहे; live नाही.</p>}
     </section>
 
     <section className="rounded-2xl border border-white/10 bg-[#0d1527] p-4 sm:p-5">
