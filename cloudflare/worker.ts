@@ -484,6 +484,83 @@ async function runWeeklyNseImport(env, options = {}) {
 }
 
 
+async function runNiftyFuturesBhavcopy(env) {
+  if (!env.MOTI_DB) throw new Error('MOTI_DB binding is missing.');
+  await env.MOTI_DB.prepare(`CREATE TABLE IF NOT EXISTS nifty_futures_eod (
+    trade_date TEXT PRIMARY KEY, expiry_date TEXT NOT NULL, close_price REAL NOT NULL,
+    updated_at TEXT NOT NULL, source TEXT NOT NULL
+  )`).run();
+  const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date()).split('-');
+  const tradeDate = parts.join('-');
+  const compactDate = parts.join('');
+  const fileName = 'BhavCopy_NSE_FO_0_0_0_' + compactDate + '_F_0000.csv.zip';
+  const urls = [
+    'https://nsearchives.nseindia.com/content/fo/' + fileName,
+    'https://archives.nseindia.com/content/fo/' + fileName
+  ];
+  let zipResponse = null;
+  for (const url of urls) {
+    try {
+      const response = await fetch(url, { headers: { 'user-agent': 'Mozilla/5.0 (compatible; MOTI-Finova/1.0)', 'accept': 'application/zip,*/*', 'referer': 'https://www.nseindia.com/all-reports-derivatives' }, cf: { cacheTtl: 0 } });
+      if (response.ok) { zipResponse = response; break; }
+      if (response.status !== 404) throw new Error('NSE F&O Bhavcopy HTTP ' + response.status);
+    } catch (error) {
+      if (String(error?.message || error).includes('HTTP')) throw error;
+    }
+  }
+  if (!zipResponse) throw new Error('NSE UDiFF F&O Bhavcopy not published/fetchable for ' + tradeDate);
+  const zip = new Uint8Array(await zipResponse.arrayBuffer());
+  const view = new DataView(zip.buffer, zip.byteOffset, zip.byteLength);
+  let local = -1;
+  for (let i = 0; i < Math.min(zip.length - 4, 4096); i++) if (view.getUint32(i, true) === 0x04034b50) { local = i; break; }
+  if (local < 0 || zip.length < local + 30) throw new Error('NSE Bhavcopy ZIP local header invalid.');
+  const method = view.getUint16(local + 8, true);
+  const compressedSize = view.getUint32(local + 18, true);
+  const nameLength = view.getUint16(local + 26, true);
+  const extraLength = view.getUint16(local + 28, true);
+  const start = local + 30 + nameLength + extraLength;
+  if (!(compressedSize > 0) || start + compressedSize > zip.length) throw new Error('NSE Bhavcopy ZIP entry size invalid.');
+  const compressed = zip.slice(start, start + compressedSize);
+  let csvText;
+  if (method === 0) csvText = new TextDecoder().decode(compressed);
+  else if (method === 8) csvText = await new Response(new Blob([compressed]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text();
+  else throw new Error('Unsupported NSE Bhavcopy ZIP compression: ' + method);
+  const lines = csvText.replace(/^\uFEFF/, '').split(/\r?\n/).filter(line => line.trim());
+  if (lines.length < 1000) throw new Error('NSE F&O Bhavcopy CSV too short; rejected.');
+  const headers = nseCsvCells(lines[0]).map(v => String(v).toLowerCase().replace(/[^a-z0-9]/g, ''));
+  const ix = (...names) => headers.findIndex(h => names.includes(h));
+  const col = {
+    date: ix('bizdt', 'businessdate'), instrument: ix('fininstrmtp', 'instrumenttype'),
+    symbol: ix('tckrsymb', 'symbol'), expiry: ix('xprydt', 'expirydate'),
+    close: ix('clspric', 'closeprice', 'close')
+  };
+  if (Object.values(col).some(i => i < 0)) throw new Error('NSE UDiFF Bhavcopy columns mismatch.');
+  const parseDate = value => {
+    const v = String(value || '').trim();
+    if (/^\d{4}-\d{2}-\d{2}/.test(v)) return v.slice(0, 10);
+    const m = v.match(/^(\d{1,2})-([A-Za-z]{3})-(\d{4})$/);
+    if (m) { const months = { jan:'01',feb:'02',mar:'03',apr:'04',may:'05',jun:'06',jul:'07',aug:'08',sep:'09',oct:'10',nov:'11',dec:'12' }; return months[m[2].toLowerCase()] ? m[3] + '-' + months[m[2].toLowerCase()] + '-' + m[1].padStart(2,'0') : ''; }
+    return '';
+  };
+  const rows = [];
+  for (const line of lines.slice(1)) {
+    const c = nseCsvCells(line);
+    const instrument = String(c[col.instrument] || '').trim().toUpperCase();
+    const symbol = String(c[col.symbol] || '').trim().toUpperCase();
+    const expiry = parseDate(c[col.expiry]);
+    const price = nseNumber(c[col.close]);
+    const rowDate = parseDate(c[col.date]);
+    if (['IDF', 'FUTIDX'].includes(instrument) && symbol === 'NIFTY' && expiry >= tradeDate && price > 0 && (!rowDate || rowDate === tradeDate)) rows.push({ expiry, price });
+  }
+  rows.sort((a,b) => a.expiry.localeCompare(b.expiry));
+  if (!rows.length) throw new Error('NIFTY index futures (IDF) contract not found in NSE Bhavcopy.');
+  const selected = rows[0];
+  const updatedAt = new Date().toISOString();
+  await env.MOTI_DB.prepare('INSERT INTO nifty_futures_eod (trade_date, expiry_date, close_price, updated_at, source) VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT(trade_date) DO UPDATE SET expiry_date=excluded.expiry_date, close_price=excluded.close_price, updated_at=excluded.updated_at, source=excluded.source')
+    .bind(tradeDate, selected.expiry, selected.price, updatedAt, 'NSE UDiFF F&O BHAVCOPY').run();
+  return { status: 'success', tradeDate, expiry: selected.expiry, close: selected.price, contractsFound: rows.length };
+}
+
 async function runNiftyEodSnapshot(env) {
   const ranAt = new Date().toISOString();
   const summary = { ranAt, status: 'started', expiriesSaved: [], rowsSaved: 0, errors: [] };
@@ -631,6 +708,12 @@ export default {
           } catch (logError) { console.error('NIFTY EOD failure logging failed:', logError); }
           console.error('NIFTY EOD snapshot failed:', error);
         }
+        try {
+          const futuresSummary = await runNiftyFuturesBhavcopy(env);
+          console.log('NIFTY futures Bhavcopy imported:', futuresSummary);
+        } catch (error) {
+          console.error('NIFTY futures Bhavcopy import failed:', error);
+        }
         return;
       }
       try {
@@ -675,6 +758,15 @@ export default {
 
     if (url.pathname === '/api/auth/pin' && request.method === 'POST') {
       return await authenticatePin(request, env, origin);
+    }
+
+    if (url.pathname === '/api/nifty-futures-eod' && request.method === 'GET') {
+      const authorizedUserId = await authorizeFinovaUser(request, env);
+      if (!authorizedUserId) return response({ error: 'Sign in with an approved MOTI Finova account to continue.' }, 401, origin);
+      try {
+        const latest = await env.MOTI_DB.prepare('SELECT trade_date, expiry_date, close_price, updated_at, source FROM nifty_futures_eod ORDER BY trade_date DESC LIMIT 1').first();
+        return response({ data: latest ? { tradeDate: latest.trade_date, expiry: latest.expiry_date, price: Number(latest.close_price), updatedAt: latest.updated_at, source: latest.source } : null }, 200, origin);
+      } catch (error) { return response({ error: String(error?.message || error) }, 500, origin); }
     }
 
     if (url.pathname === '/api/nifty-eod-status' && request.method === 'GET') {
