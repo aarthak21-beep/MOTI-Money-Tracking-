@@ -415,7 +415,6 @@ export const NiftyOptionsScannerView: React.FC = () => {
     const atmPeOi = chain.filter(row => nearest.includes(row.strike) && row.type === 'PE').reduce((sum, row) => sum + Math.max(0, row.oi), 0);
     const timestamps = chain.map(row => row.sourceUpdatedAt || '').filter(Boolean).sort();
     const updatedAt = timestamps[timestamps.length - 1] || '';
-    const ageMs = updatedAt ? Date.now() - new Date(updatedAt).getTime() : Number.POSITIVE_INFINITY;
     const chainDate = updatedAt ? new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(updatedAt)) : '';
     const fresh = chain[0]?.source === 'CSV IMPORT' && chainDate === todayKey && Boolean(summary.spot);
     const historical = chain[0]?.source === 'HISTORICAL SNAPSHOT' || (chain[0]?.source === 'CSV IMPORT' && Boolean(chainDate) && chainDate < todayKey);
@@ -428,12 +427,21 @@ export const NiftyOptionsScannerView: React.FC = () => {
     ? expirySnapshots.filter(h => h.date < latestSnapshot.date).sort((a, b) => b.date.localeCompare(a.date))[0] || null
     : null;
   const comparisonSnapshot = previousSnapshot;
-  const latestCsvDate = useMemo(() => history.filter(h => h.source === 'CSV IMPORT').map(h => h.date).sort().slice(-1)[0] || '', [history]);
   const previousCsvRows = useMemo(() => {
-    const priorDates = history.filter(h => h.source === 'CSV IMPORT' && h.date < latestCsvDate).map(h => h.date).sort();
-    const priorDate = priorDates[priorDates.length - 1];
-    return priorDate ? history.filter(h => h.source === 'CSV IMPORT' && h.date === priorDate).flatMap(h => h.rows || []) : [];
-  }, [history, latestCsvDate]);
+    const byExpiry = new Map<string, DailySnapshot[]>();
+    for (const snapshot of history.filter(h => h.source === 'CSV IMPORT')) {
+      const expiry = snapshot.expiry || snapshot.rows?.[0]?.expiry || '';
+      if (!expiry) continue;
+      const bucket = byExpiry.get(expiry) || [];
+      bucket.push(snapshot);
+      byExpiry.set(expiry, bucket);
+    }
+    return Array.from(byExpiry.values()).flatMap(snapshots => {
+      const ordered = snapshots.sort((a, b) => a.date.localeCompare(b.date));
+      const previous = ordered.length > 1 ? ordered[ordered.length - 2] : null;
+      return previous?.rows || [];
+    });
+  }, [history]);
   const activeExpirySet = useMemo(() => new Set(expiries), [expiries]);
   const activeHistory = useMemo(() => history.filter(snapshot => snapshot.rows.some(row => activeExpirySet.has(row.expiry))), [history, activeExpirySet]);
   const historyDays = useMemo(() => new Set(activeHistory.map(h => h.date)).size, [activeHistory]);
