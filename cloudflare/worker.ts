@@ -7,6 +7,7 @@ function indiaTradingDateParts(date = new Date()) { const parts = new Intl.DateT
 function isNseFoTradingDay(date = new Date(), env = {}) { const p=indiaTradingDateParts(date); const extra=String(env.NSE_FO_HOLIDAYS||'').split(',').map(x=>x.trim()).filter(Boolean); return ['Mon','Tue','Wed','Thu','Fri'].includes(p.weekday) && !NSE_FO_HOLIDAYS_2026.has(p.date) && !extra.includes(p.date); }
 function isNseFoMarketOpen(date = new Date(), env = {}) { const p=indiaTradingDateParts(date); const m=p.hour*60+p.minute; return isNseFoTradingDay(date,env) && m>=555 && m<930; }
 function fyersEpochSeconds(value) { const n=Number(value||0); if(!Number.isFinite(n)||n<=0)return 0; return Math.floor(n>1e12?n/1000:n); }
+function fyersQuoteTimestamp(...values) { return Math.max(0, ...values.map(fyersEpochSeconds)); }
 
 // FYERS Symbol Master is the authoritative source for the current NIFTY F&O lot size.
 // Keep it in the Worker isolate for 12 hours to avoid downloading the large master on every refresh.
@@ -1382,7 +1383,7 @@ export default {
             continue;
           }
           const v = item.v;
-          const lastTradeAt = fyersEpochSeconds(v.exch_feed_time ?? v.tt ?? v.last_traded_time ?? v.ltt);
+          const lastTradeAt = fyersQuoteTimestamp(v.exch_feed_time, v.tt, v.last_traded_time, v.ltt);
           quotes[symbol] = {
             symbol,
             ltp: v.lp ?? null,
@@ -1417,9 +1418,9 @@ export default {
             const futureQuoteBody = await futureQuoteResponse.json();
             const futureQuoteItem = (futureQuoteBody.d || []).find(item => item.n === contract.symbol || item.v?.symbol === contract.symbol);
             const futureQuote = futureQuoteItem?.v;
-            const futureLastTradeAt = fyersEpochSeconds(
-              futureQuote?.exch_feed_time ?? futureQuote?.tt ?? futureQuote?.last_traded_time ?? futureQuote?.ltt ??
-              contract.exch_feed_time ?? contract.tt ?? contract.last_traded_time ?? contract.ltt
+            const futureLastTradeAt = fyersQuoteTimestamp(
+              futureQuote?.exch_feed_time, futureQuote?.tt, futureQuote?.last_traded_time, futureQuote?.ltt,
+              contract.exch_feed_time, contract.tt, contract.last_traded_time, contract.ltt
             );
             niftyFuture = {
               symbol: contract.symbol,
