@@ -416,12 +416,13 @@ export const NiftyOptionsScannerView: React.FC = () => {
     const timestamps = chain.map(row => row.sourceUpdatedAt || '').filter(Boolean).sort();
     const updatedAt = timestamps[timestamps.length - 1] || '';
     const ageMs = updatedAt ? Date.now() - new Date(updatedAt).getTime() : Number.POSITIVE_INFINITY;
-    const fresh = (chain[0]?.source === 'CSV IMPORT' || (ageMs >= 0 && ageMs <= LIVE_DATA_MAX_AGE_MS)) && Boolean(summary.spot);
-    const historical = chain[0]?.source === 'HISTORICAL SNAPSHOT';
+    const chainDate = updatedAt ? new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(updatedAt)) : '';
+    const fresh = chain[0]?.source === 'CSV IMPORT' && chainDate === todayKey && Boolean(summary.spot);
+    const historical = chain[0]?.source === 'HISTORICAL SNAPSHOT' || (chain[0]?.source === 'CSV IMPORT' && Boolean(chainDate) && chainDate < todayKey);
     const ready = (fresh || historical) && paired.length >= 5 && candidates.length >= 5;
     return { maxPain: ready ? candidates[0]?.strike || 0 : 0, gap: ready ? (candidates[0]?.strike || 0) - summary.spot : 0, pairedStrikes: paired.length, atmPcr: atmCeOi > 0 ? atmPeOi / atmCeOi : 0, atmCeOi, atmPeOi, nearestStrikes: nearest.sort((a, b) => a - b), fresh, historical, ready, updatedAt };
-  }, [chain, summary.spot, liveFreshnessNow]);
-  const expirySnapshots = useMemo(() => history.filter(h => h.expiry === selectedExpiry || (!h.expiry && h.rows.some(r => r.expiry === selectedExpiry))), [history, selectedExpiry]);
+  }, [chain, summary.spot, todayKey]);
+  const expirySnapshots = useMemo(() => history.filter(h => h.source === 'CSV IMPORT' && (h.expiry === selectedExpiry || (!h.expiry && h.rows.some(r => r.expiry === selectedExpiry)))), [history, selectedExpiry]);
   const latestSnapshot = expirySnapshots.slice().sort((a, b) => b.date.localeCompare(a.date))[0] || null;
   const previousSnapshot = latestSnapshot
     ? expirySnapshots.filter(h => h.date < latestSnapshot.date).sort((a, b) => b.date.localeCompare(a.date))[0] || null
