@@ -1,5 +1,4 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { CLOUD_WORKER_URL, getCloudSessionToken } from '../services/pinAuth';
 import { loadScannerData, saveScannerData, deleteScannerData, loadNiftyOptionsHistory, saveNiftyOptionsSnapshot } from '../services/cloudScannerStorage';
 import { Activity, Upload, Download, AlertTriangle, CalendarClock } from 'lucide-react';
 
@@ -11,7 +10,6 @@ type OptionRow = {
 const STORAGE_KEY = 'moti_nifty_options_chain_v1';
 const HISTORY_KEY = 'moti_nifty_options_history_v1';
 const LIVE_DATA_MAX_AGE_MS = 3 * 60 * 1000; // Live scanner refreshes every minute; reject data older than three minutes.
-const MARKET_QUOTES_STORAGE_KEY = 'moti_nifty_last_market_quotes_v1';
 // NSE F&O holidays 2026 (NSE circular NSE/FAOP/71777). Update when the next
 // official calendar is published; Worker also accepts NSE_FO_HOLIDAYS override.
 const NSE_FO_HOLIDAYS_2026 = new Set(['2026-01-26','2026-03-03','2026-03-26','2026-03-31','2026-04-03','2026-04-14','2026-05-01','2026-05-28','2026-06-26','2026-09-14','2026-10-02','2026-10-20','2026-11-10','2026-11-24','2026-12-25']);
@@ -292,259 +290,26 @@ export const NiftyOptionsScannerView: React.FC = () => {
   const manualLiveRefreshRef = useRef<(() => void) | null>(null);
   const [fyersExpiryDates, setFyersExpiryDates] = useState<string[]>([]);
   const [liveDiagnostics, setLiveDiagnostics] = useState<Record<string, string>>({ chain: 'Waiting for refresh', quote: 'Waiting for refresh', vwap: 'Waiting for refresh', buildup: 'Waiting for refresh' });
-  const [marketQuotes, setMarketQuotes] = useState<any>(() => { try { return JSON.parse(localStorage.getItem(MARKET_QUOTES_STORAGE_KEY) || 'null'); } catch { return null; } });
+  const [marketQuotes] = useState<any>(null);
   const [marketQuoteError, setMarketQuoteError] = useState('');
   const [marketQuoteBusy, setMarketQuoteBusy] = useState(false);
   const [indiaVix, setIndiaVix] = useState<{ value: number; updatedAt: string } | null>(null);
   const [futuresVwap, setFuturesVwap] = useState<{ value: number; symbol: string; updatedAt: string; lastCandleAt: number } | null>(null);
   const [futuresBuildup, setFuturesBuildup] = useState<{ symbol: string; ltp: number; priceChange: number; priceChangePct: number; oi: number; previousOi: number; oiChange: number; oiChangePct: number; classification: string; label: string; lastTradeAt: number } | null>(null);
   const [intradayPreviousRows, setIntradayPreviousRows] = useState<OptionRow[]>(() => { try { return JSON.parse(localStorage.getItem('moti_nifty_intraday_previous_v1') || '[]') as OptionRow[]; } catch { return []; } });
-  const liveRequestBusy = useRef(false);
-  const marketQuoteRequestBusy = useRef(false);
-  const marketQuotesRef = useRef(marketQuotes);
-  marketQuotesRef.current = marketQuotes;
-  const lastLiveRequestKey = useRef('');
-  const selectedExpiryForLiveRef = useRef('');
 
-  const refreshMarketQuotes = async (force = false) => {
-    // Fetch the persisted cloud snapshot once after hours; thereafter keep the last successful quote stable.
-    if ((!isNseMarketHoursNow() && marketQuotes && !force) || marketQuoteRequestBusy.current) return;
-    marketQuoteRequestBusy.current = true;
-    setMarketQuoteBusy(true);
-    try {
-      const jwt = await getCloudSessionToken();
-      const response = await fetch(`${CLOUD_WORKER_URL}/api/fyers/quote`, {
-        headers: { authorization: `Bearer ${jwt}`, 'x-finova-feature': 'nifty-options-scanner' },
-        cache: 'no-store'
-      });
-      const body = await response.json();
-      if (!response.ok) throw new Error(body.error || 'Market index quotes unavailable.');
-      const nextQuotes: any = { ...(body.quotes || {}), niftyFuture: body.niftyFuture || null, basisChange: body.basisChange ?? null, updatedAt: body.updatedAt || new Date().toISOString() };
-      try {
-        const previous = JSON.parse(localStorage.getItem(MARKET_QUOTES_STORAGE_KEY) || 'null');
-        const previousCash = Number(previous?.['NSE:NIFTY50-INDEX']?.ltp || 0);
-        const previousFuture = Number(previous?.niftyFuture?.ltp || 0);
-        const currentCash = Number(nextQuotes['NSE:NIFTY50-INDEX']?.ltp || 0);
-        const currentFuture = Number(nextQuotes.niftyFuture?.ltp || 0);
-        const previousDate = previous?.updatedAt ? new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date(previous.updatedAt)) : '';
-        const currentDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date(nextQuotes.updatedAt));
-        if (nextQuotes.basisChange == null && previousDate === currentDate && previousCash > 0 && previousFuture > 0 && currentCash > 0 && currentFuture > 0) {
-          nextQuotes.basisChange = (currentFuture - currentCash) - (previousFuture - previousCash);
-        }
-      } catch { /* Ignore malformed prior cache; current quotes remain usable. */ }
-      marketQuotesRef.current = nextQuotes;
-      setMarketQuotes(nextQuotes);
-      const vixValue = Number(nextQuotes['NSE:INDIAVIX-INDEX']?.ltp || 0);
-      setIndiaVix(vixValue > 0 ? { value: vixValue, updatedAt: String(nextQuotes.updatedAt) } : null);
-      localStorage.setItem(MARKET_QUOTES_STORAGE_KEY, JSON.stringify(nextQuotes));
-      setMarketQuoteError(body.niftyFutureError || '');
-    } catch (e) {
-      setMarketQuoteError(e instanceof Error ? e.message : 'Market index quotes unavailable.');
-    } finally { marketQuoteRequestBusy.current = false; setMarketQuoteBusy(false); }
-  };
-
+  // FYERS live market-data integration is intentionally disabled.
   useEffect(() => {
-    void refreshMarketQuotes(!isNseMarketHoursNow());
-    const timer = window.setInterval(() => { if (isNseMarketHoursNow()) void refreshMarketQuotes(); }, 60_000);
-    return () => window.clearInterval(timer);
+    setConnectionStatus('FYERS API DISABLED');
+    setLiveStatus('Live market data बंद आहे. CSV import किंवा saved historical data वापरा.');
+    setLiveDiagnostics({
+      chain: 'DISABLED · FYERS API removed from NIFTY LIVE',
+      quote: 'DISABLED · no live index quotes',
+      vwap: 'DISABLED · no live VWAP',
+      buildup: 'DISABLED · no live futures OI'
+    });
+    manualLiveRefreshRef.current = null;
   }, []);
-
-  // NIFTY Options Scanner: cloud-backed FYERS refresh every minute during NSE market hours.
-  // Browser timers can pause when the tab is suspended; the next eligible check catches up.
-  useEffect(() => {
-    let active = true;
-    let connected = false;
-    const workerUrl = 'https://moti-cloud-storage.motidiagnostics.workers.dev';
-    const getIndiaTime = () => {
-      const parts = new Intl.DateTimeFormat('en-CA', {
-        timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit',
-        weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
-      }).formatToParts(new Date());
-      const value = (key: string) => parts.find(p => p.type === key)?.value || '';
-      return { date: value('year') + '-' + value('month') + '-' + value('day'), weekday: value('weekday'), hour: Number(value('hour')), minute: Number(value('minute')) };
-    };
-    const refreshLiveChain = async (hourKey: string) => {
-      if (!active || !connected || liveRequestBusy.current) return;
-      // Always allow one refresh after this component mounts, even if a previous
-      // tab session stored the same one-minute slot in localStorage.
-      if (lastLiveRequestKey.current === hourKey) return;
-      liveRequestBusy.current = true;
-      lastLiveRequestKey.current = hourKey;
-      localStorage.setItem('moti_nifty_live_1m_request_v1', hourKey);
-      setLiveStatus('FYERS कडून NIFTY option chain घेत आहे…');
-      try {
-        const jwt = await getCloudSessionToken();
-        const headers = { authorization: `Bearer ${jwt}`, 'x-finova-feature': 'nifty-options-scanner' };
-        const [chainResponse, vwapResponse, buildupResponse] = await Promise.all([
-          fetch(`${workerUrl}/api/fyers/option-chain?index=NIFTY&strikecount=50`, { headers, cache: 'no-store' }).catch(() => null),
-          fetch(`${workerUrl}/api/fyers/vwap`, { headers, cache: 'no-store' }).catch(() => null),
-          fetch(`${workerUrl}/api/fyers/futures-buildup`, { headers, cache: 'no-store' }).catch(() => null)
-        ]);
-        const vwapBody = vwapResponse ? await vwapResponse.json().catch(() => ({})) : {};
-        const vwapValue = Number(vwapBody.vwap || 0);
-        setFuturesVwap(vwapResponse?.ok && vwapValue > 0 && Number(vwapBody.lastCandleAt) > 0 ? { value: vwapValue, symbol: String(vwapBody.symbol || ''), updatedAt: String(vwapBody.updatedAt || ''), lastCandleAt: Number(vwapBody.lastCandleAt) } : null);
-        const buildupBody = buildupResponse ? await buildupResponse.json().catch(() => ({})) : {};
-        setFuturesBuildup(buildupResponse?.ok && Number(buildupBody.ltp) > 0 && Number(buildupBody.lastTradeAt) > 0 ? { symbol: String(buildupBody.symbol || ''), ltp: Number(buildupBody.ltp), priceChange: Number(buildupBody.priceChange || 0), priceChangePct: Number(buildupBody.priceChangePct || 0), oi: Number(buildupBody.oi || 0), previousOi: Number(buildupBody.previousOi || 0), oiChange: Number(buildupBody.oiChange || 0), oiChangePct: Number(buildupBody.oiChangePct || 0), classification: String(buildupBody.classification || 'NEUTRAL'), label: String(buildupBody.label || 'Neutral / mixed'), lastTradeAt: Number(buildupBody.lastTradeAt) } : null);
-        const firstBody = chainResponse ? await chainResponse.json().catch(() => ({})) : {};
-        const diagnostic = (response: Response | null, body: any, label: string) => !response ? `${label}: NETWORK ERROR / no response` : response.ok ? `${label}: HTTP ${response.status} · OK` : `${label}: HTTP ${response.status} · ${String(body?.error || body?.message || response.statusText || 'Request failed')}${Number(body?.retryAfterSeconds) > 0 ? ` · retry in ${body.retryAfterSeconds}s` : ''}`;
-        setLiveDiagnostics({ chain: diagnostic(chainResponse, firstBody, 'Option chain'), quote: 'Spot / VIX: shared index quote cache', vwap: diagnostic(vwapResponse, vwapBody, 'VWAP'), buildup: diagnostic(buildupResponse, buildupBody, 'Futures OI') });
-        if (!chainResponse) throw new Error('Option chain: network error / no response.');
-        if (!chainResponse.ok) throw new Error(firstBody.error || 'FYERS NIFTY option-chain request failed.');
-        const expiryData = Array.isArray(firstBody.data?.expiryData) ? firstBody.data.expiryData : [];
-        const eligibleExpiries = expiryData
-          .map((item: { date?: string; expiry?: string }) => ({ date: parseDate(String(item.date || '')), timestamp: String(item.expiry || '') }))
-          .filter((item: { date: string; timestamp: string }) => item.date && item.timestamp && isEligiblePositionalExpiry(item.date))
-          .sort((a: { date: string }, b: { date: string }) => a.date.localeCompare(b.date))
-          // Keep the nearest expiry from each positional bucket, not just the first five dates.
-          .filter((item: { date: string }, index: number, all: { date: string }[]) =>
-            all.findIndex(candidate => getExpiryBucket(candidate.date) === getExpiryBucket(item.date)) === index
-          );
-        if (active) setFyersExpiryDates(eligibleExpiries.map((item: { date: string }) => item.date));
-        const requestedExpiry = selectedExpiryForLiveRef.current;
-        const eligibleExpiry = eligibleExpiries.find((item: { date: string }) => item.date === requestedExpiry) || eligibleExpiries[0];
-        if (!eligibleExpiry) throw new Error('FYERS कडून eligible NIFTY expiry मिळाली नाही.');
-        const firstExpiry = expiryData[0] ? parseDate(String(expiryData[0].date || '')) : '';
-        const liveTimestamp = sourceTimestampIso(firstBody.sourceTimestamp, String(firstBody.updatedAt || new Date().toISOString()));
-        const expiryChains: { expiry: string; spot: number; rows: OptionRow[] }[] = [];
-        for (let expiryIndex = 0; expiryIndex < eligibleExpiries.length; expiryIndex += 1) {
-          const expiry = eligibleExpiries[expiryIndex];
-          if (expiryIndex > 0) await new Promise(resolve => window.setTimeout(resolve, 450));
-          let chainData = firstBody.data;
-          let chainFetchedAt = expiryIndex === 0 ? liveTimestamp : String(firstBody.updatedAt || liveTimestamp);
-          let chainLotSize = Number(firstBody.lotSize || 0);
-          if (firstExpiry !== expiry.date) {
-            const params = new URLSearchParams({ index: 'NIFTY', strikecount: '50', timestamp: expiry.timestamp });
-            const response = await fetch(`${workerUrl}/api/fyers/option-chain?${params.toString()}`, { headers, cache: 'no-store' });
-            const body = await response.json();
-            if (!response.ok) throw new Error(body.error || `NIFTY ${expiry.date} expiry request failed.`);
-            chainData = body.data;
-            chainFetchedAt = sourceTimestampIso(body.sourceTimestamp, String(body.updatedAt || new Date().toISOString()));
-            chainLotSize = Number(body.lotSize || 0);
-          }
-          // FYERS OI and volume are quantities; normalize to lots using this expiry's actual lot size.
-          // Keep 65 only as a compatibility fallback if the Symbol Master lookup is temporarily unavailable.
-          const conversionLotSize = chainLotSize > 0 ? chainLotSize : 65;
-          if (expiry.date === (requestedExpiry || eligibleExpiries[0]?.date)) setLotSize(conversionLotSize);
-          const cachedMarketQuotes = marketQuotesRef.current;
-          const cachedSpotQuote = Number(cachedMarketQuotes?.['NSE:NIFTY50-INDEX']?.ltp || 0);
-          const cachedQuoteUpdatedAt = Date.parse(String(cachedMarketQuotes?.updatedAt || ''));
-          const cachedSpotIsFresh = isNseMarketHoursNow() && Number.isFinite(cachedQuoteUpdatedAt) && cachedQuoteUpdatedAt > 0 && Date.now() - cachedQuoteUpdatedAt >= 0 && Date.now() - cachedQuoteUpdatedAt <= LIVE_DATA_MAX_AGE_MS;
-          const spotQuote = cachedSpotIsFresh ? cachedSpotQuote : 0;
-          const chainUnderlyingSpot = Number(chainData?.underlyingValue || 0);
-          const rawOptions = Array.isArray(chainData?.optionsChain) ? chainData.optionsChain : [];
-          const converted: OptionRow[] = rawOptions.flatMap((item: any) => {
-            const optionType = String(item.option_type || '').toUpperCase();
-            const ltp = Number(item.ltp || 0);
-            const strike = Number(item.strike_price || 0);
-            if (!['CE', 'PE'].includes(optionType) || !(ltp > 0) || !(strike > 0)) return [];
-            // FYERS returns OI/volume in quantity units; scanner's NSE CSV values are lot counts.
-            return [{
-              expiry: expiry.date, strike, type: optionType as 'CE' | 'PE', ltp,
-              oi: Math.round(Number(item.oi || 0) / conversionLotSize),
-              changeOi: Math.round(Number(item.oich || 0) / conversionLotSize),
-              volume: Math.round(Number(item.volume || 0) / conversionLotSize),
-              iv: Number(item.greeks?.iv || item.iv || 0) || undefined,
-              bid: Number(item.bid ?? item.bid_price ?? item.bidPrice ?? 0) || undefined,
-              ask: Number(item.ask ?? item.ask_price ?? item.askPrice ?? 0) || undefined,
-              spot: spotQuote > 0 ? spotQuote : chainUnderlyingSpot
-            }];
-          });
-          const parityEstimatedSpot = estimateSpot(Array.from(new Set(converted.map(r => r.strike))).map(strike => ({
-            strike,
-            ce: converted.find(r => r.strike === strike && r.type === 'CE')?.ltp || 0,
-            pe: converted.find(r => r.strike === strike && r.type === 'PE')?.ltp || 0
-          })));
-          const spotSource: OptionRow['spotSource'] = spotQuote > 0 ? 'FYERS LIVE' : chainUnderlyingSpot > 0 ? 'CHAIN UNDERLYING' : 'ESTIMATED';
-          const estimatedSpot = spotQuote > 0 ? spotQuote : chainUnderlyingSpot > 0 ? chainUnderlyingSpot : parityEstimatedSpot;
-          if (!(estimatedSpot > 0) || !converted.length) throw new Error(`FYERS ${expiry.date} expiry मध्ये वैध option rows मिळाले नाहीत.`);
-          const liveRows = converted.map(row => ({ ...row, spot: estimatedSpot, source: 'FYERS LIVE' as const, sourceUpdatedAt: chainFetchedAt, spotSource }));
-          expiryChains.push({ expiry: expiry.date, spot: estimatedSpot, rows: liveRows });
-        }
-        const liveRows = expiryChains.flatMap(item => item.rows);
-        const selectedExpiryChain = expiryChains.find(item => item.expiry === eligibleExpiry.date);
-        if (!selectedExpiryChain) throw new Error('Selected NIFTY expiry data unavailable.');
-        const estimatedSpot = selectedExpiryChain.spot;
-        let previousLiveRows: OptionRow[] = [];
-        try { previousLiveRows = JSON.parse(localStorage.getItem('moti_nifty_intraday_previous_v1') || '[]') as OptionRow[]; } catch { previousLiveRows = []; }
-        setIntradayPreviousRows(previousLiveRows.filter(row => row.expiry === eligibleExpiry.date));
-        localStorage.setItem('moti_nifty_intraday_previous_v1', JSON.stringify(liveRows.filter(row => row.expiry === eligibleExpiry.date)));
-        const cloudRows = await loadScannerData<OptionRow[]>('nifty-options');
-        const refreshedExpiryDates = new Set(eligibleExpiries.map((item: { date: string }) => item.date));
-        const activeExpiryDates = new Set(eligibleExpiries.map((item: { date: string }) => item.date));
-        const existing = (cloudRows || rows).filter(row => activeExpiryDates.has(row.expiry) && !refreshedExpiryDates.has(row.expiry));
-        const merged = [...existing, ...liveRows].sort((a, b) => a.expiry.localeCompare(b.expiry) || a.strike - b.strike || a.type.localeCompare(b.type));
-        await saveScannerData('nifty-options', merged);
-        if (!active) return;
-        setRows(merged);
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(merged));
-        // Live refresh updates only Live state; scheduled Cloud Worker owns EOD archive capture.
-        const cloudHistory = await loadNiftyOptionsHistory<DailySnapshot>();
-        const nextHistory = [...cloudHistory].sort((a, b) => a.date.localeCompare(b.date) || String(a.expiry || '').localeCompare(String(b.expiry || ''))).slice(-30);
-        if (active) {
-          setHistory(nextHistory);
-          localStorage.setItem(HISTORY_KEY, JSON.stringify(nextHistory));
-          setLiveUpdatedAt(new Date().toISOString());
-          setLiveStatus(`LIVE REFRESH यशस्वी · ${eligibleExpiries.length} expiries · ${liveRows.length} rows · पुढील refresh 1 मिनिटात · EOD archive Cloud Worker कडून 15:40 IST ला स्वतंत्रपणे save होतो`);
-          setMessage('NIFTY Scanner cloud data FYERS वरून update झाला.');
-        }
-      } catch (e) {
-        if (active) {
-          localStorage.removeItem('moti_nifty_live_15m_request_v1');
-          lastLiveRequestKey.current = '';
-          const failure = e instanceof Error ? e.message : 'FYERS live update failed.';
-          setLiveDiagnostics(current => ({
-            chain: current.chain === 'Waiting for refresh' ? `FAILED · ${failure}` : current.chain,
-            quote: current.quote === 'Waiting for refresh' ? `FAILED · ${failure}` : current.quote,
-            vwap: current.vwap === 'Waiting for refresh' ? `FAILED · ${failure}` : current.vwap,
-            buildup: current.buildup === 'Waiting for refresh' ? `FAILED · ${failure}` : current.buildup
-          }));
-          setLiveStatus(failure);
-          setError(failure);
-        }
-      } finally {
-        liveRequestBusy.current = false;
-        setManualRefreshing(false);
-      }
-    };
-    manualLiveRefreshRef.current = () => {
-      if (!connected || liveRequestBusy.current) return;
-      setManualRefreshing(true);
-      void refreshLiveChain(`manual-${Date.now()}`);
-    };
-    const checkHourlyWindow = () => {
-      const now = getIndiaTime();
-      if (!['Mon', 'Tue', 'Wed', 'Thu', 'Fri'].includes(now.weekday) || NSE_FO_HOLIDAYS_2026.has(now.date)) return;
-      const minuteOfDay = now.hour * 60 + now.minute;
-      const marketOpen = 9 * 60 + 15;
-      const marketClose = 15 * 60 + 30;
-      // Live chain refresh runs only during regular market hours. EOD capture is handled by the scheduled Cloud Worker.
-      if (minuteOfDay >= marketOpen && minuteOfDay < marketClose) {
-        const refreshMinute = minuteOfDay;
-        const slotKey = `${now.date}-${String(refreshMinute).padStart(4, '0')}`;
-        void refreshLiveChain(slotKey);
-        return;
-      }
-    };
-    const connectAndStart = async () => {
-      try {
-        const jwt = await getCloudSessionToken();
-        const response = await fetch(`${workerUrl}/api/fyers/status`, { headers: { authorization: `Bearer ${jwt}` }, cache: 'no-store' });
-        const body = await response.json();
-        if (!response.ok) throw new Error(body.error || 'FYERS connection status unavailable.');
-        connected = Boolean(body.connected);
-        if (!active) return;
-        setConnectionStatus(connected ? 'FYERS CONNECTED' : 'FYERS NOT CONNECTED · Connect FYERS करा.');
-        if (connected) checkHourlyWindow();
-      } catch (e) {
-        if (active) setConnectionStatus(`FYERS STATUS CHECK FAILED · ${e instanceof Error ? e.message : 'Unknown error'}`);
-      }
-    };
-    void connectAndStart();
-    const timer = window.setInterval(() => { void connectAndStart(); checkHourlyWindow(); }, 60_000);
-    return () => { active = false; manualLiveRefreshRef.current = null; window.clearInterval(timer); };
-  }, []);
-
-
 
   const [liveFreshnessNow, setLiveFreshnessNow] = useState(() => Date.now());
   useEffect(() => {
@@ -1036,15 +801,15 @@ export const NiftyOptionsScannerView: React.FC = () => {
       })() }
 
       <div className="mt-3 rounded-xl border border-cyan-300/20 bg-[#080f1b] px-3 py-2 text-[11px] text-cyan-100">
-        <div className="flex flex-wrap items-center justify-between gap-2"><span className="font-bold">🟢 LIVE DATA · FYERS Auto Refresh · 1 min · 09:15–15:30 IST</span><div className="flex flex-wrap items-center gap-2"><span className="flex flex-col gap-1"><span className="text-slate-300">{connectionStatus}</span><span>{liveStatus}</span></span><button type="button" onClick={() => manualLiveRefreshRef.current?.()} disabled={manualRefreshing || connectionStatus !== 'FYERS CONNECTED'} className="rounded-lg border border-cyan-300/40 bg-cyan-300/10 px-3 py-2 text-[10px] font-bold text-cyan-100 hover:bg-cyan-300/20 disabled:cursor-not-allowed disabled:opacity-40">{manualRefreshing ? 'REFRESHING…' : '↻ REFRESH NOW'}</button></div></div>
+        <div className="flex flex-wrap items-center justify-between gap-2"><span className="font-bold">LIVE DATA DISABLED · FYERS API removed</span><div className="flex flex-wrap items-center gap-2"><span className="flex flex-col gap-1"><span className="text-slate-300">{connectionStatus}</span><span>{liveStatus}</span></span><button type="button" onClick={() => manualLiveRefreshRef.current?.()} disabled={manualRefreshing || connectionStatus !== 'FYERS CONNECTED'} className="rounded-lg border border-cyan-300/40 bg-cyan-300/10 px-3 py-2 text-[10px] font-bold text-cyan-100 hover:bg-cyan-300/20 disabled:cursor-not-allowed disabled:opacity-40">LIVE DISABLED</button></div></div>
         {liveUpdatedAt && <p className="mt-1 text-[10px] text-slate-400">Last response: {new Date(liveUpdatedAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })} · Cloud saved</p>}
         <p className="mt-1 text-[10px] text-slate-500">LIVE ONLY = current, fresh FYERS option chain. Market बंद असताना किंवा live refresh stale/failed असल्यास analytics unavailable राहतील; EOD/archive data live scanner मध्ये वापरला जात नाही.</p>
-        <p className={`mt-1 text-[10px] font-bold ${selectedLiveRows.length ? 'text-emerald-300' : chain.length ? 'text-cyan-200' : 'text-amber-200'}`}>{selectedLiveRows.length ? `LIVE ANALYSIS ACTIVE · ${selectedLiveRows.length} fresh FYERS rows · 3 मिनिटांच्या आत` : chain.length ? `LAST SAVED EOD DATA · ${chain.length} rows · ${selectedExpirySource.updatedAt ? new Date(selectedExpirySource.updatedAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) : 'timestamp unavailable'} · historical context only` : 'NO FRESH LIVE CHAIN · FYERS live refresh यशस्वी होईपर्यंत analytics उपलब्ध नाही.'}</p>
+        <p className={`mt-1 text-[10px] font-bold ${selectedLiveRows.length ? 'text-emerald-300' : chain.length ? 'text-cyan-200' : 'text-amber-200'}`}>{selectedLiveRows.length ? `LIVE ANALYSIS ACTIVE · ${selectedLiveRows.length} fresh FYERS rows · 3 मिनिटांच्या आत` : chain.length ? `LAST SAVED EOD DATA · ${chain.length} rows · ${selectedExpirySource.updatedAt ? new Date(selectedExpirySource.updatedAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) : 'timestamp unavailable'} · historical context only` : 'NO FRESH LIVE CHAIN · Live data बंद आहे · CSV import करा किंवा saved historical data पहा.'}</p>
         <div className="mt-2 grid gap-1 border-t border-slate-700 pt-2 sm:grid-cols-2">{(['chain', 'quote', 'vwap', 'buildup'] as const).map(key => <p key={key} className="text-[10px] leading-4 text-slate-300">{liveDiagnostics[key]}</p>)}</div>
       </div>
       <div className="mt-3 rounded-xl border border-slate-700 bg-[#080f1b] p-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div><p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">India VIX · FYERS LIVE</p><p className="mt-1 text-xl font-black text-white">{indiaVix ? indiaVix.value.toFixed(2) : '—'}</p></div>
+          <div><p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">India VIX · Saved data</p><p className="mt-1 text-xl font-black text-white">{indiaVix ? indiaVix.value.toFixed(2) : '—'}</p></div>
           <span className={`rounded-md px-2 py-1 text-[10px] font-bold ${indiaVix && Date.now() - new Date(indiaVix.updatedAt).getTime() <= LIVE_DATA_MAX_AGE_MS ? 'bg-emerald-300/15 text-emerald-300' : 'bg-amber-300/10 text-amber-200'}`}>{indiaVix && Date.now() - new Date(indiaVix.updatedAt).getTime() <= LIVE_DATA_MAX_AGE_MS ? 'FRESH' : 'UNAVAILABLE / STALE'}</span>
         </div>
         <p className="mt-2 text-[10px] leading-5 text-slate-500">VIX हा volatility context आहे; direction किंवा BUY/SELL signal नाही. FYERS quote नसल्यास value दाखवली जाणार नाही.</p>
