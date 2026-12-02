@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Plus, Trash2, Wallet, TrendingUp, BriefcaseBusiness, IndianRupee, FileDown, Upload } from 'lucide-react';
+import { Plus, Trash2, Wallet, TrendingUp, BriefcaseBusiness, IndianRupee, FileDown } from 'lucide-react';
 import { CLOUD_WORKER_URL, getCloudSessionToken } from '../services/pinAuth';
+import { loadNiftyOptionsHistory } from '../services/cloudScannerStorage';
 
 type Holding = { id: string; symbol: string; buyPrice: number; quantity: number; currentPrice: number };
 type OptionTrade = { id: string; index: 'NIFTY' | 'BANKNIFTY' | 'SENSEX'; side: 'CE' | 'PE'; strike: number; expiry: string; premium: number; currentPremium: number; lots: number; lotSize: number; status?: 'OPEN' | 'CLOSED'; exitPremium?: number; closedAt?: string; strategy?: string; entryNote?: string; exitNote?: string };
@@ -11,24 +12,6 @@ const STARTING_CAPITAL = 100000;
 const INDEX_LOT_SIZES: Record<'NIFTY' | 'BANKNIFTY', number> = { NIFTY: 65, BANKNIFTY: 30 };
 const money = (n: number) => new Intl.NumberFormat('en-IN', { maximumFractionDigits: 2 }).format(n);
 type OptionChainData = { callOi?: number; putOi?: number; expiryData?: Array<{ date: string; expiry: string }>; indiavixData?: { ltp?: number; ltpchp?: number }; optionsChain?: Array<{ strike_price: number; option_type: string; expiry?: string; ltp?: number; ltpch?: number; ltpchp?: number; oi?: number; oich?: number; oichp?: number; volume?: number; bid?: number; ask?: number; greeks?: { iv?: number; delta?: number; gamma?: number; theta?: number; vega?: number } }> };
-const TRADEX_CHAIN_KEY = 'moti_tradex_nse_option_chain_v1';
-const csvNormalize = (value: string) => value.toLowerCase().replace(/[^a-z0-9]/g, '');
-const csvNumber = (value?: string) => { if (!value || ['-', '—'].includes(value.trim())) return 0; const n = Number(value.replace(/[,₹%\s]/g, '').replace(/[()]/g, '')); return Number.isFinite(n) ? n : 0; };
-const csvDate = (value: string) => { const v=value.trim(); if (/^\d{4}-\d{2}-\d{2}$/.test(v)) return v; const m=v.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})$/); if(m) return m[3]+'-'+m[2].padStart(2,'0')+'-'+m[1].padStart(2,'0'); const n=v.match(/^(\d{1,2})[-/ ]([A-Za-z]{3})[-/ ](\d{4})$/); if(n){const months:Record<string,string>={jan:'01',feb:'02',mar:'03',apr:'04',may:'05',jun:'06',jul:'07',aug:'08',sep:'09',oct:'10',nov:'11',dec:'12'};const mm=months[n[2].toLowerCase()];if(mm)return n[3]+'-'+mm+'-'+n[1].padStart(2,'0');} return ''; };
-const csvSplit = (line: string) => { const out:string[]=[]; let value='',quoted=false; for(let i=0;i<line.length;i++){const c=line[i];if(c==='"'){if(quoted&&line[i+1]==='"'){value+='"';i++;}else quoted=!quoted;}else if(c===','&&!quoted){out.push(value.trim());value='';}else value+=c;}out.push(value.trim());return out; };
-const parseNseTradexCsv = (rawText:string, filename:string, selectedExpiry:string):OptionChainData => {
- const lines=rawText.replace(/^\uFEFF/,'').replace(/\0/g,'').split(/\r\n|\n|\r/).filter(line=>line.trim()); if(lines.length<3) throw new Error('NSE Option Chain CSV मध्ये rows उपलब्ध नाहीत.');
- const headers=csvSplit(lines[1]).map(csvNormalize); const indexes=(key:string)=>headers.map((h,i)=>h===key?i:-1).filter(i=>i>=0);
- const strikeIndex=headers.indexOf('strike'); const expiryIndex=headers.findIndex(h=>h==='expirydate'||h==='expiry'); const oi=indexes('oi'); const coi=['chnginoi','changeinoi','chginoi'].flatMap(k=>indexes(k)).sort((a,b)=>a-b); const volume=indexes('volume'); const iv=indexes('iv'); const ltp=indexes('ltp'); const chng=indexes('chng').length?indexes('chng'):indexes('change'); const bid=indexes('bidprice'); const ask=indexes('askprice');
- if(strikeIndex<0||ltp.length<2||oi.length<2||coi.length<2||volume.length<2||iv.length<2||chng.length<2) throw new Error('हा NSE Option Chain CSV format ओळखता आला नाही. NSE Option Chain मधील Download (.csv) वापरा.');
- const fm=filename.match(/(\d{1,2})[-_ ]([A-Za-z]{3})[-_ ](\d{4})/); const months:Record<string,string>={jan:'01',feb:'02',mar:'03',apr:'04',may:'05',jun:'06',jul:'07',aug:'08',sep:'09',oct:'10',nov:'11',dec:'12'}; const fallbackExpiry=selectedExpiry || (fm&&months[fm[2].toLowerCase()]?fm[3]+'-'+months[fm[2].toLowerCase()]+'-'+fm[1].padStart(2,'0'):'');
- const chain:NonNullable<OptionChainData['optionsChain']>=[];
- for(const line of lines.slice(2)){const c=csvSplit(line),strike_price=csvNumber(c[strikeIndex]);const exp=expiryIndex>=0?csvDate(c[expiryIndex]||'')||fallbackExpiry:fallbackExpiry;if(!(strike_price>0)||!exp)continue;const ce=csvNumber(c[ltp[0]]),pe=csvNumber(c[ltp[ltp.length-1]]);
- if(ce>0)chain.push({strike_price,option_type:'CE',expiry:exp,ltp:ce,ltpch:csvNumber(c[chng[0]]),oi:csvNumber(c[oi[0]]),oich:csvNumber(c[coi[0]]),volume:csvNumber(c[volume[0]]),bid:bid.length?csvNumber(c[bid[0]]):undefined,ask:ask.length?csvNumber(c[ask[0]]):undefined,greeks:{iv:csvNumber(c[iv[0]])}});
- if(pe>0)chain.push({strike_price,option_type:'PE',expiry:exp,ltp:pe,ltpch:csvNumber(c[chng[chng.length-1]]),oi:csvNumber(c[oi[oi.length-1]]),oich:csvNumber(c[coi[coi.length-1]]),volume:csvNumber(c[volume[volume.length-1]]),bid:bid.length?csvNumber(c[bid[bid.length-1]]):undefined,ask:ask.length?csvNumber(c[ask[ask.length-1]]):undefined,greeks:{iv:csvNumber(c[iv[iv.length-1]])}}); }
- if(!chain.length)throw new Error('CSV मध्ये CE/PE rows सापडले नाहीत. Filename मध्ये expiry DD-MMM-YYYY द्या किंवा CSV मध्ये Expiry column असू द्या.');
- const expiries=Array.from(new Set(chain.map(r=>String(r.expiry)))).sort(); return {optionsChain:chain,expiryData:expiries.map(expiry=>({date:expiry,expiry})),callOi:chain.filter(r=>r.option_type==='CE').reduce((n,r)=>n+(r.oi||0),0),putOi:chain.filter(r=>r.option_type==='PE').reduce((n,r)=>n+(r.oi||0),0)};
-};
 const expiryDateISO = (value: string) => {
   const normalized = String(value || '').trim().replace(/\//g, '-');
   const parts = normalized.split('-');
@@ -62,12 +45,46 @@ export const MotiTradexView: React.FC = () => {
   const [currentPrice, setCurrentPrice] = useState('');
   
   const [optionExpiry, setOptionExpiry] = useState('');
-  const [uploadExpiry, setUploadExpiry] = useState('');
-  const [optionChain, setOptionChain] = useState<OptionChainData | null>(() => { try { return JSON.parse(localStorage.getItem(TRADEX_CHAIN_KEY) || 'null') as OptionChainData | null; } catch { return null; } });
-  const [optionChainUpdatedAt, setOptionChainUpdatedAt] = useState<string | null>(() => localStorage.getItem(TRADEX_CHAIN_KEY + '_updated_at'));
+  const [optionChain, setOptionChain] = useState<OptionChainData | null>(null);
+  const [optionChainUpdatedAt, setOptionChainUpdatedAt] = useState<string | null>(null);
   const [optionChainError, setOptionChainError] = useState('');
-  const optionChainFileRef = useRef<HTMLInputElement>(null);
-  const importNseOptionChain = async (file: File) => { try { const parsed=parseNseTradexCsv(await file.text(),file.name,uploadExpiry); const updatedAt=new Date().toISOString(); setOptionChain(parsed);setOptionChainUpdatedAt(updatedAt);setOptionChainError('');setOptionExpiry(parsed.expiryData?.[0]?.expiry||'');localStorage.setItem(TRADEX_CHAIN_KEY,JSON.stringify(parsed));localStorage.setItem(TRADEX_CHAIN_KEY+'_updated_at',updatedAt); } catch(error) {setOptionChainError(error instanceof Error?error.message:'NSE CSV import अयशस्वी.');} finally {if(optionChainFileRef.current)optionChainFileRef.current.value='';} };
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        const history = await loadNiftyOptionsHistory<Array<{ date: string; expiry?: string; source?: string; updatedAt?: string | null; rows: Array<{ expiry: string; strike: number; type: 'CE' | 'PE'; ltp: number; oi: number; changeOi?: number; volume?: number; iv?: number; bid?: number; ask?: number }> }>();
+        const latestByExpiry = new Map<string, (typeof history)[number]>();
+        for (const snapshot of history) {
+          if (snapshot.source !== 'CSV IMPORT') continue;
+          const exp = String(snapshot.expiry || snapshot.rows?.[0]?.expiry || '');
+          if (!exp) continue;
+          const previous = latestByExpiry.get(exp);
+          if (!previous || snapshot.date > previous.date) latestByExpiry.set(exp, snapshot);
+        }
+        const snapshots = Array.from(latestByExpiry.values());
+        const chain = snapshots.flatMap(snapshot => (snapshot.rows || []).map(row => ({
+          strike_price: Number(row.strike), option_type: row.type, expiry: row.expiry || snapshot.expiry,
+          ltp: Number(row.ltp), oi: Number(row.oi), oich: Number(row.changeOi ?? 0),
+          volume: Number(row.volume ?? 0), bid: row.bid, ask: row.ask, greeks: { iv: row.iv }
+        })));
+        const expiries = Array.from(new Set(chain.map(row => String(row.expiry || '')))).filter(Boolean).sort();
+        const timestamps = snapshots.map(s => s.updatedAt || (s.date ? s.date + 'T15:40:00+05:30' : '')).filter(Boolean).sort();
+        if (active) {
+          setOptionChain(chain.length ? {
+            optionsChain: chain, expiryData: expiries.map(expiry => ({ date: expiry, expiry })),
+            callOi: chain.filter(row => row.option_type === 'CE').reduce((sum, row) => sum + (row.oi || 0), 0),
+            putOi: chain.filter(row => row.option_type === 'PE').reduce((sum, row) => sum + (row.oi || 0), 0)
+          } : null);
+          setOptionChainUpdatedAt(timestamps[timestamps.length - 1] || null);
+          setOptionExpiry(current => expiries.includes(current) ? current : expiries[0] || '');
+          setOptionChainError('');
+        }
+      } catch (error) {
+        if (active) setOptionChainError(error instanceof Error ? error.message : 'Shared NSE CSV data load अयशस्वी.');
+      }
+    })();
+    return () => { active = false; };
+  }, []);
   const [paperPrefillNote, setPaperPrefillNote] = useState('');
   const [tradeFilter, setTradeFilter] = useState<'ALL' | 'OPEN' | 'CLOSED'>('ALL');
   const [tradeSearch, setTradeSearch] = useState('');
@@ -273,43 +290,46 @@ export const MotiTradexView: React.FC = () => {
     <section className="rounded-2xl border border-cyan-300/20 bg-gradient-to-br from-[#10243b] via-[#0d1928] to-[#0d1527] p-5 sm:p-7">
       <div className="text-[10px] font-bold uppercase tracking-[0.2em] text-cyan-300">MOTI · TRADEX</div>
       <h1 className="mt-2 text-2xl font-black text-white sm:text-3xl">MOTI TRADEX Portfolio</h1>
-      <p className="mt-2 text-sm text-slate-300">Starting capital ₹1,00,000 · NSE Option Chain CSV import करा आणि तुमचा portfolio track करा.</p>
+      <p className="mt-2 text-sm text-slate-300">Starting capital ₹1,00,000 · NIFTY Options Scanner मधील shared CSV data आणि portfolio tracking.</p>
     </section>
     <section className="rounded-xl border border-emerald-300/20 bg-emerald-300/5 px-4 py-3"><p className="text-xs text-emerald-200">{portfolioCloudStatus}</p></section>
     <section className="rounded-xl border border-amber-300/20 bg-amber-300/5 px-4 py-3">
       <p className="text-xs font-semibold text-amber-200">NSE CSV IMPORT MODE · Live market feed नाही. Option Chain साठी NSE वरून CSV download करून upload करा.</p>
     </section>
+    <section className="rounded-xl border border-amber-300/20 bg-amber-300/5 px-4 py-3">
+      <p className="text-xs font-semibold text-amber-200">NSE CSV SHARED DATA · NIFTY Options Scanner मध्ये upload केलेला CSV इथे आपोआप दिसतो. वेगळा upload नाही; live market feed नाही.</p>
+    </section>
     <section className="rounded-2xl border border-cyan-300/20 bg-[#0d1527] p-4 sm:p-5">
-      <div><h2 className="text-sm font-bold text-white">NSE Option Chain · CSV Import</h2>
-        <p className="mt-1 text-xs text-slate-400">NSE website वरून NIFTY Option Chain → Download (.csv) करून इथे upload करा. Data या browser मध्ये save राहील; live refresh नाही.</p></div>
-      <div className="mt-4 flex flex-wrap items-end gap-4"><div className="flex flex-wrap items-center gap-2">
-        <input type="date" aria-label="CSV expiry date" value={uploadExpiry} onChange={e=>setUploadExpiry(e.target.value)} className="rounded-lg border border-slate-700 bg-[#080f1b] px-3 py-2 text-xs text-white" /><input ref={optionChainFileRef} type="file" accept=".csv,text/csv" onChange={e => { const file=e.target.files?.[0]; if(file) void importNseOptionChain(file); }} className="max-w-[220px] text-xs text-slate-300 file:mr-2 file:rounded-lg file:border-0 file:bg-cyan-300 file:px-3 file:py-2 file:text-xs file:font-bold file:text-slate-950" aria-label="Upload NSE Option Chain CSV" />
-        <a href="https://www.nseindia.in/option-chain" target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 rounded-lg border border-cyan-300/30 px-3 py-2 text-xs font-semibold text-cyan-200"><Upload className="h-3 w-3"/>NSE Option Chain</a>
-      </div><div>
-        <label htmlFor="moti-option-expiry" className="mb-2 block text-[11px] font-semibold uppercase tracking-wide text-slate-400">Expiry Date</label>
-        <select id="moti-option-expiry" aria-label="Option expiry" value={optionExpiry} onChange={e => setOptionExpiry(e.target.value)} disabled={!optionChain?.expiryData?.length} className="min-w-44 rounded-xl border border-slate-700 bg-[#080f1b] px-3 py-2.5 text-xs text-white disabled:opacity-50">
-          {(optionChain?.expiryData || []).map(item => <option key={item.expiry} value={item.expiry}>{item.date}</option>)}
-        </select>
-      </div></div>
+      <div><h2 className="text-sm font-bold text-white">NSE Option Chain · Shared Scanner Data</h2>
+        <p className="mt-1 text-xs text-slate-400">NIFTY Options Scanner मधील CSV upload मधून हा data घेतला जातो. नवीन CSV तिथे upload केल्यावर इथे Refresh shared CSV करा.</p></div>
+      <div className="mt-4 flex flex-wrap items-end gap-4">
+        <div>
+          <label htmlFor="moti-option-expiry" className="mb-2 block text-[11px] font-semibold uppercase tracking-wide text-slate-400">Expiry Date</label>
+          <select id="moti-option-expiry" aria-label="Option expiry" value={optionExpiry} onChange={e => setOptionExpiry(e.target.value)} disabled={!optionChain?.expiryData?.length} className="min-w-44 rounded-xl border border-slate-700 bg-[#080f1b] px-3 py-2.5 text-xs text-white disabled:opacity-50">
+            {(optionChain?.expiryData || []).map(item => <option key={item.expiry} value={item.expiry}>{item.date}</option>)}
+          </select>
+        </div>
+        <button type="button" onClick={() => window.location.reload()} className="rounded-lg border border-cyan-300/30 px-3 py-2.5 text-xs font-semibold text-cyan-200">Refresh shared CSV</button>
+      </div>
       {optionChain && <div className="mt-3 flex flex-wrap gap-4 text-xs text-slate-300">
-        <span>Call OI: <b className="text-emerald-300">{money((optionChain.callOi || 0))}</b></span>
-        <span>Put OI: <b className="text-rose-300">{money((optionChain.putOi || 0))}</b></span>
+        <span>Call OI: <b className="text-emerald-300">{money(optionChain.callOi || 0)}</b></span>
+        <span>Put OI: <b className="text-rose-300">{money(optionChain.putOi || 0)}</b></span>
         <span>India VIX: <b className="text-slate-400">NSE option CSV मध्ये उपलब्ध नाही</b></span>
       </div>}
       {optionChainError && <p role="alert" className="mt-3 text-xs text-rose-300">{optionChainError}</p>}
-      {optionChainUpdatedAt && <p className="mt-3 text-[11px] text-slate-500">CSV uploaded: {new Date(optionChainUpdatedAt).toLocaleString('en-IN')} · NSE source · historical/reference only</p>}
-      {!optionChain && !optionChainError ? <p className="mt-4 text-xs text-slate-500">NSE Option Chain CSV upload करा. Expiry column/filename मध्ये नसेल तर upload आधी expiry date निवडा.</p> : null}
+      {optionChainUpdatedAt && <p className="mt-3 text-[11px] text-slate-500">Scanner CSV updated: {new Date(optionChainUpdatedAt).toLocaleString('en-IN')} · historical/reference only</p>}
+      {!optionChain && !optionChainError ? <p className="mt-4 text-xs text-slate-500">NIFTY Options Scanner मध्ये NSE Option Chain CSV upload केल्यावर इथे data दिसेल.</p> : null}
       {optionChain?.optionsChain && <div className="mt-4 overflow-x-auto"><table className="w-full min-w-[1050px] text-right text-[11px]">
         <thead className="text-slate-400"><tr>
-          <th className="p-2 text-left">CE LTP</th><th className="p-2">CE Chg (₹)</th><th className="p-2">CE OI</th><th className="p-2">CE OI Chg</th><th className="p-2">CE Vol</th><th className="p-2">CE IV</th><th className="bg-slate-800 p-2 text-center text-white">STRIKE</th><th className="p-2">PE IV</th><th className="p-2">PE Vol</th><th className="p-2">PE OI Chg</th><th className="p-2">PE OI</th><th className="p-2">PE Chg (₹)</th><th className="p-2 text-right">PE LTP</th>
+          <th className="p-2 text-left">CE LTP</th><th className="p-2">CE OI</th><th className="p-2">CE OI Chg</th><th className="p-2">CE Vol</th><th className="p-2">CE IV</th><th className="bg-slate-800 p-2 text-center text-white">STRIKE</th><th className="p-2">PE IV</th><th className="p-2">PE Vol</th><th className="p-2">PE OI Chg</th><th className="p-2">PE OI</th><th className="p-2 text-right">PE LTP</th>
         </tr></thead><tbody>{Array.from(new Set(optionChain.optionsChain.filter(x => x.strike_price >= 0 && (!optionExpiry || x.expiry === optionExpiry)).map(x => x.strike_price))).sort((a,b) => a-b).map(price => {
-          const ce = optionChain.optionsChain?.find(x => x.strike_price === price && x.option_type === 'CE');
-          const pe = optionChain.optionsChain?.find(x => x.strike_price === price && x.option_type === 'PE');
+          const ce = optionChain.optionsChain?.find(x => x.strike_price === price && x.option_type === 'CE' && x.expiry === optionExpiry);
+          const pe = optionChain.optionsChain?.find(x => x.strike_price === price && x.option_type === 'PE' && x.expiry === optionExpiry);
           return <tr key={price} className="border-t border-slate-700/70 text-slate-200">
-            <td className="p-2 text-left">{ce?.ltp == null ? '—' : <span className="px-2 py-1 font-bold text-emerald-300">{money(ce.ltp)}</span>}</td><td className="p-2">{ce?.ltpch == null ? '—' : '₹'+money(ce.ltpch)}</td><td className="p-2">{ce?.oi == null ? '—' : money(ce.oi)}</td><td className="p-2">{ce?.oich == null ? '—' : money(ce.oich)}</td><td className="p-2">{ce?.volume == null ? '—' : money(ce.volume)}</td><td className="p-2">{ce?.greeks?.iv == null ? '—' : ce.greeks.iv.toFixed(2)}</td><td className="bg-slate-800/70 p-2 text-center font-black text-white">{money(price)}</td><td className="p-2">{pe?.greeks?.iv == null ? '—' : pe.greeks.iv.toFixed(2)}</td><td className="p-2">{pe?.volume == null ? '—' : money(pe.volume)}</td><td className="p-2">{pe?.oich == null ? '—' : money(pe.oich)}</td><td className="p-2">{pe?.oi == null ? '—' : money(pe.oi)}</td><td className="p-2">{pe?.ltpch == null ? '—' : '₹'+money(pe.ltpch)}</td><td className="p-2 text-right">{pe?.ltp == null ? '—' : <span className="px-2 py-1 font-bold text-rose-300">{money(pe.ltp)}</span>}</td>
+            <td className="p-2 text-left">{ce?.ltp == null ? '—' : <span className="px-2 py-1 font-bold text-emerald-300">{money(ce.ltp)}</span>}</td><td className="p-2">{ce?.oi == null ? '—' : money(ce.oi)}</td><td className="p-2">{ce?.oich == null ? '—' : money(ce.oich)}</td><td className="p-2">{ce?.volume == null ? '—' : money(ce.volume)}</td><td className="p-2">{ce?.greeks?.iv == null ? '—' : ce.greeks.iv.toFixed(2)}</td><td className="bg-slate-800/70 p-2 text-center font-black text-white">{money(price)}</td><td className="p-2">{pe?.greeks?.iv == null ? '—' : pe.greeks.iv.toFixed(2)}</td><td className="p-2">{pe?.volume == null ? '—' : money(pe.volume)}</td><td className="p-2">{pe?.oich == null ? '—' : money(pe.oich)}</td><td className="p-2">{pe?.oi == null ? '—' : money(pe.oi)}</td><td className="p-2 text-right">{pe?.ltp == null ? '—' : <span className="px-2 py-1 font-bold text-rose-300">{money(pe.ltp)}</span>}</td>
           </tr>;
         })}</tbody></table></div>}
-      {optionChain && <p className="mt-2 text-[10px] text-slate-500">NSE CSV मधील OI आणि Volume थेट contracts मध्ये दाखवले आहेत. Bid/Ask उपलब्ध असल्यासच दिसतील. Snapshot upload वेळेचा आहे; live नाही.</p>}
+      {optionChain && <p className="mt-2 text-[10px] text-slate-500">Scanner मधील NSE CSV चे OI आणि Volume contracts मध्ये दाखवले आहेत. Snapshot upload वेळेचा आहे; live नाही.</p>}
     </section>
 
     <section className="rounded-2xl border border-white/10 bg-[#0d1527] p-4 sm:p-5">
