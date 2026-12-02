@@ -1,6 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { loadNiftyOptionsHistory, saveNiftyOptionsSnapshot } from '../services/cloudScannerStorage';
-import { CLOUD_WORKER_URL, getCloudSessionToken } from '../services/pinAuth';
 import { CalendarClock, RefreshCw } from 'lucide-react';
 
 type SnapshotRow = { expiry: string; strike: number; type: 'CE' | 'PE'; ltp: number; oi: number; changeOi?: number; volume?: number; iv?: number };
@@ -25,14 +24,11 @@ export const NiftyOptionsSnapshotView: React.FC = () => {
   const [uploadSpot, setUploadSpot] = useState('');
   const [uploading, setUploading] = useState(false);
   const [uploadMessage, setUploadMessage] = useState('');
-  const [eodStatus, setEodStatus] = useState<any>(null);
-  const [eodStatusError, setEodStatusError] = useState('');
-  const [eodStatusLoading, setEodStatusLoading] = useState(false);
   const refresh = async () => {
     setLoading(true); setError('');
     try {
       const data = await loadNiftyOptionsHistory<DailySnapshot>();
-      const sorted = data.filter(s => s && /^\d{4}-\d{2}-\d{2}$/.test(s.date) && Array.isArray(s.rows))
+      const sorted = data.filter(s => s && s.source === 'CSV IMPORT' && /^\d{4}-\d{2}-\d{2}$/.test(s.date) && Array.isArray(s.rows))
         .sort((a, b) => a.date.localeCompare(b.date)).slice(-30);
       setHistory(sorted);
       setSelectedDate(current => sorted.some(s => s.date === current) ? current : (sorted[sorted.length - 1]?.date || ''));
@@ -44,22 +40,6 @@ export const NiftyOptionsSnapshotView: React.FC = () => {
     } finally { setLoading(false); }
   };
 
-
-  const refreshEodStatus = async () => {
-    setEodStatusLoading(true); setEodStatusError('');
-    try {
-      const jwt = await getCloudSessionToken();
-      const response = await fetch(`${CLOUD_WORKER_URL}/api/nifty-eod-status`, {
-        headers: { authorization: `Bearer ${jwt}`, 'x-finova-feature': 'nifty-options-scanner' },
-        cache: 'no-store'
-      });
-      const body = await response.json();
-      if (!response.ok) throw new Error(body.error || 'EOD status unavailable.');
-      setEodStatus(body);
-    } catch (e) {
-      setEodStatusError(e instanceof Error ? e.message : 'EOD status unavailable.');
-    } finally { setEodStatusLoading(false); }
-  };
 
   const handleSnapshotUpload = async (file?: File) => {
     if (!file) return;
@@ -153,14 +133,13 @@ export const NiftyOptionsSnapshotView: React.FC = () => {
   };
 
   useEffect(() => { void refresh(); }, []);
-  useEffect(() => {
-    void refreshEodStatus();
-    const timer = window.setInterval(() => { void refreshEodStatus(); }, 30_000);
-    return () => window.clearInterval(timer);
-  }, []);
 
   const dates = useMemo(() => Array.from(new Set(history.map(s => s.date))).sort(), [history]);
-  const expiries = useMemo(() => Array.from(new Set(history.flatMap(s => s.rows.map(r => r.expiry)))).sort().slice(0, 5), [history]);
+  const expiries = useMemo(() => Array.from(new Set(history.flatMap(s => s.rows.map(r => r.expiry)))).sort(), [history]);
+  const latestSavedDate = dates[dates.length - 1] || '';
+  const latestSavedExpiryCount = latestSavedDate
+    ? new Set(history.filter(s => s.date === latestSavedDate).flatMap(s => s.rows.map(r => r.expiry))).size
+    : 0;
   const selectedSnapshot = useMemo(() => history.filter(s => s.date === selectedDate && s.rows.some(r => r.expiry === selectedExpiry))
     .map(s => ({ ...s, rows: s.rows.filter(r => r.expiry === selectedExpiry) }))[0], [history, selectedDate, selectedExpiry]);
   const previousSnapshot = useMemo(() => {
@@ -323,11 +302,10 @@ export const NiftyOptionsSnapshotView: React.FC = () => {
         </div>
         
       </div>
-      {eodStatusError && <p className="mt-3 text-xs text-rose-300">{eodStatusError}</p>}
       <div className="mt-3 rounded-lg bg-[#080f1b] p-3">
         <p className="text-[10px] text-slate-400">Latest saved D1 archive</p>
-        <p className="mt-1 text-sm font-bold text-white">{eodStatus?.latestSaved?.snapshotDate || 'No saved archive'}</p>
-        <p className="mt-1 text-[10px] text-slate-500">{eodStatus?.latestSaved ? eodStatus.latestSaved.expiriesSaved + ' expiries saved' : 'CSV upload केल्यानंतर archive इथे दिसेल.'}</p>
+        <p className="mt-1 text-sm font-bold text-white">{latestSavedDate || 'No CSV archive yet'}</p>
+        <p className="mt-1 text-[10px] text-slate-500">{latestSavedExpiryCount ? latestSavedExpiryCount + ' expiry snapshots · CSV IMPORT · D1 history' : 'CSV upload केल्यानंतर archive इथे दिसेल.'}</p>
       </div>
     </section>
 
