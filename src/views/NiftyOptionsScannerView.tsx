@@ -4,7 +4,7 @@ import { Activity, Upload, Download, AlertTriangle, CalendarClock } from 'lucide
 
 type OptionRow = {
   expiry: string; strike: number; type: 'CE' | 'PE'; ltp: number;
-  oi: number; changeOi: number; volume: number; iv?: number; bid?: number; ask?: number; spot: number;
+  oi: number; changeOi: number; volume: number; dataQuality?: { oi: boolean; changeOi: boolean; volume: boolean }; iv?: number; bid?: number; ask?: number; spot: number;
   source?: 'FYERS LIVE' | 'CSV IMPORT' | 'HISTORICAL SNAPSHOT'; sourceUpdatedAt?: string; spotSource?: 'FYERS LIVE' | 'CHAIN UNDERLYING' | 'ESTIMATED' | 'CSV IMPORT' | 'OLD DATA';
 };
 const STORAGE_KEY = 'moti_nifty_options_chain_v1';
@@ -13,6 +13,7 @@ const indiaDateKey = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ko
 const LIVE_DATA_MAX_AGE_MS = 3 * 60 * 1000; // Live scanner refreshes every minute; reject data older than three minutes.
 type DailySnapshot = { date: string; expiry?: string; spot: number; updatedAt?: string | null; source?: 'FYERS LIVE' | 'FYERS EOD' | 'CSV IMPORT'; rows: Array<{ expiry: string; strike: number; type: 'CE' | 'PE'; ltp: number; oi: number; changeOi?: number; volume?: number; iv?: number; bid?: number; ask?: number }> };
 const normalize = (v: string) => v.toLowerCase().replace(/[^a-z0-9]/g, '');
+const hasNumericCell = (v?: string) => { if (v == null || !v.trim() || ['-', '—'].includes(v.trim())) return false; const raw = v.replace(/[,₹%\s]/g, '').trim(); const normalized = /^\(.*\)$/.test(raw) ? raw.slice(1, -1) : raw; return Number.isFinite(Number(normalized)); };
 const number = (v?: string) => {
   if (!v || v.trim() === '-' || v.trim() === '—') return 0;
   const raw = v.replace(/[,₹%\s]/g, '').trim();
@@ -104,13 +105,13 @@ const parseNseOptionChain = (text: string, filename: string, fallbackSpot = 0): 
     if (ceLtp > 0) rows.push({
       expiry, strike, type: 'CE', ltp: ceLtp,
       oi: number(c[oiIndexes[0]]), changeOi: number(c[changeOiIndexes[0]]),
-      volume: number(c[volumeIndexes[0]]), iv: number(c[ivIndexes[0]]) || undefined, bid: bidIndexes.length ? number(c[bidIndexes[0]]) || undefined : undefined, ask: askIndexes.length ? number(c[askIndexes[0]]) || undefined : undefined, spot: 0
+      volume: number(c[volumeIndexes[0]]), dataQuality: { oi: hasNumericCell(c[oiIndexes[0]]), changeOi: hasNumericCell(c[changeOiIndexes[0]]), volume: hasNumericCell(c[volumeIndexes[0]]) }, iv: number(c[ivIndexes[0]]) || undefined, bid: bidIndexes.length ? number(c[bidIndexes[0]]) || undefined : undefined, ask: askIndexes.length ? number(c[askIndexes[0]]) || undefined : undefined, spot: 0
     });
     if (peLtp > 0) rows.push({
       expiry, strike, type: 'PE', ltp: peLtp,
       oi: number(c[oiIndexes[oiIndexes.length - 1]]),
       changeOi: number(c[changeOiIndexes[changeOiIndexes.length - 1]]),
-      volume: number(c[volumeIndexes[volumeIndexes.length - 1]]),
+      volume: number(c[volumeIndexes[volumeIndexes.length - 1]]), dataQuality: { oi: hasNumericCell(c[oiIndexes[oiIndexes.length - 1]]), changeOi: hasNumericCell(c[changeOiIndexes[changeOiIndexes.length - 1]]), volume: hasNumericCell(c[volumeIndexes[volumeIndexes.length - 1]]) },
       iv: number(c[ivIndexes[ivIndexes.length - 1]]) || undefined, bid: bidIndexes.length ? number(c[bidIndexes[bidIndexes.length - 1]]) || undefined : undefined, ask: askIndexes.length ? number(c[askIndexes[askIndexes.length - 1]]) || undefined : undefined, spot: 0
     });
     if (rows.length) raw.push({ strike, expiry, ce: ceLtp, pe: peLtp, rows });
@@ -145,7 +146,7 @@ const parseCsv = (text: string, filename = '', fallbackSpot = 0): OptionRow[] =>
     const row: OptionRow = {
       expiry: exp, strike: number(c[strike]), type: optType as 'CE' | 'PE',
       ltp: number(c[ltp]), oi: number(c[oi]), changeOi: number(c[coi]),
-      volume: number(c[volume]), iv: iv >= 0 ? number(c[iv]) : undefined,
+      volume: number(c[volume]), dataQuality: { oi: hasNumericCell(c[oi]), changeOi: hasNumericCell(c[coi]), volume: hasNumericCell(c[volume]) }, iv: iv >= 0 ? number(c[iv]) : undefined,
       bid: bid >= 0 ? number(c[bid]) || undefined : undefined, ask: ask >= 0 ? number(c[ask]) || undefined : undefined,
       spot: number(c[spot]) || fallbackSpot
     };
@@ -401,10 +402,11 @@ export const NiftyOptionsScannerView: React.FC = () => {
     const peOi = pe.reduce((s, r) => s + r.oi, 0);
     const ceChg = ce.reduce((s, r) => s + r.changeOi, 0);
     const peChg = pe.reduce((s, r) => s + r.changeOi, 0);
-    const pcr = ceOi ? peOi / ceOi : 0;
-    const bias = pcr >= 1.1 && peChg > ceChg ? 'BULLISH' : pcr <= 0.9 && ceChg > peChg ? 'BEARISH' : 'WAIT';
+    const oiDataComplete = chain.every(r => !r.dataQuality || (r.dataQuality.oi && r.dataQuality.changeOi));
+    const pcr = oiDataComplete && ceOi ? peOi / ceOi : 0;
+    const bias = !oiDataComplete ? 'WAIT' : pcr >= 1.1 && peChg > ceChg ? 'BULLISH' : pcr <= 0.9 && ceChg > peChg ? 'BEARISH' : 'WAIT';
     const spot = chain.length ? chain[0].spot : 0;
-    return { ceOi, peOi, ceChg, peChg, pcr, bias, spot };
+    return { ceOi, peOi, ceChg, peChg, pcr, bias, spot, oiDataComplete };
   }, [chain]);
   const csvDataQuality = useMemo(() => {
     const byStrike = new Map<number, { ce: number; pe: number }>();
@@ -417,7 +419,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
     const spots = Array.from(new Set(chain.map(row => Number(row.spot).toFixed(2))));
     return { rows: chain.length, strikes: strikes.length, paired: paired.length, missingCe, missingPe,
       inRange: inRange.length, outsideRange: summary.spot > 0 ? chain.length - inRange.length : chain.length,
-      zeroOi: chain.filter(row => !(row.oi > 0)).length, zeroLtp: chain.filter(row => !(row.ltp > 0)).length,
+      missingOi: chain.filter(row => row.dataQuality && !row.dataQuality.oi).length, missingChangeOi: chain.filter(row => row.dataQuality && !row.dataQuality.changeOi).length, missingVolume: chain.filter(row => row.dataQuality && !row.dataQuality.volume).length, zeroOi: chain.filter(row => !(row.oi > 0)).length, zeroLtp: chain.filter(row => !(row.ltp > 0)).length,
       negativeValues: chain.filter(row => row.oi < 0 || row.ltp < 0 || row.strike <= 0).length,
       duplicates: chain.length - keys.size, spotCount: spots.length,
       spotSpread: spots.length > 1 ? Math.max(...spots.map(Number)) - Math.min(...spots.map(Number)) : 0 };
@@ -1046,7 +1048,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
     <section className="rounded-2xl border border-cyan-300/20 bg-[#0d1527] p-4 sm:p-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>    <section className="rounded-2xl border border-amber-300/20 bg-[#0d1527] p-4 sm:p-5">
-      <div className="flex flex-wrap items-center justify-between gap-2"><div><p className="text-[10px] font-bold uppercase tracking-wider text-amber-300">CSV integrity · Selected expiry</p><h2 className="mt-1 text-base font-black text-white">Data Quality & Missing Strikes Monitor</h2></div><span className={`rounded-lg px-3 py-2 text-[10px] font-black ${csvDataQuality.negativeValues || csvDataQuality.duplicates || csvDataQuality.spotSpread > 0.05 ? 'bg-rose-300/15 text-rose-200' : csvDataQuality.missingCe.length || csvDataQuality.missingPe.length || csvDataQuality.zeroOi || csvDataQuality.zeroLtp ? 'bg-amber-300/15 text-amber-200' : chain.length ? 'bg-emerald-300/15 text-emerald-200' : 'bg-slate-500/20 text-slate-300'}`}>{csvDataQuality.negativeValues || csvDataQuality.duplicates || csvDataQuality.spotSpread > 0.05 ? 'CHECK DATA' : csvDataQuality.missingCe.length || csvDataQuality.missingPe.length || csvDataQuality.zeroOi || csvDataQuality.zeroLtp ? 'REVIEW CSV' : chain.length ? 'STRUCTURE OK' : 'NO CSV DATA'}</span></div>
+      <div className="flex flex-wrap items-center justify-between gap-2"><div><p className="text-[10px] font-bold uppercase tracking-wider text-amber-300">CSV integrity · Selected expiry</p><h2 className="mt-1 text-base font-black text-white">Data Quality & Missing Strikes Monitor</h2></div><span className={`rounded-lg px-3 py-2 text-[10px] font-black ${csvDataQuality.negativeValues || csvDataQuality.duplicates || csvDataQuality.spotSpread > 0.05 ? 'bg-rose-300/15 text-rose-200' : csvDataQuality.missingCe.length || csvDataQuality.missingPe.length || csvDataQuality.zeroOi || csvDataQuality.zeroLtp ? 'bg-amber-300/15 text-amber-200' : chain.length ? 'bg-emerald-300/15 text-emerald-200' : 'bg-slate-500/20 text-slate-300'}`}>{csvDataQuality.negativeValues || csvDataQuality.duplicates || csvDataQuality.spotSpread > 0.05 ? 'CHECK DATA' : csvDataQuality.missingCe.length || csvDataQuality.missingPe.length || csvDataQuality.zeroOi || csvDataQuality.zeroLtp || csvDataQuality.missingOi || csvDataQuality.missingChangeOi || csvDataQuality.missingVolume ? 'REVIEW CSV' : chain.length ? 'STRUCTURE OK' : 'NO CSV DATA'}</span></div>
       {!chain.length ? <p className="mt-3 text-xs text-amber-200">निवडलेल्या expiry साठी CSV data उपलब्ध नाही.</p> : <>
         <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
           <div className="rounded-lg bg-[#080f1b] p-3"><p className="text-[10px] text-slate-400">Contracts / Strikes</p><p className="mt-1 text-lg font-black text-white">{csvDataQuality.rows} / {csvDataQuality.strikes}</p></div>
@@ -1059,6 +1061,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
           <div className="rounded-lg bg-[#080f1b] p-3"><p className="text-[10px] text-slate-400">Spot max difference</p><p className="mt-1 text-lg font-black text-white">{csvDataQuality.spotSpread.toFixed(2)}</p></div>
         </div>
         {(csvDataQuality.missingCe.length > 0 || csvDataQuality.missingPe.length > 0) && <div className="mt-3 rounded-lg border border-amber-300/20 bg-amber-300/5 p-3 text-[11px] text-amber-100"><p className="font-bold">Unpaired strikes detected</p>{csvDataQuality.missingCe.length > 0 && <p className="mt-1">CE missing: {csvDataQuality.missingCe.slice(0, 12).map(fmt).join(', ')}{csvDataQuality.missingCe.length > 12 ? ' …' : ''}</p>}{csvDataQuality.missingPe.length > 0 && <p className="mt-1">PE missing: {csvDataQuality.missingPe.slice(0, 12).map(fmt).join(', ')}{csvDataQuality.missingPe.length > 12 ? ' …' : ''}</p>}</div>}
+        {(csvDataQuality.missingOi > 0 || csvDataQuality.missingChangeOi > 0 || csvDataQuality.missingVolume > 0) && <p className="mt-2 text-[11px] text-amber-200">Missing numeric cells — OI: {csvDataQuality.missingOi}, Change OI: {csvDataQuality.missingChangeOi}, Volume: {csvDataQuality.missingVolume}. Missing values शून्य समजून signal बनवले जाणार नाहीत.</p>}
         {csvDataQuality.negativeValues > 0 && <p className="mt-2 text-[11px] text-rose-200">Negative OI / LTP किंवा invalid strike असलेले {csvDataQuality.negativeValues} rows तपासा.</p>}
         {csvDataQuality.spotSpread > 0.05 && <p className="mt-2 text-[11px] text-rose-200">एकाच expiry मध्ये Spot values मध्ये {csvDataQuality.spotSpread.toFixed(2)} points फरक आहे. CSV source तपासा.</p>}
         <p className="mt-2 text-[10px] text-slate-500">Zero OI / LTP आपोआप invalid नाहीत; review flags आहेत. Monitor निवडलेल्या expiry च्या saved CSV rows तपासतो.</p>
@@ -1217,7 +1220,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
     </section>
 
     <div className="rounded-2xl border border-[#1e2e4f] bg-[#0d1527] p-4 sm:p-5">
-      <div className="mb-4 rounded-xl border border-[#263958] bg-[#080f1b] p-3"><div className="flex flex-wrap items-center justify-between gap-2"><span className="text-xs font-bold text-white">OI Positioning Signal</span><span className={'rounded-md px-2 py-1 text-[10px] font-black ' + (summary.bias === 'BULLISH' ? 'bg-emerald-300/15 text-emerald-200' : summary.bias === 'BEARISH' ? 'bg-rose-300/15 text-rose-200' : 'bg-amber-300/15 text-amber-200')}>{summary.bias}</span></div><p className="mt-2 text-[11px] leading-5 text-slate-300">{summary.bias === 'BULLISH' ? 'PCR 1.10 किंवा अधिक आणि PE OI Change हा CE पेक्षा जास्त: bullish positioning चा संकेत. CE खरेदीचा आदेश नाही.' : summary.bias === 'BEARISH' ? 'PCR 0.90 किंवा कमी आणि CE OI Change हा PE पेक्षा जास्त: bearish positioning चा संकेत. PE खरेदीचा आदेश नाही.' : 'PCR आणि OI Change मध्ये स्पष्ट एकतर्फी संकेत नाही. WAIT; चार्ट आणि किंमतीची पुष्टी पाहा.'}</p><p className="mt-1 text-[10px] text-slate-500">CE OI वाढ = संभाव्य resistance pressure · PE OI वाढ = संभाव्य support positioning. OI कमी होणे म्हणजे positions unwind होत असू शकतात.</p></div>
+      <div className="mb-4 rounded-xl border border-[#263958] bg-[#080f1b] p-3"><div className="flex flex-wrap items-center justify-between gap-2"><span className="text-xs font-bold text-white">OI Positioning Signal</span><span className={'rounded-md px-2 py-1 text-[10px] font-black ' + (summary.bias === 'BULLISH' ? 'bg-emerald-300/15 text-emerald-200' : summary.bias === 'BEARISH' ? 'bg-rose-300/15 text-rose-200' : 'bg-amber-300/15 text-amber-200')}>{summary.bias}</span></div><p className="mt-2 text-[11px] leading-5 text-slate-300">{!summary.oiDataComplete ? 'CSV मध्ये OI किंवा Change OI values missing आहेत. PCR / directional signal रोखला आहे; पूर्ण CSV upload करा.' : summary.bias === 'BULLISH' ? 'PCR 1.10 किंवा अधिक आणि PE OI Change हा CE पेक्षा जास्त: bullish positioning चा संकेत. CE खरेदीचा आदेश नाही.' : summary.bias === 'BEARISH' ? 'PCR 0.90 किंवा कमी आणि CE OI Change हा PE पेक्षा जास्त: bearish positioning चा संकेत. PE खरेदीचा आदेश नाही.' : 'PCR आणि OI Change मध्ये स्पष्ट एकतर्फी संकेत नाही. WAIT; चार्ट आणि किंमतीची पुष्टी पाहा.'}</p><p className="mt-1 text-[10px] text-slate-500">CE OI वाढ = संभाव्य resistance pressure · PE OI वाढ = संभाव्य support positioning. OI कमी होणे म्हणजे positions unwind होत असू शकतात.</p></div>
       <div className="flex flex-wrap items-center justify-between gap-2"><div><h2 className="text-sm font-bold text-white">Strike OI Scanner · Spot ± ₹600</h2><p className="mt-1 text-[11px] text-slate-400">Spot च्या 600 points वर/खाली CE-PE premium, OI, Change OI आणि volume signals दाखवले आहेत. Premium आणि OI ची तुलना मागील उपलब्ध CSV trading-day snapshot शी होते. Volume हा uploaded दिवसाचा total volume आहे; intraday incremental volume नाही. Signal strength हा heuristic आहे, live refresh नाही.</p></div><span className="rounded-lg bg-[#080f1b] px-3 py-2 text-xs text-slate-300">{summary.spot ? `₹${fmt(summary.spot - 600)} – ₹${fmt(summary.spot + 600)}` : 'Spot unavailable'}</span></div>
       <div className="mt-3 grid gap-3 sm:grid-cols-2">
         <div className="rounded-lg border border-rose-300/20 bg-rose-300/5 p-3"><p className="text-[10px] text-rose-200">Highest CE OI · potential resistance</p><p className="mt-1 text-lg font-black text-white">{maxCe ? fmt(maxCe.strike) : '—'}</p><p className="text-[11px] text-slate-400">{maxCe ? `OI ${fmt(maxCe.ceOi)} · Change ${fmt(maxCe.ceChange)}` : 'Range मध्ये data नाही'}</p></div>
