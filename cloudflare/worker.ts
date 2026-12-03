@@ -825,15 +825,37 @@ export default {
         await env.MOTI_DB.prepare('CREATE TABLE IF NOT EXISTS nifty_pattern_refresh_runs (id INTEGER PRIMARY KEY AUTOINCREMENT, ran_at TEXT NOT NULL, status TEXT NOT NULL, candle_count INTEGER NOT NULL, last_updated_at TEXT)').run();
         const stored = await env.MOTI_DB.prepare("SELECT data_json, updated_at FROM moti_scanner_data WHERE scanner = 'nifty-chart-patterns'").first();
         const latest = await env.MOTI_DB.prepare('SELECT ran_at, status, candle_count, last_updated_at FROM nifty_pattern_refresh_runs ORDER BY id DESC LIMIT 1').first();
+        const history = await env.MOTI_DB.prepare('SELECT ran_at, status, candle_count FROM nifty_pattern_refresh_runs ORDER BY id DESC LIMIT 10').all();
         const candles = stored?.data_json ? JSON.parse(stored.data_json) : [];
+        const validCandles = Array.isArray(candles) ? candles.filter(row => row && /^\\d{4}-\\d{2}-\\d{2}$/.test(String(row.date || ''))) : [];
         return response({
-          status: Array.isArray(candles) && candles.length ? 'ready' : 'data_missing',
-          candleCount: Array.isArray(candles) ? candles.length : 0,
+          status: validCandles.length ? 'ready' : 'data_missing',
+          candleCount: validCandles.length,
+          firstDate: validCandles.length ? validCandles[0].date : null,
+          lastDate: validCandles.length ? validCandles[validCandles.length - 1].date : null,
           lastUploadAt: stored?.updated_at || null,
           latestRun: latest ? { ranAt: latest.ran_at, status: latest.status, candleCount: Number(latest.candle_count || 0), lastUpdatedAt: latest.last_updated_at } : null,
+          history: (history.results || []).map(row => ({ ranAt: row.ran_at, status: row.status, candleCount: Number(row.candle_count || 0) })),
           nextRun: 'Weekdays at 17:00 IST',
           source: 'User-uploaded NIFTY OHLC CSV only; scheduled job does not fetch market data.'
         }, 200, origin);
+      } catch (error) { return response({ error: String(error?.message || error) }, 500, origin); }
+    }
+
+    if (url.pathname === '/api/nifty-pattern-check' && request.method === 'POST') {
+      const authorizedUserId = await authorizeFinovaUser(request, env);
+      if (!authorizedUserId) return response({ error: 'Sign in with an approved MOTI Finova account to continue.' }, 401, origin);
+      try {
+        await env.MOTI_DB.prepare('CREATE TABLE IF NOT EXISTS moti_scanner_data (scanner TEXT PRIMARY KEY NOT NULL, data_json TEXT NOT NULL, updated_at TEXT NOT NULL)').run();
+        await env.MOTI_DB.prepare('CREATE TABLE IF NOT EXISTS nifty_pattern_refresh_runs (id INTEGER PRIMARY KEY AUTOINCREMENT, ran_at TEXT NOT NULL, status TEXT NOT NULL, candle_count INTEGER NOT NULL, last_updated_at TEXT)').run();
+        const stored = await env.MOTI_DB.prepare("SELECT data_json, updated_at FROM moti_scanner_data WHERE scanner = 'nifty-chart-patterns'").first();
+        const candles = stored?.data_json ? JSON.parse(stored.data_json) : [];
+        const validCount = Array.isArray(candles) ? candles.filter(row => row && /^\\d{4}-\\d{2}-\\d{2}$/.test(String(row.date || ''))).length : 0;
+        const status = validCount ? 'ready' : 'data_missing';
+        const ranAt = new Date().toISOString();
+        await env.MOTI_DB.prepare('INSERT INTO nifty_pattern_refresh_runs (ran_at, status, candle_count, last_updated_at) VALUES (?1, ?2, ?3, ?4)')
+          .bind(ranAt, status, validCount, stored?.updated_at || null).run();
+        return response({ status, candleCount: validCount, ranAt, message: validCount ? 'Saved OHLC history checked. Pattern calculations run in the NIFTY Chart Pattern Scanner.' : 'Data Missing: upload a valid NIFTY OHLC CSV first.' }, 200, origin);
       } catch (error) { return response({ error: String(error?.message || error) }, 500, origin); }
     }
 
