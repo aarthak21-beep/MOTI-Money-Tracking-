@@ -571,9 +571,9 @@ export const NiftyOptionsScannerView: React.FC = () => {
     }
     return Array.from(grouped.values()).sort((a, b) => a.strike - b.strike);
   }, [rangeRows]);
-  const classifiedStrikes = strikeStats.map(s => ({ ...s, signal: !summary.oiDataComplete ? 'DATA MISSING · OI / Change OI / paired strikes अपूर्ण' : s.peChange > 0 && s.ceChange < 0 ? 'BULLISH · PE OI वाढ / CE OI कमी' : s.ceChange > 0 && s.peChange < 0 ? 'BEARISH · CE OI वाढ / PE OI कमी' : s.ceChange > 0 && s.peChange > 0 ? 'MIXED · दोन्ही OI वाढ' : s.ceChange < 0 && s.peChange < 0 ? 'UNWINDING · दोन्ही OI कमी' : 'NEUTRAL · स्पष्ट संकेत नाही', signalType: summary.oiDataComplete && s.peChange > 0 && s.ceChange < 0 ? 'bullish' : summary.oiDataComplete && s.ceChange > 0 && s.peChange < 0 ? 'bearish' : 'neutral' }));
-  const maxCe = summary.oiValuesComplete ? [...strikeStats].filter(x => x.ceOi > 0).sort((a, b) => b.ceOi - a.ceOi)[0] : undefined;
-  const maxPe = summary.oiValuesComplete ? [...strikeStats].filter(x => x.peOi > 0).sort((a, b) => b.peOi - a.peOi)[0] : undefined;
+  const classifiedStrikes = strikeStats.map(s => ({ ...s, signal: !summary.oiDataComplete || selectedExpirySource.spotSource === 'ESTIMATED' ? 'DATA MISSING · OI / Change OI / Spot / paired strikes अपूर्ण' : s.peChange > 0 && s.ceChange < 0 ? 'BULLISH · PE OI वाढ / CE OI कमी' : s.ceChange > 0 && s.peChange < 0 ? 'BEARISH · CE OI वाढ / PE OI कमी' : s.ceChange > 0 && s.peChange > 0 ? 'MIXED · दोन्ही OI वाढ' : s.ceChange < 0 && s.peChange < 0 ? 'UNWINDING · दोन्ही OI कमी' : 'NEUTRAL · स्पष्ट संकेत नाही', signalType: summary.oiDataComplete && selectedExpirySource.spotSource !== 'ESTIMATED' && s.peChange > 0 && s.ceChange < 0 ? 'bullish' : summary.oiDataComplete && selectedExpirySource.spotSource !== 'ESTIMATED' && s.ceChange > 0 && s.peChange < 0 ? 'bearish' : 'neutral' }));
+  const maxCe = summary.oiValuesComplete && selectedExpirySource.spotSource !== 'ESTIMATED' ? [...strikeStats].filter(x => x.ceOi > 0).sort((a, b) => b.ceOi - a.ceOi)[0] : undefined;
+  const maxPe = summary.oiValuesComplete && selectedExpirySource.spotSource !== 'ESTIMATED' ? [...strikeStats].filter(x => x.peOi > 0).sort((a, b) => b.peOi - a.peOi)[0] : undefined;
   const candidates = useMemo(() => {
     if (!chain.length || summary.bias === 'WAIT') return [];
     const type = summary.bias === 'BULLISH' ? 'CE' : 'PE';
@@ -654,7 +654,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
     const pcr = oiValuesComplete && ceOi ? peOi/ceOi : 0;
     const grouped = new Map<number,{strike:number;ceOi:number;peOi:number;ceChange:number;peChange:number}>();
     expiryRows.filter(r=>r.strike>=spot-600&&r.strike<=spot+600).forEach(r=>{const x=grouped.get(r.strike)||{strike:r.strike,ceOi:0,peOi:0,ceChange:0,peChange:0};if(r.type==='CE'){x.ceOi+=r.oi;x.ceChange+=r.changeOi;}else{x.peOi+=r.oi;x.peChange+=r.changeOi;}grouped.set(r.strike,x);});
-    const strikes=Array.from(grouped.values()), resistance=oiValuesComplete?strikes.slice().sort((a,b)=>b.ceOi-a.ceOi)[0]:undefined, support=oiValuesComplete?strikes.slice().sort((a,b)=>b.peOi-a.peOi)[0]:undefined;
+    const strikes=Array.from(grouped.values()), resistance=oiValuesComplete && expiryRows[0]?.spotSource !== 'ESTIMATED'?strikes.slice().sort((a,b)=>b.ceOi-a.ceOi)[0]:undefined, support=oiValuesComplete && expiryRows[0]?.spotSource !== 'ESTIMATED'?strikes.slice().sort((a,b)=>b.peOi-a.peOi)[0]:undefined;
     const previousRows=previousCsvRows.filter(r=>r.expiry===expiry);
     const oldMap=new Map(previousRows.filter(r => r.ltp > 0 && (!r.dataQuality || (r.dataQuality.oi && r.dataQuality.changeOi))).map(r=>[`${r.strike}-${r.type}`,r]));
     const buildup={long:0,short:0,covering:0,unwinding:0};
@@ -663,8 +663,8 @@ export const NiftyOptionsScannerView: React.FC = () => {
     const oldCe=previousCoverageComplete?previousRows.filter(r=>r.type==='CE').reduce((v,r)=>v+r.oi,0):0,oldPe=previousCoverageComplete?previousRows.filter(r=>r.type==='PE').reduce((v,r)=>v+r.oi,0):0;
     const previousPcr=oldCe?oldPe/oldCe:0,pcrTrend=!oiValuesComplete?'DATA INCOMPLETE':!previousRows.length?'NO PRIOR DAY CSV':!previousCoverageComplete?'PREVIOUS CSV INCOMPLETE':previousPcr?(pcr>previousPcr?'UP':pcr<previousPcr?'DOWN':'FLAT'):'NO PRIOR DAY CSV';
     const bias=!oiDataComplete?'NEUTRAL':pcr>=1.1&&peChange>ceChange?'BULLISH':pcr<=0.9&&ceChange>peChange?'BEARISH':'NEUTRAL';
-    const heatmap=oiValuesComplete?strikes.filter(x=>x.ceOi>0||x.peOi>0).sort((a,b)=>(b.ceOi+b.peOi)-(a.ceOi+a.peOi)).slice(0,12).sort((a,b)=>a.strike-b.strike):[];
-    const changeHeatmap=oiDataComplete?strikes.filter(x=>x.ceChange!==0||x.peChange!==0).sort((a,b)=>(Math.abs(b.ceChange)+Math.abs(b.peChange))-(Math.abs(a.ceChange)+Math.abs(a.peChange))).slice(0,12).sort((a,b)=>a.strike-b.strike):[];
+    const heatmap=oiValuesComplete && expiryRows[0]?.spotSource !== 'ESTIMATED'?strikes.filter(x=>x.ceOi>0||x.peOi>0).sort((a,b)=>(b.ceOi+b.peOi)-(a.ceOi+a.peOi)).slice(0,12).sort((a,b)=>a.strike-b.strike):[];
+    const changeHeatmap=oiDataComplete && expiryRows[0]?.spotSource !== 'ESTIMATED'?strikes.filter(x=>x.ceChange!==0||x.peChange!==0).sort((a,b)=>(Math.abs(b.ceChange)+Math.abs(b.peChange))-(Math.abs(a.ceChange)+Math.abs(a.peChange))).slice(0,12).sort((a,b)=>a.strike-b.strike):[];
     return {expiry,spot,ceOi,peOi,ceChange,peChange,pcr,previousPcr,pcrTrend,resistance,support,buildup,hasPrevious:previousCoverageComplete,rowCount:expiryRows.length,bias,oiValuesComplete,oiDataComplete,heatmap,changeHeatmap};
   }).filter(x=>x.rowCount>0),[expiries,analyticsRows,previousCsvRows]);
   // Market Pulse uses only the five nearest eligible expiries; distant contracts
