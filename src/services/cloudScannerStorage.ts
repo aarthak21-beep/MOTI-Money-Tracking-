@@ -36,7 +36,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 export const loadScannerData = async <T,>(scanner: string): Promise<T | null> => {
   if (scanner === 'nifty-options') {
     const result = await request<{ snapshots: Array<{ date: string; expiry?: string; spot: number; spotSource?: string; source?: string; updatedAt?: string | null; mixedUploads?: boolean; rows: Array<Record<string, unknown>> }> }>('/api/nifty-options/history');
-    const latestByExpiry = new Map<string, { date: string; expiry: string; spot: number; updatedAt?: string | null; mixedUploads?: boolean; rows: Array<Record<string, unknown>> }>();
+    const latestByExpiry = new Map<string, { date: string; expiry: string; spot: number; spotSource?: string; updatedAt?: string | null; mixedUploads?: boolean; rows: Array<Record<string, unknown>> }>();
     for (const snapshot of result.snapshots || []) {
       if (snapshot.source !== 'CSV IMPORT') continue;
       const expiry = String(snapshot.expiry || snapshot.rows?.[0]?.expiry || '');
