@@ -115,13 +115,16 @@ const parseNseOptionChain = (text: string, filename: string, fallbackSpot = 0): 
     if (!(strike > 0) || !expiry) continue;
     const ceLtp = number(c[ceLtpIndex]);
     const peLtp = number(c[peLtpIndex]);
+    const ceHasData = [oiIndexes[0], changeOiIndexes[0], volumeIndexes[0], ivIndexes[0], ceLtpIndex, bidIndexes[0], askIndexes[0]].some(index => index != null && index >= 0 && hasNumericCell(c[index]));
+    const peHasData = [oiIndexes[oiIndexes.length - 1], changeOiIndexes[changeOiIndexes.length - 1], volumeIndexes[volumeIndexes.length - 1], ivIndexes[ivIndexes.length - 1], peLtpIndex, bidIndexes[bidIndexes.length - 1], askIndexes[askIndexes.length - 1]].some(index => index != null && index >= 0 && hasNumericCell(c[index]));
     const rows: OptionRow[] = [];
-    if (ceLtp > 0) rows.push({
+    // Preserve contracts with OI but no traded premium: they belong in OI / PCR / support analysis, never in strategy legs.
+    if (ceHasData) rows.push({
       expiry, strike, type: 'CE', ltp: ceLtp,
       oi: number(c[oiIndexes[0]]), changeOi: number(c[changeOiIndexes[0]]),
       volume: number(c[volumeIndexes[0]]), dataQuality: { oi: hasNumericCell(c[oiIndexes[0]]) && number(c[oiIndexes[0]]) >= 0, changeOi: hasNumericCell(c[changeOiIndexes[0]]), volume: hasNumericCell(c[volumeIndexes[0]]) && number(c[volumeIndexes[0]]) >= 0 }, iv: number(c[ivIndexes[0]]) || undefined, bid: bidIndexes.length ? number(c[bidIndexes[0]]) || undefined : undefined, ask: askIndexes.length ? number(c[askIndexes[0]]) || undefined : undefined, spot: 0
     });
-    if (peLtp > 0) rows.push({
+    if (peHasData) rows.push({
       expiry, strike, type: 'PE', ltp: peLtp,
       oi: number(c[oiIndexes[oiIndexes.length - 1]]),
       changeOi: number(c[changeOiIndexes[changeOiIndexes.length - 1]]),
@@ -166,7 +169,8 @@ const parseCsv = (text: string, filename = '', fallbackSpot = 0): OptionRow[] =>
       spot: number(c[spot]) || fallbackSpot,
       spotSource: number(c[spot]) > 0 ? 'CSV IMPORT' : fallbackSpot > 0 ? 'MANUAL INPUT' : undefined
     };
-    return exp && optType && row.strike > 0 && row.ltp > 0 && row.spot > 0 ? [row] : [];
+    const hasContractData = [oi, coi, volume, iv, ltp].some(index => index >= 0 && hasNumericCell(c[index]));
+    return exp && optType && row.strike > 0 && row.spot > 0 && hasContractData ? [row] : [];
   });
   if (!parsed.length) throw new Error('CSV मधून वैध CE/PE rows मिळाले नाहीत. Expiry, Strike, OptionType, LTP, OI, ChangeOI, Volume आणि Spot तपासा.');
   return parsed;
