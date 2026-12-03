@@ -765,6 +765,21 @@ export const NiftyOptionsScannerView: React.FC = () => {
       const decision = option.source !== 'CSV IMPORT' || !old || !priorComplete || bias === 'NEUTRAL' || bias === 'WAIT' || !volumeConfirmed || !spreadValid || !ivValid || !alignedMomentum || score < 75 ? 'WAIT' : 'BUY';
       return { ...option, score, decision, spreadPct, iv, signal, volumeConfirmed };
     }).filter(option => option.type === (bias === 'BULLISH' ? 'CE' : 'PE')).sort((a, b) => b.score - a.score);
+    const momentumRows = expiryRows.flatMap(option => {
+      const old = priorMap.get(`${option.strike}-${option.type}`);
+      if (!old || !(old.ltp > 0)) return [];
+      const priceUp = option.ltp > old.ltp, priceDown = option.ltp < old.ltp;
+      const oiUp = option.oi > old.oi, oiDown = option.oi < old.oi;
+      const signal = priceUp && oiUp ? 'LONG BUILDUP' : priceDown && oiUp ? 'SHORT BUILDUP' : priceUp && oiDown ? 'SHORT COVERING' : priceDown && oiDown ? 'LONG UNWINDING' : 'NO CLEAR CHANGE';
+      if (signal === 'NO CLEAR CHANGE') return [];
+      return [{
+        strike: option.strike, type: option.type, previousLtp: old.ltp, ltp: option.ltp,
+        priceChangePct: old.ltp > 0 ? ((option.ltp - old.ltp) / old.ltp) * 100 : 0,
+        previousOi: old.oi, oi: option.oi, oiDelta: option.oi - old.oi,
+        oiChangePct: old.oi > 0 ? ((option.oi - old.oi) / old.oi) * 100 : 0,
+        signal
+      }];
+    }).sort((a, b) => Math.abs(b.oiDelta) - Math.abs(a.oiDelta));
     const qualified = ranked.filter(option => option.decision === 'BUY');
     const best = qualified.find(option => overallMarketDirection.bias === bias) || null;
     let reason = '';
@@ -776,7 +791,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
     else if (bias === 'NEUTRAL' || bias === 'WAIT') reason = 'या expiry मध्ये स्पष्ट bullish / bearish OI-PCR direction नाही.';
     else if (!qualified.length) reason = 'Volume, spread, IV, price + OI momentum आणि score चे सर्व निकष पूर्ण नाहीत.';
     else if (!best) reason = 'या expiry चा signal overall market direction शी जुळत नाही.';
-    return { expiry, verdict: best ? 'TRADE' as const : 'NO TRADE' as const, best, reason, bias, pcr: expiryAnalytics.pcr, ceOi, peOi, ceChange, peChange, support: expiryAnalytics.support?.strike, resistance: expiryAnalytics.resistance?.strike, momentum: expiryAnalytics.buildup, candidateCount: qualified.length };
+    return { expiry, verdict: best ? 'TRADE' as const : 'NO TRADE' as const, best, reason, bias, pcr: expiryAnalytics.pcr, ceOi, peOi, ceChange, peChange, support: expiryAnalytics.support?.strike, resistance: expiryAnalytics.resistance?.strike, momentum: expiryAnalytics.buildup, momentumRows, candidateCount: qualified.length };
   }), [allExpiryAnalytics, analyticsRows, previousCsvRows, lotSize, overallMarketDirection]);
   const selectedExpiryAnalytics = allExpiryAnalytics.find(x => x.expiry === selectedExpiry);
   // Final verdict combines market-wide pulse, selected-expiry OI/PCR, prior-day
@@ -1282,6 +1297,21 @@ export const NiftyOptionsScannerView: React.FC = () => {
             <div className="rounded-lg bg-[#080f1b] p-2"><p className="text-[9px] text-slate-400">Momentum LB / SB</p><p className="text-[10px] font-bold text-white">{report.momentum.long} / {report.momentum.short}</p></div>
             <div className="rounded-lg bg-[#080f1b] p-2"><p className="text-[9px] text-slate-400">SC / LU</p><p className="text-[10px] font-bold text-white">{report.momentum.covering} / {report.momentum.unwinding}</p></div>
             <div className="rounded-lg bg-[#080f1b] p-2"><p className="text-[9px] text-slate-400">Market Bias</p><p className="text-xs font-bold text-white">{overallMarketDirection.bias}</p></div>
+          </div>
+          <div className="mt-3 rounded-lg border border-cyan-300/15 bg-[#080f1b] p-3">
+            <p className="text-xs font-bold text-cyan-200">Strike-wise Price + OI Momentum</p>
+            <p className="mt-1 text-[10px] text-slate-400">मागील उपलब्ध trading-day CSV विरुद्ध तुलना · OI वाढ + Premium वाढ = Long Buildup</p>
+            {report.momentumRows.length ? <div className="mt-2 overflow-x-auto"><table className="w-full min-w-[720px] text-left text-[10px] text-slate-200">
+              <thead className="text-slate-400"><tr><th className="p-2">Strike</th><th className="p-2">Type</th><th className="p-2">Premium Prev → EOD</th><th className="p-2">Price %</th><th className="p-2">OI Prev → EOD</th><th className="p-2">OI Δ %</th><th className="p-2">Signal</th></tr></thead>
+              <tbody>{report.momentumRows.map((row, index) => <tr key={row.strike + '-' + row.type + '-' + index} className="border-t border-white/5">
+                <td className="p-2 font-bold">{fmt(row.strike)}</td><td className="p-2">{row.type}</td>
+                <td className="p-2">₹{fmt(row.previousLtp)} → ₹{fmt(row.ltp)}</td>
+                <td className={'p-2 font-bold ' + (row.priceChangePct > 0 ? 'text-emerald-300' : 'text-rose-300')}>{row.priceChangePct > 0 ? '+' : ''}{row.priceChangePct.toFixed(2)}%</td>
+                <td className="p-2">{fmt(row.previousOi)} → {fmt(row.oi)}</td>
+                <td className={'p-2 font-bold ' + (row.oiChangePct > 0 ? 'text-emerald-300' : 'text-rose-300')}>{row.oiChangePct > 0 ? '+' : ''}{row.oiChangePct.toFixed(2)}%</td>
+                <td className="p-2 font-bold">{row.signal}</td>
+              </tr>)}</tbody>
+            </table></div> : <p className="mt-2 text-[10px] text-amber-200">Matching prior-day CSV उपलब्ध नाही किंवा कोणत्याही strike वर स्पष्ट price + OI change नाही.</p>}
           </div>
           {report.best ? <div className="mt-3 grid grid-cols-2 gap-2"><div className="rounded-lg bg-[#080f1b] p-2"><p className="text-[9px] text-slate-400">Qualified Option</p><p className="text-sm font-black text-white">{fmt(report.best.strike)} {report.best.type}</p></div><div className="rounded-lg bg-[#080f1b] p-2"><p className="text-[9px] text-slate-400">EOD Premium · Score</p><p className="text-sm font-black text-white">₹{fmt(report.best.ltp)} · {report.best.score}/100</p></div></div> : <p className="mt-3 text-xs text-amber-100">{report.reason}</p>}
         </div>)}
