@@ -166,11 +166,13 @@ const expiryDaysAway = (expiry: string) => {
 };
 const getExpiryBucket = (expiry: string): 'next' | 'two-weeks' | 'three-weeks' | 'four-weeks' | 'five-plus' | '' => {
   const daysAway = expiryDaysAway(expiry);
-  if (!Number.isFinite(daysAway) || daysAway < 7) return '';
-  if (daysAway <= 13) return 'next';
-  if (daysAway <= 20) return 'two-weeks';
-  if (daysAway <= 27) return 'three-weeks';
-  if (daysAway <= 34) return 'four-weeks';
+  // Keep the selected expiry eligible through its actual expiry date.
+  // On the next India-local calendar day it falls out and the next expiry is selected.
+  if (!Number.isFinite(daysAway) || daysAway < 0) return '';
+  if (daysAway <= 7) return 'next';
+  if (daysAway <= 14) return 'two-weeks';
+  if (daysAway <= 21) return 'three-weeks';
+  if (daysAway <= 28) return 'four-weeks';
   return 'five-plus';
 };
 const isEligiblePositionalExpiry = (expiry: string) => Boolean(getExpiryBucket(expiry));
