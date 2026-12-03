@@ -450,7 +450,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
     const spots = Array.from(new Set(chain.map(row => Number(row.spot).toFixed(2))));
     return { rows: chain.length, strikes: strikes.length, paired: paired.length, missingCe, missingPe,
       inRange: inRange.length, outsideRange: summary.spot > 0 ? chain.length - inRange.length : chain.length,
-      missingOi: chain.filter(row => row.dataQuality && !row.dataQuality.oi).length, missingChangeOi: chain.filter(row => row.dataQuality && !row.dataQuality.changeOi).length, missingVolume: chain.filter(row => row.dataQuality && !row.dataQuality.volume).length, zeroOi: chain.filter(row => !(row.oi > 0)).length, zeroLtp: chain.filter(row => !(row.ltp > 0)).length,
+      missingOi: chain.filter(row => row.dataQuality?.oi !== true).length, missingChangeOi: chain.filter(row => row.dataQuality?.changeOi !== true).length, missingVolume: chain.filter(row => row.dataQuality?.volume !== true).length, zeroOi: chain.filter(row => !(row.oi > 0)).length, zeroLtp: chain.filter(row => !(row.ltp > 0)).length,
       negativeValues: chain.filter(row => row.oi < 0 || row.volume < 0 || row.ltp < 0 || row.strike <= 0).length,
       duplicates: chain.length - keys.size, spotCount: spots.length,
       spotSpread: spots.length > 1 ? Math.max(...spots.map(Number)) - Math.min(...spots.map(Number)) : 0 };
