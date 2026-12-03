@@ -772,7 +772,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
     const lower = [...sorted].reverse().find(x=>x<=atm-strategyWidth);
     // Never substitute a different strike or silently invent a contract.
     const contract = (strike:number,type:'CE'|'PE',side:1|-1) => {
-      const matches = rangeRows.filter(r=>r.strike===strike&&r.type===type&&r.ltp>0);
+      const matches = chain.filter(r=>r.strike===strike&&r.type===type&&r.ltp>0);
       if (matches.length !== 1) return null;
       return {strike,type,side,premium:matches[0].ltp};
     };
