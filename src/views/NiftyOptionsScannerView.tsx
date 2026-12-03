@@ -766,47 +766,59 @@ export const NiftyOptionsScannerView: React.FC = () => {
 
   const strategyLegs = useMemo(() => {
     const sorted = [...new Set(rangeRows.map(r => r.strike))].sort((a,b)=>a-b);
-    if (!sorted.length) return [];
+    if (!sorted.length || !(summary.spot > 0)) return [];
     const atm = sorted.reduce((best,x)=>Math.abs(x-summary.spot)<Math.abs(best-summary.spot)?x:best,sorted[0]);
-    const upper = sorted.find(x=>x>=atm+strategyWidth) ?? sorted[sorted.length-1];
-    const lower = [...sorted].reverse().find(x=>x<=atm-strategyWidth) ?? sorted[0];
-    const premium = (strike:number,type:'CE'|'PE') => rangeRows.find(r=>r.strike===strike&&r.type===type)?.ltp || 0;
-    if (strategyType==='BULL_CALL_SPREAD') return [{strike:atm,type:'CE' as const,side:1,premium:premium(atm,'CE')},{strike:upper,type:'CE' as const,side:-1,premium:premium(upper,'CE')}];
-    if (strategyType==='BEAR_PUT_SPREAD') return [{strike:atm,type:'PE' as const,side:1,premium:premium(atm,'PE')},{strike:lower,type:'PE' as const,side:-1,premium:premium(lower,'PE')}];
-    return [{strike:upper,type:'CE' as const,side:-1,premium:premium(upper,'CE')},{strike:upper+strategyWidth,type:'CE' as const,side:1,premium:premium(upper+strategyWidth,'CE')},{strike:lower,type:'PE' as const,side:-1,premium:premium(lower,'PE')},{strike:Math.max(1,lower-strategyWidth),type:'PE' as const,side:1,premium:premium(Math.max(1,lower-strategyWidth),'PE')}];
+    const upper = sorted.find(x=>x>=atm+strategyWidth);
+    const lower = [...sorted].reverse().find(x=>x<=atm-strategyWidth);
+    // Never substitute a different strike or silently invent a contract.
+    const contract = (strike:number,type:'CE'|'PE',side:1|-1) => {
+      const matches = rangeRows.filter(r=>r.strike===strike&&r.type===type&&r.ltp>0);
+      if (matches.length !== 1) return null;
+      return {strike,type,side,premium:matches[0].ltp};
+    };
+    if (strategyType==='BULL_CALL_SPREAD') {
+      if (upper === undefined) return [];
+      const buy=contract(atm,'CE',1), sell=contract(upper,'CE',-1);
+      return buy&&sell?[buy,sell]:[];
+    }
+    if (strategyType==='BEAR_PUT_SPREAD') {
+      if (lower === undefined) return [];
+      const buy=contract(atm,'PE',1), sell=contract(lower,'PE',-1);
+      return buy&&sell?[buy,sell]:[];
+    }
+    if (upper === undefined || lower === undefined) return [];
+    const wingCall=upper+strategyWidth, wingPut=Math.max(1,lower-strategyWidth);
+    const candidates=[contract(upper,'CE',-1),contract(wingCall,'CE',1),contract(lower,'PE',-1),contract(wingPut,'PE',1)];
+    return candidates.every((x):x is NonNullable<typeof x>=>x!==null)?candidates:[];
   },[rangeRows,summary.spot,strategyType,strategyWidth]);
   const strategyMetrics = useMemo(() => {
-    if (!strategyLegs.length || strategyLegs.some(x=>x.premium<=0)) return null;
+    if (!strategyLegs.length || strategyLegs.some(x=>!(x.premium>0)) || !(lotSize>0)) return null;
     const netDebit = strategyLegs.reduce((v,x)=>v+x.side*x.premium,0);
-    const points = Array.from({length:21},(_,i)=>summary.spot*(0.9+i*0.01));
     const payoff = (spot:number) => strategyLegs.reduce((v,x)=>v+x.side*((x.type==='CE'?Math.max(0,spot-x.strike):Math.max(0,x.strike-spot))-x.premium)*lotSize,0);
-    const outcomes = points.map(spot=>({spot,pnl:payoff(spot)}));
-    const breakevens: number[] = [];
-    outcomes.forEach((point, index) => {
-      if (point.pnl === 0) breakevens.push(point.spot);
-      if (index > 0) {
-        const previous = outcomes[index - 1];
-        if (previous.pnl * point.pnl < 0) {
-          const ratio = Math.abs(previous.pnl) / (Math.abs(previous.pnl) + Math.abs(point.pnl));
-          breakevens.push(previous.spot + (point.spot - previous.spot) * ratio);
+    // Piecewise-linear expiry payoff: evaluate every leg strike and both tails.
+    const maxStrike=Math.max(...strategyLegs.map(x=>x.strike));
+    const breakpoints=Array.from(new Set([0,...strategyLegs.map(x=>x.strike),Math.max(maxStrike+1,summary.spot*2)])).sort((a,b)=>a-b);
+    const pointPnls=breakpoints.map(spot=>({spot,pnl:payoff(spot)}));
+    const breakevens:number[]=[];
+    pointPnls.forEach((point,index)=>{
+      if(Math.abs(point.pnl)<1e-8) breakevens.push(point.spot);
+      if(index>0){
+        const previous=pointPnls[index-1];
+        if(previous.pnl*point.pnl<0){
+          const ratio=Math.abs(previous.pnl)/(Math.abs(previous.pnl)+Math.abs(point.pnl));
+          breakevens.push(previous.spot+(point.spot-previous.spot)*ratio);
         }
       }
     });
-    const scenarioIndexes = [0, 5, 10, 15, 20];
-    const scenarios = scenarioIndexes.map(index => outcomes[index]);
-    // A vertical spread / iron condor payoff is piecewise linear. Its extrema
-    // within the displayed range can only occur at range boundaries or leg strikes.
-    const lowerBound = points[0], upperBound = points[points.length - 1];
-    const breakpoints = Array.from(new Set([
-      lowerBound, upperBound,
-      ...strategyLegs.map(x => x.strike).filter(x => x >= lowerBound && x <= upperBound)
-    ]));
-    const exactRangePnls = breakpoints.map(payoff);
-    const maxProfit = Math.max(...exactRangePnls);
-    const maxLoss = Math.min(...exactRangePnls);
-    const maxLossCapital = Math.max(0, -maxLoss);
-    const riskReward = maxLossCapital > 0 ? maxProfit / maxLossCapital : null;
-    return { netDebit, maxProfit, maxLoss, maxLossCapital, riskReward, breakevens: Array.from(new Set(breakevens.map(x=>Math.round(x*100)/100))), outcomes, scenarios };
+    const maxProfit=Math.max(...pointPnls.map(x=>x.pnl));
+    const maxLoss=Math.min(...pointPnls.map(x=>x.pnl));
+    const maxLossCapital=Math.max(0,-maxLoss);
+    const riskReward=maxLossCapital>0?maxProfit/maxLossCapital:null;
+    const scenarios=[-10,-5,0,5,10].map(pct=>{const spot=summary.spot*(1+pct/100);return {spot,pnl:payoff(spot)};});
+    // Explicit planning assumptions only; these are not live entry/exit signals.
+    const targetPnl=maxProfit>0?maxProfit*0.5:0;
+    const stopPnl=maxLossCapital>0?-maxLossCapital*0.5:0;
+    return {netDebit,maxProfit,maxLoss,maxLossCapital,riskReward,breakevens:Array.from(new Set(breakevens.map(x=>Math.round(x*100)/100))),scenarios,targetPnl,stopPnl};
   },[strategyLegs,summary.spot,lotSize]);
   const volatilityAnalytics = useMemo(() => {
     if (!chain.length || !(summary.spot > 0)) return null;
@@ -1177,7 +1189,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
     <div className="rounded-2xl border border-violet-300/20 bg-[#0d1527] p-4 sm:p-5">
       <div className="flex flex-wrap items-center justify-between gap-2"><div><h2 className="text-sm font-bold text-white">Options Strategy Builder · Expiry Payoff</h2><p className="mt-1 text-[11px] text-slate-400">Premiums निवडलेल्या chain data मधून; expiry payoff मध्ये charges, slippage आणि early exercise समाविष्ट नाहीत.</p></div><div className="flex flex-wrap items-center gap-2">{strategyMetrics && <button onClick={exportStrategyCsv} className="rounded-lg border border-cyan-300/40 px-3 py-2 text-xs font-bold text-cyan-200 hover:bg-cyan-300/10">Export Strategy CSV</button>}<select value={strategyType} onChange={e=>setStrategyType(e.target.value as typeof strategyType)} className="rounded-lg border border-slate-600 bg-[#080f1b] px-3 py-2 text-xs text-white"><option value="BULL_CALL_SPREAD">Bull Call Spread</option><option value="BEAR_PUT_SPREAD">Bear Put Spread</option><option value="IRON_CONDOR">Iron Condor</option></select></div></div>
       <label className="mt-3 inline-flex items-center gap-2 text-xs text-slate-300">Wing width <input type="number" min="50" step="50" value={strategyWidth} onChange={e=>setStrategyWidth(Math.max(50,Number(e.target.value)||50))} className="w-24 rounded border border-slate-600 bg-[#080f1b] px-2 py-1.5 text-white"/> points</label>
-      {strategyMetrics ? <><div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">{[['Net debit / credit',`₹${fmt(strategyMetrics.netDebit*lotSize)}`],['Max profit in shown range',`₹${fmt(strategyMetrics.maxProfit)}`],['Max loss in shown range',`₹${fmt(strategyMetrics.maxLoss)}`],['Capital at risk · shown range',`₹${fmt(strategyMetrics.maxLossCapital)}`],['Risk / reward',strategyMetrics.riskReward===null?'No downside in range':`1 : ${fmt(strategyMetrics.riskReward)}`],['Lot size',String(lotSize)]].map(([k,v])=><div key={k} className="rounded-lg bg-[#080f1b] p-3"><p className="text-[10px] text-slate-400">{k}</p><p className="mt-1 text-sm font-bold text-white">{v}</p></div>)}</div><div className="mt-3 overflow-x-auto"><table className="w-full min-w-[500px] text-left text-xs"><thead className="text-slate-400"><tr><th className="p-2">Leg</th><th className="p-2">Strike</th><th className="p-2">Side</th><th className="p-2">Market premium</th></tr></thead><tbody>{strategyLegs.map((x,i)=><tr key={i} className="border-t border-slate-700"><td className="p-2">{x.type}</td><td className="p-2">{fmt(x.strike)}</td><td className="p-2">{x.side>0?'BUY':'SELL'}</td><td className="p-2">₹{fmt(x.premium)}</td></tr>)}</tbody></table></div><div className="mt-3 rounded-lg bg-[#080f1b] p-3"><p className="text-[10px] font-bold uppercase text-slate-400">Estimated break-even at expiry</p><p className="mt-1 text-sm font-bold text-cyan-200">{strategyMetrics.breakevens.length ? strategyMetrics.breakevens.map(x=>'₹'+fmt(x)).join(' · ') : 'या ±10% range मध्ये break-even नाही'}</p></div><div className="mt-3 overflow-x-auto"><table className="w-full min-w-[440px] text-left text-xs"><thead className="text-slate-400"><tr><th className="p-2">NIFTY at expiry</th><th className="p-2">Move vs Spot</th><th className="p-2">Estimated P&L / lot</th></tr></thead><tbody>{strategyMetrics.scenarios.map((point,index)=><tr key={index} className="border-t border-slate-700"><td className="p-2">₹{fmt(point.spot)}</td><td className="p-2">{((point.spot/summary.spot-1)*100).toFixed(0)}%</td><td className={'p-2 font-bold '+(point.pnl>=0?'text-emerald-300':'text-rose-300')}>{point.pnl>=0?'+':''}₹{fmt(point.pnl)}</td></tr>)}</tbody></table></div><p className="mt-2 text-[10px] text-slate-500">Payoff expiry intrinsic-value estimate आहे; brokerage, taxes, slippage आणि early exit समाविष्ट नाहीत. Max profit/loss आणि break-even फक्त Spot ±10% displayed range मध्ये मोजले आहेत; बाहेरील payoff वेगळा असू शकतो.</p></> : <p className="mt-3 text-xs text-amber-200">Strategy payoff साठी निवडलेल्या expiry मध्ये सर्व आवश्यक CE/PE strikes चे LTP उपलब्ध असणे आवश्यक आहे. FYERS live chain किंवा optional full-chain CSV वापरा.</p>}
+      {strategyMetrics ? <><div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">{[['Entry · net debit / credit',`₹${fmt(strategyMetrics.netDebit*lotSize)}`],['Target P&L guide · +50% max profit',`₹${fmt(strategyMetrics.targetPnl)}`],['Stop-loss P&L guide · −50% max loss',`₹${fmt(strategyMetrics.stopPnl)}`],['Max profit · full payoff',`₹${fmt(strategyMetrics.maxProfit)}`],['Max loss · full payoff',`₹${fmt(strategyMetrics.maxLoss)}`],['Capital at risk',`₹${fmt(strategyMetrics.maxLossCapital)}`],['Risk / reward',strategyMetrics.riskReward===null?'No downside':`1 : ${fmt(strategyMetrics.riskReward)}`],['Lot size',String(lotSize)]].map(([k,v])=><div key={k} className="rounded-lg bg-[#080f1b] p-3"><p className="text-[10px] text-slate-400">{k}</p><p className="mt-1 text-sm font-bold text-white">{v}</p></div>)}</div><div className="mt-3 overflow-x-auto"><table className="w-full min-w-[500px] text-left text-xs"><thead className="text-slate-400"><tr><th className="p-2">Leg</th><th className="p-2">Strike</th><th className="p-2">Side</th><th className="p-2">Market premium</th></tr></thead><tbody>{strategyLegs.map((x,i)=><tr key={i} className="border-t border-slate-700"><td className="p-2">{x.type}</td><td className="p-2">{fmt(x.strike)}</td><td className="p-2">{x.side>0?'BUY':'SELL'}</td><td className="p-2">₹{fmt(x.premium)}</td></tr>)}</tbody></table></div><div className="mt-3 rounded-lg bg-[#080f1b] p-3"><p className="text-[10px] font-bold uppercase text-slate-400">Estimated break-even at expiry</p><p className="mt-1 text-sm font-bold text-cyan-200">{strategyMetrics.breakevens.length ? strategyMetrics.breakevens.map(x=>'₹'+fmt(x)).join(' · ') : 'या ±10% range मध्ये break-even नाही'}</p></div><div className="mt-3 overflow-x-auto"><table className="w-full min-w-[440px] text-left text-xs"><thead className="text-slate-400"><tr><th className="p-2">NIFTY at expiry</th><th className="p-2">Move vs Spot</th><th className="p-2">Estimated P&L / lot</th></tr></thead><tbody>{strategyMetrics.scenarios.map((point,index)=><tr key={index} className="border-t border-slate-700"><td className="p-2">₹{fmt(point.spot)}</td><td className="p-2">{((point.spot/summary.spot-1)*100).toFixed(0)}%</td><td className={'p-2 font-bold '+(point.pnl>=0?'text-emerald-300':'text-rose-300')}>{point.pnl>=0?'+':''}₹{fmt(point.pnl)}</td></tr>)}</tbody></table></div><p className="mt-2 text-[10px] text-slate-500">Payoff expiry intrinsic-value estimate आहे; brokerage, taxes, slippage आणि early exit समाविष्ट नाहीत. Max profit/loss आणि break-even संपूर्ण expiry payoff range मध्ये मोजले आहेत. Target/SL हे अनुक्रमे कमाल नफा/तोट्याच्या 50% वरचे planning assumptions आहेत; live order signals नाहीत.</p></> : <p className="mt-3 text-xs text-amber-200">निवडलेल्या expiry च्या CSV मध्ये आवश्यक exact CE/PE strikes आणि positive LTP उपलब्ध नाहीत किंवा duplicate contracts आहेत. अंदाजे strike न वापरता strategy रोखली आहे; पूर्ण CSV तपासा.</p>}
     </div>
 
     <div className="rounded-2xl border border-sky-300/20 bg-[#0d1527] p-4 sm:p-5">
