@@ -18,7 +18,7 @@ const hasMixedCsvSnapshots = (rows: OptionRow[]) => {
   const times = rows.map(row => row.sourceUpdatedAt ? new Date(row.sourceUpdatedAt).getTime() : 0).filter(time => Number.isFinite(time) && time > 0);
   return times.length > 1 && Math.max(...times) - Math.min(...times) > CSV_SNAPSHOT_MIX_MAX_AGE_MS;
 };
-type DailySnapshot = { date: string; expiry?: string; spot: number; spotSource?: OptionRow['spotSource']; updatedAt?: string | null; mixedUploads?: boolean; source?: 'FYERS LIVE' | 'FYERS EOD' | 'CSV IMPORT'; rows: Array<{ expiry: string; strike: number; type: 'CE' | 'PE'; ltp: number; oi: number; changeOi?: number; volume?: number; dataQuality?: { oi: boolean; changeOi: boolean; volume: boolean }; iv?: number; bid?: number; ask?: number }> };
+type DailySnapshot = { date: string; expiry?: string; spot: number; spotSource?: OptionRow['spotSource']; updatedAt?: string | null; mixedUploads?: boolean; source?: 'FYERS LIVE' | 'FYERS EOD' | 'CSV IMPORT'; rows: Array<{ expiry: string; strike: number; type: 'CE' | 'PE'; ltp: number; oi: number; changeOi?: number; volume?: number; spotSource?: OptionRow['spotSource']; dataQuality?: { oi: boolean; changeOi: boolean; volume: boolean }; iv?: number; bid?: number; ask?: number }> };
 const normalize = (v: string) => v.toLowerCase().replace(/[^a-z0-9]/g, '');
 const hasNumericCell = (v?: string) => { if (v == null || !v.trim() || ['-', '—'].includes(v.trim())) return false; const raw = v.replace(/[,₹%\s]/g, '').trim(); const normalized = /^\(.*\)$/.test(raw) ? raw.slice(1, -1) : raw; return Number.isFinite(Number(normalized)); };
 const number = (v?: string) => {
@@ -742,7 +742,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
         for (const row of eligibleParsed.filter(item => item.expiry === expiry)) {
           expiryRows.set(`${row.strike}|${row.type}`, {
             expiry: row.expiry, strike: row.strike, type: row.type, ltp: row.ltp, oi: row.oi,
-            changeOi: row.changeOi, volume: row.volume, dataQuality: row.dataQuality, iv: row.iv, bid: row.bid, ask: row.ask
+            changeOi: row.changeOi, volume: row.volume, spotSource: row.spotSource, dataQuality: row.dataQuality, iv: row.iv, bid: row.bid, ask: row.ask
           });
         }
         const expirySpot = eligibleParsed.find(row => row.expiry === expiry && row.spot > 0)?.spot
