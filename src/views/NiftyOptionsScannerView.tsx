@@ -642,19 +642,6 @@ export const NiftyOptionsScannerView: React.FC = () => {
       });
     });
   }, [expiries, selectedExpiry, analyticsRows, lotSize, previousCsvRows, selectedExpirySource.spotSource]);
-  // One plain EOD decision for the next session. CSV only; no live quote requests.
-  const tradeDecision = useMemo(() => {
-    const qualified = proRadar.filter(option => option.decision === 'BUY').sort((a, b) => b.score - a.score);
-    const best = qualified[0] || null;
-    let reason = '';
-    if (!chain.length) reason = 'NSE Option Chain CSV upload आवश्यक आहे.';
-    else if (!selectedExpiryDailyComparison) reason = 'मागील trading-day चा matching CSV snapshot उपलब्ध नाही.';
-    else if (!summary.oiDataComplete) reason = 'OI, Change in OI किंवा paired CE/PE data अपूर्ण आहे.';
-    else if (!proRadar.length) reason = 'निवडलेल्या expiry मध्ये पात्र contracts / trusted Spot उपलब्ध नाही.';
-    else if (!best) reason = 'Volume, spread, IV, Price+OI momentum आणि score यांपैकी आवश्यक checks पास झाले नाहीत.';
-    return { verdict: best ? 'TRADE' as const : 'NO TRADE' as const, best, reason };
-  }, [chain.length, selectedExpiryDailyComparison, summary.oiDataComplete, proRadar]);
-
   const allExpiryAnalytics = useMemo(() => expiries.map(expiry => {
     const expiryRows = analyticsRows.filter(r => r.expiry === expiry);
     const spot = expiryRows[0]?.spot || 0;
@@ -730,6 +717,23 @@ export const NiftyOptionsScannerView: React.FC = () => {
     covering: momentumAlerts.filter(x => x.signal === 'SHORT COVERING').length,
     unwinding: momentumAlerts.filter(x => x.signal === 'LONG UNWINDING').length,
   }), [momentumAlerts]);
+
+  const selectedExpiryAnalytics = allExpiryAnalytics.find(x => x.expiry === selectedExpiry);
+  // Final verdict combines market-wide pulse, selected-expiry OI/PCR, prior-day
+  // contract momentum, volume, spread, IV and data integrity. CSV only.
+  const tradeDecision = useMemo(() => {
+    const qualified = proRadar.filter(option => option.decision === 'BUY').sort((a, b) => b.score - a.score);
+    const best = qualified.find(option => overallMarketDirection.bias === option.bias) || null;
+    let reason = '';
+    if (!chain.length) reason = 'Option Chain CSV upload आवश्यक आहे.';
+    else if (!selectedExpiryDailyComparison) reason = 'मागील trading-day चा matching CSV snapshot नाही; momentum confirm नाही.';
+    else if (!summary.oiDataComplete || !selectedExpiryAnalytics?.oiDataComplete) reason = 'OI / Change in OI / paired CE-PE data अपूर्ण आहे.';
+    else if (!overallMarketDirection.oiDataComplete || !overallMarketDirection.comparableSnapshots) reason = 'Market-wide expiry snapshots एकाच वेळेचे किंवा पूर्ण नाहीत.';
+    else if (!proRadar.length) reason = 'Selected expiry मध्ये पात्र contracts किंवा trusted Spot उपलब्ध नाही.';
+    else if (!qualified.length) reason = 'Volume, spread, IV, price+OI momentum आणि score चे सर्व निकष पूर्ण नाहीत.';
+    else if (!best) reason = 'Selected expiry चा BUY setup overall market direction शी जुळत नाही.';
+    return { verdict: best ? 'TRADE' as const : 'NO TRADE' as const, best, reason };
+  }, [chain.length, selectedExpiryDailyComparison, summary.oiDataComplete, selectedExpiryAnalytics, overallMarketDirection, proRadar]);
 
 
   const handleUpload = async (file?: File) => {
@@ -1175,16 +1179,29 @@ export const NiftyOptionsScannerView: React.FC = () => {
 
     <section className={'rounded-2xl border p-4 sm:p-5 ' + (tradeDecision.verdict === 'TRADE' ? 'border-emerald-300/40 bg-emerald-300/5' : 'border-amber-300/30 bg-amber-300/5')}>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div><p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">CSV EOD · Next Trading Session</p><h2 className="mt-1 text-lg font-black text-white">Tomorrow Decision</h2></div>
+        <div><p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">CSV EOD · Complete Setup Review · Next Session</p><h2 className="mt-1 text-lg font-black text-white">Overall Trade Decision</h2></div>
         <span className={'rounded-lg px-4 py-2 text-sm font-black ' + (tradeDecision.verdict === 'TRADE' ? 'bg-emerald-300/15 text-emerald-200' : 'bg-amber-300/15 text-amber-200')}>{tradeDecision.verdict}</span>
       </div>
+      <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+        <div className="rounded-lg bg-[#080f1b] p-3"><p className="text-[10px] text-slate-400">Overall Market</p><p className="mt-1 text-sm font-bold text-white">{overallMarketDirection.bias}</p></div>
+        <div className="rounded-lg bg-[#080f1b] p-3"><p className="text-[10px] text-slate-400">Market PCR</p><p className="mt-1 text-sm font-bold text-white">{overallMarketDirection.oiValuesComplete ? overallMarketDirection.pcr.toFixed(2) : 'Data Missing'}</p></div>
+        <div className="rounded-lg bg-[#080f1b] p-3"><p className="text-[10px] text-slate-400">Selected Expiry</p><p className="mt-1 text-sm font-bold text-white">{selectedExpiry || '—'}</p></div>
+        <div className="rounded-lg bg-[#080f1b] p-3"><p className="text-[10px] text-slate-400">Expiry PCR</p><p className="mt-1 text-sm font-bold text-white">{selectedExpiryAnalytics?.oiValuesComplete ? selectedExpiryAnalytics.pcr.toFixed(2) : 'Data Missing'}</p></div>
+      </div>
+      <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+        <div className="rounded-lg bg-[#080f1b] p-3"><p className="text-[10px] text-slate-400">CE / PE OI</p><p className="mt-1 text-xs font-bold text-white">{summary.oiValuesComplete ? fmt(summary.ceOi)+' / '+fmt(summary.peOi) : 'Data Missing'}</p></div>
+        <div className="rounded-lg bg-[#080f1b] p-3"><p className="text-[10px] text-slate-400">CE / PE Change OI</p><p className="mt-1 text-xs font-bold text-white">{summary.oiDataComplete ? fmt(summary.ceChg)+' / '+fmt(summary.peChg) : 'Data Missing'}</p></div>
+        <div className="rounded-lg bg-[#080f1b] p-3"><p className="text-[10px] text-slate-400">Support / Resistance (OI)</p><p className="mt-1 text-xs font-bold text-white">{selectedExpiryAnalytics?.support && selectedExpiryAnalytics?.resistance ? fmt(selectedExpiryAnalytics.support.strike)+' / '+fmt(selectedExpiryAnalytics.resistance.strike) : 'Data Missing'}</p></div>
+        <div className="rounded-lg bg-[#080f1b] p-3"><p className="text-[10px] text-slate-400">Prior-day Momentum</p><p className="mt-1 text-xs font-bold text-white">LB {momentumSummary.long} · SB {momentumSummary.short} · SC {momentumSummary.covering} · LU {momentumSummary.unwinding}</p></div>
+      </div>
       {tradeDecision.best ? <div className="mt-3 grid gap-2 sm:grid-cols-4">
-        <div className="rounded-lg bg-[#080f1b] p-3"><p className="text-[10px] text-slate-400">Option setup</p><p className="mt-1 text-lg font-black text-white">{fmt(tradeDecision.best.strike)} {tradeDecision.best.type}</p></div>
+        <div className="rounded-lg bg-[#080f1b] p-3"><p className="text-[10px] text-slate-400">Option Setup</p><p className="mt-1 text-lg font-black text-white">{fmt(tradeDecision.best.strike)} {tradeDecision.best.type}</p></div>
         <div className="rounded-lg bg-[#080f1b] p-3"><p className="text-[10px] text-slate-400">Expiry</p><p className="mt-1 text-sm font-bold text-white">{tradeDecision.best.expiry}</p></div>
-        <div className="rounded-lg bg-[#080f1b] p-3"><p className="text-[10px] text-slate-400">Uploaded EOD premium reference</p><p className="mt-1 text-lg font-black text-white">₹{fmt(tradeDecision.best.ltp)}</p></div>
-        <div className="rounded-lg bg-[#080f1b] p-3"><p className="text-[10px] text-slate-400">Setup score</p><p className="mt-1 text-lg font-black text-white">{tradeDecision.best.score}/100</p></div>
+        <div className="rounded-lg bg-[#080f1b] p-3"><p className="text-[10px] text-slate-400">EOD Premium Reference</p><p className="mt-1 text-lg font-black text-white">₹{fmt(tradeDecision.best.ltp)}</p></div>
+        <div className="rounded-lg bg-[#080f1b] p-3"><p className="text-[10px] text-slate-400">Setup Score</p><p className="mt-1 text-lg font-black text-white">{tradeDecision.best.score}/100</p></div>
       </div> : <p className="mt-3 text-sm text-amber-100">{tradeDecision.reason}</p>}
-      <p className="mt-3 text-[11px] text-slate-400">हा uploaded EOD CSV वरचा पुढील-session watch decision आहे; live entry आदेश नाही. पुढील session मध्ये actual premium / liquidity तपासल्याशिवाय order घेऊ नका. BUY candidate नसल्यास NO TRADE.</p>
+      <div className="mt-3 rounded-lg bg-[#080f1b] p-3 text-xs text-slate-300"><p className="font-bold text-white">Final checklist</p><p className="mt-1">Market pulse: {overallMarketDirection.oiDataComplete ? 'Complete' : 'Incomplete'} · Selected expiry OI: {selectedExpiryAnalytics?.oiDataComplete ? 'Complete' : 'Incomplete'} · Prior-day CSV: {selectedExpiryDailyComparison ? 'Matched' : 'Missing'} · Candidate: {tradeDecision.best ? 'All filters passed and direction aligned' : 'No fully qualified aligned setup'}</p></div>
+      <p className="mt-3 text-[11px] text-slate-400">हा uploaded EOD CSV चा पूर्ण review आहे; live entry order नाही. पुढील session चा actual premium न मिळाल्याने target आणि stop-loss अंदाजाने दाखवलेले नाहीत. Required data किंवा confirmation नसल्यास NO TRADE.</p>
     </section>
 
     <section className="rounded-2xl border border-violet-300/20 bg-gradient-to-br from-[#21183b] via-[#101a2d] to-[#0d1527] p-5">
