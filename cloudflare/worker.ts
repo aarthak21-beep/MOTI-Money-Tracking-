@@ -574,10 +574,16 @@ async function runNiftyEodSnapshot(env) {
   await env.MOTI_DB.prepare(`CREATE TABLE IF NOT EXISTS nifty_options_history_by_expiry (
     snapshot_date TEXT NOT NULL, expiry_date TEXT NOT NULL, spot REAL NOT NULL,
     data_json TEXT NOT NULL, updated_at TEXT NOT NULL, source TEXT,
+    mixed_uploads INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (snapshot_date, expiry_date)
   )`).run();
   try {
     await env.MOTI_DB.prepare('ALTER TABLE nifty_options_history_by_expiry ADD COLUMN source TEXT').run();
+  } catch (error) {
+    if (!String(error?.message || error).toLowerCase().includes('duplicate column')) throw error;
+  }
+  try {
+    await env.MOTI_DB.prepare('ALTER TABLE nifty_options_history_by_expiry ADD COLUMN mixed_uploads INTEGER NOT NULL DEFAULT 0').run();
   } catch (error) {
     if (!String(error?.message || error).toLowerCase().includes('duplicate column')) throw error;
   }
@@ -2142,7 +2148,7 @@ export default {
             return response({ error: 'Snapshot exceeds 4 MB' }, 413, origin);
           }
           await env.MOTI_DB.prepare(
-            'INSERT INTO nifty_options_history_by_expiry (snapshot_date, expiry_date, spot, data_json, updated_at, source) VALUES (?1, ?2, ?3, ?4, ?5, ?6) ON CONFLICT(snapshot_date, expiry_date) DO UPDATE SET spot = excluded.spot, data_json = excluded.data_json, updated_at = excluded.updated_at, source = excluded.source'
+            'INSERT INTO nifty_options_history_by_expiry (snapshot_date, expiry_date, spot, data_json, updated_at, source, mixed_uploads) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) ON CONFLICT(snapshot_date, expiry_date) DO UPDATE SET spot = excluded.spot, data_json = excluded.data_json, updated_at = excluded.updated_at, source = excluded.source, mixed_uploads = excluded.mixed_uploads'
           ).bind(snapshot.date, expiry, snapshot.spot, json, updatedAt, ['FYERS LIVE', 'FYERS EOD', 'CSV IMPORT'].includes(snapshot.source) ? snapshot.source : 'LEGACY / UNKNOWN', snapshot.source === 'CSV IMPORT' && snapshot.mixedUploads === true ? 1 : 0).run();
         }
         await env.MOTI_DB.prepare(`
