@@ -20,10 +20,19 @@ test('mixed snapshots block both completeness checks', () => {
   assert.equal(hasCompleteOiAndChangeValues(rows, true), false);
 });
 
-test('legacy rows without quality metadata remain compatible', () => {
-  assert.equal(hasCompleteOiValues([{ }]), true);
-  assert.equal(hasCompleteOiAndChangeValues([{ }]), true);
+test('legacy rows without quality metadata are unknown and cannot qualify for trading', () => {
+  assert.equal(hasCompleteOiValues([{ }]), false);
+  assert.equal(hasCompleteOiAndChangeValues([{ }]), false);
   assert.equal(hasCompleteOiValues([]), false);
+});
+
+test('mixed legacy and validated rows remain incomplete', () => {
+  const rows = [
+    { dataQuality: { oi: true, changeOi: true, volume: true } },
+    {},
+  ];
+  assert.equal(hasCompleteOiValues(rows), false);
+  assert.equal(hasCompleteOiAndChangeValues(rows), false);
 });
 
 test('normalizes fractional and percentage IV consistently', () => {
