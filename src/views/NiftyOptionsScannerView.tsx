@@ -781,7 +781,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
       }];
     }).sort((a, b) => Math.abs(b.oiDelta) - Math.abs(a.oiDelta));
     // Historical IV percentile and unusual-volume checks use only archived CSV snapshots.
-    const historicalSnapshots = history.filter(snapshot => snapshot.date < (expiryRows[0]?.sourceUpdatedAt ? new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(expiryRows[0].sourceUpdatedAt)) : todayKey) && snapshot.rows.some(row => row.expiry === expiry)).slice(-20);
+    const historicalSnapshots = history.filter(snapshot => snapshot.source === 'CSV IMPORT' && !snapshot.mixedUploads && snapshot.date < (expiryRows[0]?.sourceUpdatedAt ? new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(expiryRows[0].sourceUpdatedAt)) : todayKey) && snapshot.rows.some(row => row.expiry === expiry)).sort((a, b) => a.date.localeCompare(b.date)).slice(-20);
     const currentIvValues = expiryRows.map(row => normalizeIvPercent(row.iv)).filter(value => value >= 5 && value <= 100);
     const currentAvgIv = currentIvValues.length ? currentIvValues.reduce((sum, value) => sum + value, 0) / currentIvValues.length : 0;
     const historicalIvAverages = historicalSnapshots.map(snapshot => {
@@ -798,12 +798,14 @@ export const NiftyOptionsScannerView: React.FC = () => {
       if (Number(row.volume) > 0) values.push(Number(row.volume));
       historicalVolumeByContract.set(key, values);
     }));
-    const unusualVolumeCount = historicalSnapshots.length >= 3 ? expiryRows.filter(row => {
+    const unusualVolumeCount = expiryRows.filter(row => {
+      // Require at least three prior observations for this exact contract; the total
+      // number of archived days alone is not enough to establish a reliable baseline.
       const values = (historicalVolumeByContract.get(`${row.strike}-${row.type}`) || []).slice().sort((a, b) => a - b);
-      if (!values.length || !(row.volume > 0)) return false;
+      if (values.length < 3 || !(row.volume > 0)) return false;
       const median = values[Math.floor(values.length / 2)];
       return median > 0 && row.volume >= median * 2;
-    }).length : null;
+    }).length;
     const painByStrike = expiryRows.reduce((map, row) => {
       const item = map.get(row.strike) || { ceOi: 0, peOi: 0 };
       if (row.type === 'CE') item.ceOi += Math.max(0, row.oi); else item.peOi += Math.max(0, row.oi);
