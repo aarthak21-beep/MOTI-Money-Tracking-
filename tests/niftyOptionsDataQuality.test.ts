@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { hasCompleteOiValues, hasCompleteOiAndChangeValues } from '../src/utils/niftyOptionsDataQuality';
+import { hasCompleteOiValues, hasCompleteOiAndChangeValues, normalizeIvPercent } from '../src/utils/niftyOptionsDataQuality';
 
 test('OI-derived levels remain available when only Change in OI is missing', () => {
   const rows = [{ dataQuality: { oi: true, changeOi: false, volume: true } }];
@@ -24,4 +24,11 @@ test('legacy rows without quality metadata remain compatible', () => {
   assert.equal(hasCompleteOiValues([{ }]), true);
   assert.equal(hasCompleteOiAndChangeValues([{ }]), true);
   assert.equal(hasCompleteOiValues([]), false);
+});
+
+test('normalizes fractional and percentage IV consistently', () => {
+  assert.equal(normalizeIvPercent(0.2), 20);
+  assert.equal(normalizeIvPercent(20), 20);
+  assert.equal(normalizeIvPercent(0), 0);
+  assert.equal(normalizeIvPercent('missing'), 0);
 });
