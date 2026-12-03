@@ -5,7 +5,7 @@ import { Activity, Upload, Download, AlertTriangle, CalendarClock } from 'lucide
 type OptionRow = {
   expiry: string; strike: number; type: 'CE' | 'PE'; ltp: number;
   oi: number; changeOi: number; volume: number; dataQuality?: { oi: boolean; changeOi: boolean; volume: boolean }; iv?: number; bid?: number; ask?: number; spot: number;
-  source?: 'FYERS LIVE' | 'CSV IMPORT' | 'HISTORICAL SNAPSHOT'; sourceUpdatedAt?: string; spotSource?: 'FYERS LIVE' | 'CHAIN UNDERLYING' | 'ESTIMATED' | 'CSV IMPORT' | 'OLD DATA';
+  source?: 'FYERS LIVE' | 'CSV IMPORT' | 'HISTORICAL SNAPSHOT'; sourceUpdatedAt?: string; mixedSnapshot?: boolean; spotSource?: 'FYERS LIVE' | 'CHAIN UNDERLYING' | 'ESTIMATED' | 'CSV IMPORT' | 'OLD DATA';
 };
 const STORAGE_KEY = 'moti_nifty_options_chain_v1';
 const HISTORY_KEY = 'moti_nifty_options_history_v1';
@@ -13,6 +13,7 @@ const indiaDateKey = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ko
 const LIVE_DATA_MAX_AGE_MS = 3 * 60 * 1000; // Live scanner refreshes every minute; reject data older than three minutes.
 const CSV_SNAPSHOT_MIX_MAX_AGE_MS = 15 * 60 * 1000; // Partial uploads older than this are not treated as one coherent snapshot.
 const hasMixedCsvSnapshots = (rows: OptionRow[]) => {
+  if (rows.some(row => row.mixedSnapshot)) return true;
   const times = rows.map(row => row.sourceUpdatedAt ? new Date(row.sourceUpdatedAt).getTime() : 0).filter(time => Number.isFinite(time) && time > 0);
   return times.length > 1 && Math.max(...times) - Math.min(...times) > CSV_SNAPSHOT_MIX_MAX_AGE_MS;
 };
@@ -27,16 +28,23 @@ const number = (v?: string) => {
   const parsed = Number(normalized);
   return Number.isFinite(parsed) ? (accountingNegative ? -Math.abs(parsed) : parsed) : 0;
 };
+const isValidDateKey = (key: string) => {
+  const match = key.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) return false;
+  const year = Number(match[1]), month = Number(match[2]), day = Number(match[3]);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+};
 const parseDate = (v: string) => {
   const s = v.trim();
-  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return isValidDateKey(s) ? s : '';
   const numeric = s.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})$/);
-  if (numeric) return `${numeric[3]}-${numeric[2].padStart(2, '0')}-${numeric[1].padStart(2, '0')}`;
+  if (numeric) { const key = `${numeric[3]}-${numeric[2].padStart(2, '0')}-${numeric[1].padStart(2, '0')}`; return isValidDateKey(key) ? key : ''; }
   const named = s.match(/^(\d{1,2})[-/ ]([A-Za-z]{3})[-/ ](\d{4})$/);
   if (named) {
     const months: Record<string, string> = { jan: '01', feb: '02', mar: '03', apr: '04', may: '05', jun: '06', jul: '07', aug: '08', sep: '09', oct: '10', nov: '11', dec: '12' };
     const month = months[named[2].toLowerCase()];
-    if (month) return `${named[3]}-${month}-${named[1].padStart(2, '0')}`;
+    if (month) { const key = `${named[3]}-${month}-${named[1].padStart(2, '0')}`; return isValidDateKey(key) ? key : ''; }
   }
   return '';
 };
@@ -45,7 +53,7 @@ const expiryFromFilename = (filename: string) => {
   if (!match) return '';
   const months: Record<string, string> = { jan: '01', feb: '02', mar: '03', apr: '04', may: '05', jun: '06', jul: '07', aug: '08', sep: '09', oct: '10', nov: '11', dec: '12' };
   const month = months[match[2].toLowerCase()];
-  return month ? `${match[3]}-${month}-${match[1].padStart(2, '0')}` : '';
+  const key = month ? `${match[3]}-${month}-${match[1].padStart(2, '0')}` : ''; return key && isValidDateKey(key) ? key : '';
 };
 const strikeFromFilename = (filename: string) => {
   const tagged = filename.match(/(?:strike|strk)[-_ ]?(\d{1,3}(?:,\d{3})+|\d{4,6})(?:\.\d+)?/i);
@@ -110,13 +118,13 @@ const parseNseOptionChain = (text: string, filename: string, fallbackSpot = 0): 
     if (ceLtp > 0) rows.push({
       expiry, strike, type: 'CE', ltp: ceLtp,
       oi: number(c[oiIndexes[0]]), changeOi: number(c[changeOiIndexes[0]]),
-      volume: number(c[volumeIndexes[0]]), dataQuality: { oi: hasNumericCell(c[oiIndexes[0]]), changeOi: hasNumericCell(c[changeOiIndexes[0]]), volume: hasNumericCell(c[volumeIndexes[0]]) }, iv: number(c[ivIndexes[0]]) || undefined, bid: bidIndexes.length ? number(c[bidIndexes[0]]) || undefined : undefined, ask: askIndexes.length ? number(c[askIndexes[0]]) || undefined : undefined, spot: 0
+      volume: number(c[volumeIndexes[0]]), dataQuality: { oi: hasNumericCell(c[oiIndexes[0]]) && number(c[oiIndexes[0]]) >= 0, changeOi: hasNumericCell(c[changeOiIndexes[0]]), volume: hasNumericCell(c[volumeIndexes[0]]) && number(c[volumeIndexes[0]]) >= 0 }, iv: number(c[ivIndexes[0]]) || undefined, bid: bidIndexes.length ? number(c[bidIndexes[0]]) || undefined : undefined, ask: askIndexes.length ? number(c[askIndexes[0]]) || undefined : undefined, spot: 0
     });
     if (peLtp > 0) rows.push({
       expiry, strike, type: 'PE', ltp: peLtp,
       oi: number(c[oiIndexes[oiIndexes.length - 1]]),
       changeOi: number(c[changeOiIndexes[changeOiIndexes.length - 1]]),
-      volume: number(c[volumeIndexes[volumeIndexes.length - 1]]), dataQuality: { oi: hasNumericCell(c[oiIndexes[oiIndexes.length - 1]]), changeOi: hasNumericCell(c[changeOiIndexes[changeOiIndexes.length - 1]]), volume: hasNumericCell(c[volumeIndexes[volumeIndexes.length - 1]]) },
+      volume: number(c[volumeIndexes[volumeIndexes.length - 1]]), dataQuality: { oi: hasNumericCell(c[oiIndexes[oiIndexes.length - 1]]) && number(c[oiIndexes[oiIndexes.length - 1]]) >= 0, changeOi: hasNumericCell(c[changeOiIndexes[changeOiIndexes.length - 1]]), volume: hasNumericCell(c[volumeIndexes[volumeIndexes.length - 1]]) && number(c[volumeIndexes[volumeIndexes.length - 1]]) >= 0 },
       iv: number(c[ivIndexes[ivIndexes.length - 1]]) || undefined, bid: bidIndexes.length ? number(c[bidIndexes[bidIndexes.length - 1]]) || undefined : undefined, ask: askIndexes.length ? number(c[askIndexes[askIndexes.length - 1]]) || undefined : undefined, spot: 0
     });
     if (rows.length) raw.push({ strike, expiry, ce: ceLtp, pe: peLtp, rows });
@@ -151,7 +159,7 @@ const parseCsv = (text: string, filename = '', fallbackSpot = 0): OptionRow[] =>
     const row: OptionRow = {
       expiry: exp, strike: number(c[strike]), type: optType as 'CE' | 'PE',
       ltp: number(c[ltp]), oi: number(c[oi]), changeOi: number(c[coi]),
-      volume: number(c[volume]), dataQuality: { oi: hasNumericCell(c[oi]), changeOi: hasNumericCell(c[coi]), volume: hasNumericCell(c[volume]) }, iv: iv >= 0 ? number(c[iv]) : undefined,
+      volume: number(c[volume]), dataQuality: { oi: hasNumericCell(c[oi]) && number(c[oi]) >= 0, changeOi: hasNumericCell(c[coi]), volume: hasNumericCell(c[volume]) && number(c[volume]) >= 0 }, iv: iv >= 0 ? number(c[iv]) : undefined,
       bid: bid >= 0 ? number(c[bid]) || undefined : undefined, ask: ask >= 0 ? number(c[ask]) || undefined : undefined,
       spot: number(c[spot]) || fallbackSpot
     };
@@ -166,7 +174,7 @@ const localDateKey = () => indiaDateKey();
 const today = () => { const [year, month, day] = localDateKey().split('-').map(Number); return new Date(Date.UTC(year, month - 1, day)); };
 const expiryDaysAway = (expiry: string) => {
   const [year, month, day] = expiry.split('-').map(Number);
-  if (!year || !month || !day) return Number.NaN;
+  if (!year || !month || !day || !isValidDateKey(expiry)) return Number.NaN;
   const expiryDate = new Date(Date.UTC(year, month - 1, day));
   return Math.round((expiryDate.getTime() - today().getTime()) / 86400000);
 };
