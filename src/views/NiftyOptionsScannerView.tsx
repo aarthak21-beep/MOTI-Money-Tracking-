@@ -460,8 +460,9 @@ export const NiftyOptionsScannerView: React.FC = () => {
     const chainDate = updatedAt ? new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(updatedAt)) : '';
     const fresh = chain[0]?.source === 'CSV IMPORT' && chainDate === todayKey && Boolean(summary.spot);
     const historical = chain[0]?.source === 'HISTORICAL SNAPSHOT' || (chain[0]?.source === 'CSV IMPORT' && Boolean(chainDate) && chainDate < todayKey);
-    const ready = (fresh || historical) && paired.length >= 5 && candidates.length >= 5;
-    return { maxPain: ready ? candidates[0]?.strike || 0 : 0, gap: ready ? (candidates[0]?.strike || 0) - summary.spot : 0, pairedStrikes: paired.length, atmPcr: atmCeOi > 0 ? atmPeOi / atmCeOi : 0, atmCeOi, atmPeOi, nearestStrikes: nearest.sort((a, b) => a - b), fresh, historical, ready, updatedAt };
+    const oiValuesComplete = summary.oiValuesComplete;
+    const ready = (fresh || historical) && oiValuesComplete && paired.length >= 5 && candidates.length >= 5;
+    return { maxPain: ready ? candidates[0]?.strike || 0 : 0, gap: ready ? (candidates[0]?.strike || 0) - summary.spot : 0, pairedStrikes: paired.length, atmPcr: oiValuesComplete && atmCeOi > 0 ? atmPeOi / atmCeOi : 0, atmCeOi, atmPeOi, nearestStrikes: nearest.sort((a, b) => a - b), fresh, historical, oiValuesComplete, ready, updatedAt };
   }, [chain, summary.spot, todayKey]);
   const expirySnapshots = useMemo(() => history.filter(h => h.source === 'CSV IMPORT' && (h.expiry === selectedExpiry || (!h.expiry && h.rows.some(r => r.expiry === selectedExpiry)))), [history, selectedExpiry]);
   const latestSnapshot = expirySnapshots.slice().sort((a, b) => b.date.localeCompare(a.date))[0] || null;
@@ -557,8 +558,8 @@ export const NiftyOptionsScannerView: React.FC = () => {
     return Array.from(grouped.values()).sort((a, b) => a.strike - b.strike);
   }, [rangeRows]);
   const classifiedStrikes = strikeStats.map(s => ({ ...s, signal: !summary.oiDataComplete ? 'DATA MISSING · OI / Change OI अपूर्ण' : s.peChange > 0 && s.ceChange < 0 ? 'BULLISH · PE OI वाढ / CE OI कमी' : s.ceChange > 0 && s.peChange < 0 ? 'BEARISH · CE OI वाढ / PE OI कमी' : s.ceChange > 0 && s.peChange > 0 ? 'MIXED · दोन्ही OI वाढ' : s.ceChange < 0 && s.peChange < 0 ? 'UNWINDING · दोन्ही OI कमी' : 'NEUTRAL · स्पष्ट संकेत नाही', signalType: summary.oiDataComplete && s.peChange > 0 && s.ceChange < 0 ? 'bullish' : summary.oiDataComplete && s.ceChange > 0 && s.peChange < 0 ? 'bearish' : 'neutral' }));
-  const maxCe = [...strikeStats].sort((a, b) => b.ceOi - a.ceOi)[0];
-  const maxPe = [...strikeStats].sort((a, b) => b.peOi - a.peOi)[0];
+  const maxCe = summary.oiValuesComplete ? [...strikeStats].filter(x => x.ceOi > 0).sort((a, b) => b.ceOi - a.ceOi)[0] : undefined;
+  const maxPe = summary.oiValuesComplete ? [...strikeStats].filter(x => x.peOi > 0).sort((a, b) => b.peOi - a.peOi)[0] : undefined;
   const candidates = useMemo(() => {
     if (!chain.length || summary.bias === 'WAIT') return [];
     const type = summary.bias === 'BULLISH' ? 'CE' : 'PE';
@@ -632,11 +633,12 @@ export const NiftyOptionsScannerView: React.FC = () => {
     const ceOi = ceRows.reduce((v,r)=>v+r.oi,0), peOi = peRows.reduce((v,r)=>v+r.oi,0);
     const ceChange = ceRows.reduce((v,r)=>v+r.changeOi,0), peChange = peRows.reduce((v,r)=>v+r.changeOi,0);
     const mixedSnapshot = hasMixedCsvSnapshots(expiryRows);
-    const oiDataComplete = !mixedSnapshot && expiryRows.every(r => !r.dataQuality || (r.dataQuality.oi && r.dataQuality.changeOi));
-    const pcr = oiDataComplete && ceOi ? peOi/ceOi : 0;
+    const oiValuesComplete = hasCompleteOiValues(expiryRows, mixedSnapshot);
+    const oiDataComplete = hasCompleteOiAndChangeValues(expiryRows, mixedSnapshot);
+    const pcr = oiValuesComplete && ceOi ? peOi/ceOi : 0;
     const grouped = new Map<number,{strike:number;ceOi:number;peOi:number;ceChange:number;peChange:number}>();
     expiryRows.filter(r=>r.strike>=spot-600&&r.strike<=spot+600).forEach(r=>{const x=grouped.get(r.strike)||{strike:r.strike,ceOi:0,peOi:0,ceChange:0,peChange:0};if(r.type==='CE'){x.ceOi+=r.oi;x.ceChange+=r.changeOi;}else{x.peOi+=r.oi;x.peChange+=r.changeOi;}grouped.set(r.strike,x);});
-    const strikes=Array.from(grouped.values()), resistance=oiDataComplete?strikes.slice().sort((a,b)=>b.ceOi-a.ceOi)[0]:undefined, support=oiDataComplete?strikes.slice().sort((a,b)=>b.peOi-a.peOi)[0]:undefined;
+    const strikes=Array.from(grouped.values()), resistance=oiValuesComplete?strikes.slice().sort((a,b)=>b.ceOi-a.ceOi)[0]:undefined, support=oiValuesComplete?strikes.slice().sort((a,b)=>b.peOi-a.peOi)[0]:undefined;
     const previousRows=previousCsvRows.filter(r=>r.expiry===expiry);
     const oldMap=new Map(previousRows.filter(r => !r.dataQuality || (r.dataQuality.oi && r.dataQuality.changeOi)).map(r=>[`${r.strike}-${r.type}`,r]));
     const buildup={long:0,short:0,covering:0,unwinding:0};
@@ -1102,7 +1104,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
         <div className="rounded-lg bg-[#080f1b] p-3"><p className="text-[10px] text-slate-400">ATM PCR · 5 nearest strikes</p><p className="mt-1 text-xl font-black text-white">{maxPainAnalytics.ready && maxPainAnalytics.atmCeOi > 0 ? maxPainAnalytics.atmPcr.toFixed(2) : "—"}</p><p className="text-[10px] text-slate-500">PE OI {fmt(maxPainAnalytics.atmPeOi)} ÷ CE OI {fmt(maxPainAnalytics.atmCeOi)}</p></div>
         <div className="rounded-lg bg-[#080f1b] p-3"><p className="text-[10px] text-slate-400">Paired strikes · CE + PE OI</p><p className="mt-1 text-xl font-black text-white">{maxPainAnalytics.pairedStrikes}</p><p className="text-[10px] text-slate-500">{maxPainAnalytics.nearestStrikes.length ? "ATM range: " + maxPainAnalytics.nearestStrikes.map(fmt).join(", ") : "Strike data unavailable"}</p></div>
       </div>
-      {!maxPainAnalytics.ready && <p className="mt-3 rounded-lg border border-amber-300/20 bg-amber-300/5 p-3 text-[11px] leading-5 text-amber-100">{!summary.spot ? "CSV मध्ये वैध NIFTY Spot उपलब्ध नाही. पूर्ण Option Chain CSV upload करा." : !maxPainAnalytics.oiValuesComplete ? "काही contracts मध्ये OI missing आहे किंवा CSV snapshots मिसळले आहेत. Max Pain / ATM PCR दाखवण्यासाठी पूर्ण, एकाच snapshot चा OI data आवश्यक आहे." : "Max Pain साठी किमान 5 strikes वर CE आणि PE दोन्ही बाजूंचे positive OI आवश्यक आहे."} हे positioning estimates आहेत; expiry settlement किंवा price direction ची हमी नाही.</p>}
+      {!maxPainAnalytics.ready && <p className="mt-3 rounded-lg border border-amber-300/20 bg-amber-300/5 p-3 text-[11px] leading-5 text-amber-100">{!summary.spot ? "CSV मध्ये वैध NIFTY Spot उपलब्ध नाही. पूर्ण Option Chain CSV upload करा." : !maxPainAnalytics.oiValuesComplete ? "काही contracts मध्ये OI missing आहे किंवा CSV snapshots मिसळले आहेत. Max Pain / ATM PCR दाखवण्यासाठी पूर्ण, एकाच snapshot चा OI data आवश्यक आहे." : !maxPainAnalytics.oiValuesComplete ? "काही contracts मध्ये OI missing आहे किंवा CSV snapshots मिसळले आहेत. Max Pain / ATM PCR दाखवण्यासाठी पूर्ण, एकाच snapshot चा OI data आवश्यक आहे." : "Max Pain साठी किमान 5 strikes वर CE आणि PE दोन्ही बाजूंचे positive OI आवश्यक आहे."} हे positioning estimates आहेत; expiry settlement किंवा price direction ची हमी नाही.</p>}
       {maxPainAnalytics.ready && <p className="mt-3 text-[10px] leading-5 text-slate-500">Max Pain हा उपलब्ध OI वर आधारित गणिती अंदाज आहे; OI मध्ये बदल आणि missing strikes मुळे तो बदलू शकतो. ATM PCR स्वतंत्र confirmation नाही आणि कोणताही BUY आदेश देत नाही.</p>}
     </section>
 
