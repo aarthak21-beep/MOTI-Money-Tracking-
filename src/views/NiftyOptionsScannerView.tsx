@@ -459,8 +459,8 @@ export const NiftyOptionsScannerView: React.FC = () => {
   const selectedExpiryDailyComparison = useMemo(() => {
     if (!latestSnapshot || !previousSnapshot) return null;
     const keyOf = (row: DailySnapshot['rows'][number]) => `${row.strike}|${row.type}`;
-    const previousByContract = new Map(previousSnapshot.rows.filter(row => row.expiry === selectedExpiry && (!row.dataQuality || (row.dataQuality.oi && row.dataQuality.changeOi))).map(row => [keyOf(row), row]));
-    const matched = latestSnapshot.rows.filter(row => row.expiry === selectedExpiry && (!row.dataQuality || (row.dataQuality.oi && row.dataQuality.changeOi)) && previousByContract.has(keyOf(row)));
+    const previousByContract = new Map(previousSnapshot.rows.filter(row => row.expiry === selectedExpiry && row.ltp > 0 && (!row.dataQuality || (row.dataQuality.oi && row.dataQuality.changeOi))).map(row => [keyOf(row), row]));
+    const matched = latestSnapshot.rows.filter(row => row.expiry === selectedExpiry && row.ltp > 0 && (!row.dataQuality || (row.dataQuality.oi && row.dataQuality.changeOi)) && previousByContract.has(keyOf(row)));
     const previousRows = matched.map(row => previousByContract.get(keyOf(row))!);
     const totalOi = (items: DailySnapshot['rows'], type: 'CE' | 'PE') => items.filter(row => row.type === type).reduce((sum, row) => sum + Math.max(0, Number(row.oi) || 0), 0);
     const ceOi = totalOi(matched, 'CE'), peOi = totalOi(matched, 'PE');
@@ -492,7 +492,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
     return Array.from(byExpiry.values()).flatMap(snapshots => {
       const ordered = snapshots.sort((a, b) => a.date.localeCompare(b.date));
       const previous = ordered.length > 1 ? ordered[ordered.length - 2] : null;
-      return (previous?.rows || []).filter(row => !row.dataQuality || (row.dataQuality.oi && row.dataQuality.changeOi));
+      return (previous?.rows || []).filter(row => row.ltp > 0 && (!row.dataQuality || (row.dataQuality.oi && row.dataQuality.changeOi)));
     });
   }, [history]);
   const activeExpirySet = useMemo(() => new Set(expiries), [expiries]);
@@ -509,7 +509,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
   const priorByContract = useMemo(() => new Map(dailyComparisonRows.map(r => [`${r.strike}-${r.type}`, r])), [dailyComparisonRows]);
   const priceOiSignals = useMemo(() => chain.map(r => {
     const old = r.source === 'CSV IMPORT' ? priorByContract.get(`${r.strike}-${r.type}`) : undefined;
-    if (hasMixedCsvSnapshots(chain) || !old || !(old.ltp > 0) || !(old.oi >= 0)) {
+    if (hasMixedCsvSnapshots(chain) || !(r.ltp > 0) || !old || !(old.ltp > 0) || !(old.oi >= 0)) {
       return { ...r, signal: 'INSUFFICIENT HISTORY', signalType: 'neutral', oldLtp: undefined as number | undefined, oldOi: undefined as number | undefined, priceChangePct: undefined as number | undefined, oiDeltaSinceSnapshot: undefined as number | undefined, oiChangePct: undefined as number | undefined, strength: 'UNCONFIRMED', strengthScore: 0, volumeConfirmed: false, volumeDelta: 0, medianVolume: 0, confidence: 'PRIOR DAY CSV REQUIRED' };
     }
     const priceUp = r.ltp > old.ltp; const priceDown = r.ltp < old.ltp;
