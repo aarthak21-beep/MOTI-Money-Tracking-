@@ -1,6 +1,6 @@
 import { buildFyersNiftyHsmModeFrame, buildFyersNiftyHsmSubscribeFrame, extractFyersHsmKey, parseFyersHsmAcknowledgement, parseFyersNiftyIndexSnapshot, resolveFyersNiftyHsmToken } from "./fyers-hsm";
 
-const SCANNERS = new Set(['swing', 'nifty-options', 'smart-money']);
+const SCANNERS = new Set(['swing', 'nifty-options', 'smart-money', 'nifty-chart-patterns']);
 
 // NSE F&O holidays from NSE circular NSE/FAOP/71777 (2026).
 // Append future dates with Worker variable NSE_FO_HOLIDAYS=YYYY-MM-DD,...
