@@ -295,7 +295,8 @@ export const NiftyOptionsScannerView: React.FC = () => {
   const [uploadStatus, setUploadStatus] = useState('');
   const [csvValidation, setCsvValidation] = useState<{
     file: string; total: number; saved: number; duplicates: number; expired: number;
-    expiries: string[]; ce: number; pe: number; unmatched: number; spot: number;
+    expiries: string[]; ce: number; pe: number; unmatched: number;
+    missingCe: number; missingPe: number; paired: number; pairedPositiveLtp: number; pairedWithoutPositiveLtp: number; spot: number;
   } | null>(null);
   const [strategyType, setStrategyType] = useState<'BULL_CALL_SPREAD' | 'BEAR_PUT_SPREAD' | 'IRON_CONDOR'>('BULL_CALL_SPREAD');
   const [strategyWidth, setStrategyWidth] = useState(100);
@@ -739,12 +740,23 @@ export const NiftyOptionsScannerView: React.FC = () => {
       );
       const ceCount = eligibleParsed.filter(row => row.type === 'CE').length;
       const peCount = eligibleParsed.filter(row => row.type === 'PE').length;
-      const uploadedPairs = new Set(eligibleParsed.map(row => `${row.expiry}|${row.strike}`));
-      const unmatchedCount = Array.from(uploadedPairs).filter(key => {
-        const [expiry, strike] = key.split('|');
-        return !(eligibleParsed.some(row => row.expiry === expiry && String(row.strike) === strike && row.type === 'CE')
-          && eligibleParsed.some(row => row.expiry === expiry && String(row.strike) === strike && row.type === 'PE'));
-      }).length;
+      // Report contract-side gaps separately from premium availability. A strike can
+      // have both CE and PE contracts while one side has no positive LTP, which is
+      // not a missing contract but is not usable as a strategy leg either.
+      const uploadedPairs = new Map<string, { ce?: OptionRow; pe?: OptionRow }>();
+      for (const row of eligibleParsed) {
+        const key = `${row.expiry}|${row.strike}`;
+        const pair = uploadedPairs.get(key) || {};
+        if (row.type === 'CE') pair.ce = row; else pair.pe = row;
+        uploadedPairs.set(key, pair);
+      }
+      const pairValues = Array.from(uploadedPairs.values());
+      const missingCeCount = pairValues.filter(pair => !pair.ce).length;
+      const missingPeCount = pairValues.filter(pair => !pair.pe).length;
+      const pairedCount = pairValues.filter(pair => Boolean(pair.ce && pair.pe)).length;
+      const pairedPositiveLtpCount = pairValues.filter(pair => Boolean(pair.ce && pair.pe && pair.ce.ltp > 0 && pair.pe.ltp > 0)).length;
+      const pairedWithoutPositiveLtpCount = pairedCount - pairedPositiveLtpCount;
+      const unmatchedCount = missingCeCount + missingPeCount;
       const now = new Date();
       const snapshotDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
       const cloudHistory = await loadNiftyOptionsHistory<DailySnapshot>();
@@ -785,7 +797,9 @@ export const NiftyOptionsScannerView: React.FC = () => {
       const report = {
         file: file.name, total: parsedRows.length, saved: eligibleParsed.length, duplicates: duplicateCount,
         expired: expiredCount, expiries: uploadedExpiries, ce: ceCount, pe: peCount,
-        unmatched: unmatchedCount, spot: eligibleParsed[0]?.spot || 0
+        unmatched: unmatchedCount, missingCe: missingCeCount, missingPe: missingPeCount,
+        paired: pairedCount, pairedPositiveLtp: pairedPositiveLtpCount,
+        pairedWithoutPositiveLtp: pairedWithoutPositiveLtpCount, spot: eligibleParsed[0]?.spot || 0
       };
       setCsvValidation(report);
       const successText = `${eligibleParsed.length} unique contracts (${uploadedExpiries.length} expiries) D1 मध्ये save केले. ${duplicateCount} duplicate rows वगळले; ${expiredCount} expired / non-positional rows scanner मधून वगळले. Missing contracts सुरक्षित ठेवले.`;
@@ -1079,11 +1093,16 @@ export const NiftyOptionsScannerView: React.FC = () => {
               <div><span className="text-slate-500">Duplicates skipped</span><p className="font-bold">{fmt(csvValidation.duplicates)}</p></div>
               <div><span className="text-slate-500">Expired / excluded</span><p className="font-bold">{fmt(csvValidation.expired)}</p></div>
               <div><span className="text-slate-500">CE / PE rows</span><p className="font-bold">{fmt(csvValidation.ce)} / {fmt(csvValidation.pe)}</p></div>
-              <div><span className="text-slate-500">Unpaired strikes</span><p className={csvValidation.unmatched ? "font-bold text-amber-200" : "font-bold text-emerald-200"}>{fmt(csvValidation.unmatched)}</p></div>
-              <div><span className="text-slate-500">Spot used</span><p className="font-bold">{csvValidation.spot > 0 ? "₹" + fmt(csvValidation.spot) : "Unavailable"}</p></div>
+              <div><span className="text-slate-500">Unpaired strikes (missing side)</span><p className={csvValidation.unmatched ? "font-bold text-amber-200" : "font-bold text-emerald-200"}>{fmt(csvValidation.unmatched)}</p></div>
+              <div><span className="text-slate-500">Missing CE / PE contracts</span><p className="font-bold">{fmt(csvValidation.missingCe)} / {fmt(csvValidation.missingPe)}</p></div>
+              <div><span className="text-slate-500">Paired strikes</span><p className="font-bold">{fmt(csvValidation.paired)}</p></div>
+              <div><span className="text-slate-500">Paired with positive CE + PE LTP</span><p className="font-bold text-emerald-200">{fmt(csvValidation.pairedPositiveLtp)}</p></div>
+              <div><span className="text-slate-500">Paired, but LTP not tradable</span><p className="font-bold text-amber-200">{fmt(csvValidation.pairedWithoutPositiveLtp)}</p></div>
+              <div><span className="text-slate-500">Spot used (manual if entered)</span><p className="font-bold">{csvValidation.spot > 0 ? "₹" + fmt(csvValidation.spot) : "Unavailable"}</p></div>
               <div><span className="text-slate-500">Expiry dates</span><p className="font-bold">{csvValidation.expiries.join(", ")}</p></div>
             </div>
-            {csvValidation.unmatched > 0 && <p className="mt-2 text-amber-200">काही strikes मध्ये CE किंवा PE पैकी एक बाजू उपलब्ध नाही. हा data अपूर्ण असू शकतो.</p>}
+            {csvValidation.unmatched > 0 && <p className="mt-2 text-amber-200">Missing CE / PE counts वर दाखवले आहेत. हे खरे missing contracts आहेत; paired strikes मधील zero / missing LTP वेगळे मोजले आहेत.</p>}
+            {csvValidation.pairedWithoutPositiveLtp > 0 && <p className="mt-1 text-amber-200">Positive CE आणि PE LTP दोन्ही नसलेले paired strikes strategy legs साठी वापरले जाणार नाहीत.</p>}
             <p className="mt-2 text-[10px] text-slate-500">Partial CSV असल्यास आधीचे न आलेले contracts जतन केले आहेत. Snapshot CSV upload वेळेचा आहे; live data नाही.</p>
           </div>}
           {error && <p role="alert" className="mt-2 break-words rounded-lg border border-rose-400/20 bg-rose-400/5 p-3 text-xs text-rose-200">{error}</p>}
