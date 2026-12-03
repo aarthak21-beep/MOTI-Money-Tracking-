@@ -612,7 +612,8 @@ export const NiftyOptionsScannerView: React.FC = () => {
     const ceRows = expiryRows.filter(r => r.type === 'CE'), peRows = expiryRows.filter(r => r.type === 'PE');
     const ceOi = ceRows.reduce((v,r)=>v+r.oi,0), peOi = peRows.reduce((v,r)=>v+r.oi,0);
     const ceChange = ceRows.reduce((v,r)=>v+r.changeOi,0), peChange = peRows.reduce((v,r)=>v+r.changeOi,0);
-    const pcr = ceOi ? peOi/ceOi : 0;
+    const oiDataComplete = expiryRows.every(r => !r.dataQuality || (r.dataQuality.oi && r.dataQuality.changeOi));
+    const pcr = oiDataComplete && ceOi ? peOi/ceOi : 0;
     const grouped = new Map<number,{strike:number;ceOi:number;peOi:number;ceChange:number;peChange:number}>();
     expiryRows.filter(r=>r.strike>=spot-600&&r.strike<=spot+600).forEach(r=>{const x=grouped.get(r.strike)||{strike:r.strike,ceOi:0,peOi:0,ceChange:0,peChange:0};if(r.type==='CE'){x.ceOi+=r.oi;x.ceChange+=r.changeOi;}else{x.peOi+=r.oi;x.peChange+=r.changeOi;}grouped.set(r.strike,x);});
     const strikes=Array.from(grouped.values()), resistance=strikes.slice().sort((a,b)=>b.ceOi-a.ceOi)[0], support=strikes.slice().sort((a,b)=>b.peOi-a.peOi)[0];
@@ -622,10 +623,10 @@ export const NiftyOptionsScannerView: React.FC = () => {
     if(previousRows.length)expiryRows.forEach(r=>{const old=oldMap.get(`${r.strike}-${r.type}`);if(!old)return;const up=r.ltp>old.ltp,down=r.ltp<old.ltp,oiUp=r.oi>old.oi,oiDown=r.oi<old.oi;if(up&&oiUp)buildup.long++;else if(down&&oiUp)buildup.short++;else if(up&&oiDown)buildup.covering++;else if(down&&oiDown)buildup.unwinding++;});
     const oldCe=previousRows.filter(r=>r.type==='CE').reduce((v,r)=>v+r.oi,0),oldPe=previousRows.filter(r=>r.type==='PE').reduce((v,r)=>v+r.oi,0);
     const previousPcr=oldCe?oldPe/oldCe:0,pcrTrend=previousPcr?(pcr>previousPcr?'UP':pcr<previousPcr?'DOWN':'FLAT'):'NO PRIOR DAY CSV';
-    const bias=pcr>=1.1&&peChange>ceChange?'BULLISH':pcr<=0.9&&ceChange>peChange?'BEARISH':'NEUTRAL';
+    const bias=!oiDataComplete?'NEUTRAL':pcr>=1.1&&peChange>ceChange?'BULLISH':pcr<=0.9&&ceChange>peChange?'BEARISH':'NEUTRAL';
     const heatmap=strikes.filter(x=>x.ceOi>0||x.peOi>0).sort((a,b)=>(b.ceOi+b.peOi)-(a.ceOi+a.peOi)).slice(0,12).sort((a,b)=>a.strike-b.strike);
     const changeHeatmap=strikes.filter(x=>x.ceChange!==0||x.peChange!==0).sort((a,b)=>(Math.abs(b.ceChange)+Math.abs(b.peChange))-(Math.abs(a.ceChange)+Math.abs(a.peChange))).slice(0,12).sort((a,b)=>a.strike-b.strike);
-    return {expiry,spot,ceOi,peOi,ceChange,peChange,pcr,previousPcr,pcrTrend,resistance,support,buildup,hasPrevious:Boolean(previousRows.length),rowCount:expiryRows.length,bias,heatmap,changeHeatmap};
+    return {expiry,spot,ceOi,peOi,ceChange,peChange,pcr,previousPcr,pcrTrend,resistance,support,buildup,hasPrevious:Boolean(previousRows.length),rowCount:expiryRows.length,bias,oiDataComplete,heatmap,changeHeatmap};
   }).filter(x=>x.rowCount>0),[expiries,analyticsRows,previousCsvRows]);
   // Market Pulse uses only the five nearest eligible expiries; distant contracts
   // with negligible OI must not distort the combined PCR / directional read.
@@ -635,8 +636,9 @@ export const NiftyOptionsScannerView: React.FC = () => {
     const peOi = marketPulseExpiries.reduce((v, x) => v + x.peOi, 0);
     const ceChange = marketPulseExpiries.reduce((v, x) => v + x.ceChange, 0);
     const peChange = marketPulseExpiries.reduce((v, x) => v + x.peChange, 0);
-    const pcr = ceOi > 0 ? peOi / ceOi : 0;
-    const bias = pcr >= 1.1 && peChange > ceChange ? 'BULLISH' : pcr <= 0.9 && ceChange > peChange ? 'BEARISH' : 'NEUTRAL';
+    const oiDataComplete = marketPulseExpiries.every(x => x.oiDataComplete);
+    const pcr = oiDataComplete && ceOi > 0 ? peOi / ceOi : 0;
+    const bias = !oiDataComplete ? 'NEUTRAL' : pcr >= 1.1 && peChange > ceChange ? 'BULLISH' : pcr <= 0.9 && ceChange > peChange ? 'BEARISH' : 'NEUTRAL';
     return { ceOi, peOi, ceChange, peChange, pcr, bias,
       bullish: marketPulseExpiries.filter(x => x.bias === 'BULLISH').length,
       bearish: marketPulseExpiries.filter(x => x.bias === 'BEARISH').length,
