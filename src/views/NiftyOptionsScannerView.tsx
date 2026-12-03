@@ -718,6 +718,66 @@ export const NiftyOptionsScannerView: React.FC = () => {
     unwinding: momentumAlerts.filter(x => x.signal === 'LONG UNWINDING').length,
   }), [momentumAlerts]);
 
+  const allExpiryTradeReports = useMemo(() => allExpiryAnalytics.map(expiryAnalytics => {
+    const expiry = expiryAnalytics.expiry;
+    const expiryRows = analyticsRows.filter(row => row.expiry === expiry);
+    const spot = expiryAnalytics.spot;
+    const spotTrusted = Boolean(spot > 0 && expiryRows[0]?.spotSource !== 'ESTIMATED');
+    const mixedSnapshot = hasMixedCsvSnapshots(expiryRows);
+    const priorRows = previousCsvRows.filter(row => row.expiry === expiry);
+    const priorComplete = hasMinimumPairedStrikeCoverage(priorRows);
+    const priorMap = new Map(priorRows.filter(row => row.ltp > 0 && (!row.dataQuality || (row.dataQuality.oi && row.dataQuality.changeOi))).map(row => [`${row.strike}-${row.type}`, row]));
+    const ceOi = expiryRows.filter(row => row.type === 'CE').reduce((sum, row) => sum + row.oi, 0);
+    const peOi = expiryRows.filter(row => row.type === 'PE').reduce((sum, row) => sum + row.oi, 0);
+    const ceChange = expiryAnalytics.ceChange;
+    const peChange = expiryAnalytics.peChange;
+    const bias = expiryAnalytics.bias;
+    const candidates = expiryRows.filter(row => row.strike >= spot - 600 && row.strike <= spot + 600 && row.ltp > 0 && row.ltp * lotSize <= 10000);
+    const volumes = candidates.map(row => row.volume).filter(value => value > 0);
+    const maxVolume = Math.max(1, ...volumes);
+    const ranked = candidates.map(option => {
+      const type = bias === 'BULLISH' ? 'CE' : 'PE';
+      const old = priorMap.get(`${option.strike}-${option.type}`);
+      const priceUp = Boolean(old && option.ltp > old.ltp);
+      const oiUp = Boolean(old && option.oi > old.oi);
+      const priceDown = Boolean(old && option.ltp < old.ltp);
+      const oiDown = Boolean(old && option.oi < old.oi);
+      const signal = !old ? 'INSUFFICIENT HISTORY' : priceUp && oiUp ? 'LONG BUILDUP' : priceDown && oiUp ? 'SHORT BUILDUP' : priceUp && oiDown ? 'SHORT COVERING' : priceDown && oiDown ? 'LONG UNWINDING' : 'NO CLEAR CHANGE';
+      const alignedMomentum = signal === 'LONG BUILDUP' || signal === 'SHORT COVERING';
+      const priceChangePct = old && old.ltp > 0 ? (option.ltp - old.ltp) / old.ltp * 100 : 0;
+      const oiChangePct = old && old.oi > 0 ? (option.oi - old.oi) / old.oi * 100 : 0;
+      const mid = option.bid && option.ask ? (option.bid + option.ask) / 2 : 0;
+      const spreadPct = mid > 0 && option.ask! >= option.bid! ? ((option.ask! - option.bid!) / mid) * 100 : null;
+      const iv = normalizeIvPercent(option.iv);
+      const ivValid = iv >= 5 && iv <= 50;
+      const spreadValid = spreadPct !== null && spreadPct <= 2;
+      const typeVolumes = expiryRows.filter(row => row.type === option.type).map(row => row.volume).filter(value => value > 0).sort((a, b) => a - b);
+      const medianVolume = typeVolumes.length ? typeVolumes[Math.floor(typeVolumes.length / 2)] : 0;
+      const volumeConfirmed = option.volume > 0 && medianVolume > 0 && option.volume >= medianVolume;
+      const distance = spot > 0 ? Math.abs(option.strike - spot) / spot * 100 : 100;
+      const nearAtmScore = Math.max(0, 10 - distance * 8);
+      const pcrScore = option.type === 'CE' ? (expiryAnalytics.pcr >= 1.2 ? 15 : expiryAnalytics.pcr >= 1.05 ? 10 : 0) : (expiryAnalytics.pcr <= 0.8 ? 15 : expiryAnalytics.pcr <= 0.95 ? 10 : 0);
+      const supportiveOi = option.type === 'CE' ? peChange > 0 && ceChange <= 0 : ceChange > 0 && peChange <= 0;
+      const volumeScore = Math.min(15, option.volume / maxVolume * 15);
+      const momentumScore = alignedMomentum ? 20 : 0;
+      const biasScore = bias === 'WAIT' || bias === 'NEUTRAL' ? 0 : 20;
+      const score = priorMap.has(`${option.strike}-${option.type}`) ? Math.min(100, Math.round(nearAtmScore + pcrScore + (supportiveOi ? 20 : 0) + volumeScore + momentumScore + biasScore)) : 60;
+      const decision = option.source !== 'CSV IMPORT' || !old || !priorComplete || bias === 'NEUTRAL' || bias === 'WAIT' || !volumeConfirmed || !spreadValid || !ivValid || !alignedMomentum || score < 75 ? 'WAIT' : 'BUY';
+      return { ...option, score, decision, spreadPct, iv, signal, volumeConfirmed };
+    }).filter(option => option.type === (bias === 'BULLISH' ? 'CE' : 'PE')).sort((a, b) => b.score - a.score);
+    const qualified = ranked.filter(option => option.decision === 'BUY');
+    const best = qualified.find(option => overallMarketDirection.bias === bias) || null;
+    let reason = '';
+    if (!expiryRows.length) reason = 'या expiry चा CSV data उपलब्ध नाही.';
+    else if (!spotTrusted) reason = 'विश्वसनीय CSV / Manual Spot उपलब्ध नाही.';
+    else if (!expiryAnalytics.oiDataComplete || mixedSnapshot) reason = 'या expiry चे OI / Change OI / paired strikes अपूर्ण किंवा mixed snapshot आहेत.';
+    else if (!priorComplete) reason = 'या expiry चा मागील trading-day matching CSV आवश्यक आहे.';
+    else if (!overallMarketDirection.oiDataComplete || !overallMarketDirection.comparableSnapshots) reason = 'Market-wide expiry snapshots पूर्ण / comparable नाहीत.';
+    else if (bias === 'NEUTRAL' || bias === 'WAIT') reason = 'या expiry मध्ये स्पष्ट bullish / bearish OI-PCR direction नाही.';
+    else if (!qualified.length) reason = 'Volume, spread, IV, price + OI momentum आणि score चे सर्व निकष पूर्ण नाहीत.';
+    else if (!best) reason = 'या expiry चा signal overall market direction शी जुळत नाही.';
+    return { expiry, verdict: best ? 'TRADE' as const : 'NO TRADE' as const, best, reason, bias, pcr: expiryAnalytics.pcr, ceOi, peOi, ceChange, peChange, support: expiryAnalytics.support?.strike, resistance: expiryAnalytics.resistance?.strike, momentum: expiryAnalytics.buildup, candidateCount: qualified.length };
+  }), [allExpiryAnalytics, analyticsRows, previousCsvRows, lotSize, overallMarketDirection]);
   const selectedExpiryAnalytics = allExpiryAnalytics.find(x => x.expiry === selectedExpiry);
   // Final verdict combines market-wide pulse, selected-expiry OI/PCR, prior-day
   // contract momentum, volume, spread, IV and data integrity. CSV only.
@@ -1202,6 +1262,31 @@ export const NiftyOptionsScannerView: React.FC = () => {
       </div> : <p className="mt-3 text-sm text-amber-100">{tradeDecision.reason}</p>}
       <div className="mt-3 rounded-lg bg-[#080f1b] p-3 text-xs text-slate-300"><p className="font-bold text-white">Final checklist</p><p className="mt-1">Market pulse: {overallMarketDirection.oiDataComplete ? 'Complete' : 'Incomplete'} · Selected expiry OI: {selectedExpiryAnalytics?.oiDataComplete ? 'Complete' : 'Incomplete'} · Prior-day CSV: {selectedExpiryDailyComparison ? 'Matched' : 'Missing'} · Candidate: {tradeDecision.best ? 'All filters passed and direction aligned' : 'No fully qualified aligned setup'}</p></div>
       <p className="mt-3 text-[11px] text-slate-400">हा uploaded EOD CSV चा पूर्ण review आहे; live entry order नाही. पुढील session चा actual premium न मिळाल्याने target आणि stop-loss अंदाजाने दाखवलेले नाहीत. Required data किंवा confirmation नसल्यास NO TRADE.</p>
+    </section>
+
+    <section className="rounded-2xl border border-cyan-300/20 bg-[#101a2b] p-4 sm:p-5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div><p className="text-[10px] font-bold uppercase tracking-wider text-cyan-300">CSV EOD · Expiry-wise final report</p><h2 className="mt-1 text-lg font-black text-white">प्रत्येक Expiry चा स्वतंत्र Trade Decision</h2></div>
+        <span className="rounded-lg bg-[#080f1b] px-3 py-2 text-xs font-bold text-cyan-200">{allExpiryTradeReports.length} Expiries</span>
+      </div>
+      <p className="mt-2 text-[11px] text-slate-400">प्रत्येक expiry चे स्वतंत्र OI, Change OI, PCR, support/resistance, मागील दिवसाचा price+OI momentum, volume, IV आणि bid-ask spread तपासले आहेत. Market-wide direction शी signal जुळणेही आवश्यक आहे.</p>
+      {!allExpiryTradeReports.length ? <p className="mt-3 text-xs text-amber-200">Eligible expiry CSV data उपलब्ध नाही.</p> : <div className="mt-3 grid gap-3 xl:grid-cols-2">
+        {allExpiryTradeReports.map(report => <div key={report.expiry} className={'rounded-xl border p-3 ' + (report.verdict === 'TRADE' ? 'border-emerald-300/40 bg-emerald-300/5' : 'border-amber-300/30 bg-amber-300/5')}>
+          <div className="flex flex-wrap items-center justify-between gap-2"><div><p className="text-[10px] text-slate-400">Expiry</p><h3 className="text-base font-black text-white">{report.expiry}</h3></div><span className={'rounded-lg px-3 py-2 text-xs font-black ' + (report.verdict === 'TRADE' ? 'bg-emerald-300/15 text-emerald-200' : 'bg-amber-300/15 text-amber-200')}>{report.verdict}</span></div>
+          <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+            <div className="rounded-lg bg-[#080f1b] p-2"><p className="text-[9px] text-slate-400">Expiry Bias</p><p className="text-xs font-bold text-white">{report.bias}</p></div>
+            <div className="rounded-lg bg-[#080f1b] p-2"><p className="text-[9px] text-slate-400">PCR</p><p className="text-xs font-bold text-white">{report.pcr ? report.pcr.toFixed(2) : '—'}</p></div>
+            <div className="rounded-lg bg-[#080f1b] p-2"><p className="text-[9px] text-slate-400">CE / PE OI</p><p className="text-[10px] font-bold text-white">{fmt(report.ceOi)} / {fmt(report.peOi)}</p></div>
+            <div className="rounded-lg bg-[#080f1b] p-2"><p className="text-[9px] text-slate-400">CE / PE ΔOI</p><p className="text-[10px] font-bold text-white">{fmt(report.ceChange)} / {fmt(report.peChange)}</p></div>
+            <div className="rounded-lg bg-[#080f1b] p-2"><p className="text-[9px] text-slate-400">Support / Resistance</p><p className="text-[10px] font-bold text-white">{report.support ? fmt(report.support) : '—'} / {report.resistance ? fmt(report.resistance) : '—'}</p></div>
+            <div className="rounded-lg bg-[#080f1b] p-2"><p className="text-[9px] text-slate-400">Momentum LB / SB</p><p className="text-[10px] font-bold text-white">{report.momentum.long} / {report.momentum.short}</p></div>
+            <div className="rounded-lg bg-[#080f1b] p-2"><p className="text-[9px] text-slate-400">SC / LU</p><p className="text-[10px] font-bold text-white">{report.momentum.covering} / {report.momentum.unwinding}</p></div>
+            <div className="rounded-lg bg-[#080f1b] p-2"><p className="text-[9px] text-slate-400">Market Bias</p><p className="text-xs font-bold text-white">{overallMarketDirection.bias}</p></div>
+          </div>
+          {report.best ? <div className="mt-3 grid grid-cols-2 gap-2"><div className="rounded-lg bg-[#080f1b] p-2"><p className="text-[9px] text-slate-400">Qualified Option</p><p className="text-sm font-black text-white">{fmt(report.best.strike)} {report.best.type}</p></div><div className="rounded-lg bg-[#080f1b] p-2"><p className="text-[9px] text-slate-400">EOD Premium · Score</p><p className="text-sm font-black text-white">₹{fmt(report.best.ltp)} · {report.best.score}/100</p></div></div> : <p className="mt-3 text-xs text-amber-100">{report.reason}</p>}
+        </div>)}
+      </div>}
+      <p className="mt-3 text-[10px] text-slate-500">TRADE म्हणजे EOD CSV वरून पुढील session साठी watchlist setup; actual entry, target आणि stop-loss पुढील session च्या live premium व price confirmation शिवाय निश्चित होत नाहीत. अपुरा data = NO TRADE.</p>
     </section>
 
     <section className="rounded-2xl border border-violet-300/20 bg-gradient-to-br from-[#21183b] via-[#101a2d] to-[#0d1527] p-5">
