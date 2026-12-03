@@ -667,7 +667,7 @@ async function runNiftyEodSnapshot(env) {
       if (!rows.length) throw new Error('No valid CE/PE option rows returned.');
       const updatedAt = new Date().toISOString();
       await env.MOTI_DB.prepare(
-        'INSERT INTO nifty_options_history_by_expiry (snapshot_date, expiry_date, spot, data_json, updated_at, source) VALUES (?1, ?2, ?3, ?4, ?5, ?6) ON CONFLICT(snapshot_date, expiry_date) DO UPDATE SET spot = excluded.spot, data_json = excluded.data_json, updated_at = excluded.updated_at, source = excluded.source'
+        'INSERT INTO nifty_options_history_by_expiry (snapshot_date, expiry_date, spot, data_json, updated_at, source, mixed_uploads) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) ON CONFLICT(snapshot_date, expiry_date) DO UPDATE SET spot = excluded.spot, data_json = excluded.data_json, updated_at = excluded.updated_at, source = excluded.source, mixed_uploads = excluded.mixed_uploads'
       ).bind(snapshotDate, expiry.date, expirySpot, JSON.stringify(rows), updatedAt, 'FYERS EOD').run();
       summary.expiriesSaved.push(expiry.date);
       summary.rowsSaved += rows.length;
@@ -2049,6 +2049,11 @@ export default {
       } catch (error) {
         if (!String(error?.message || error).toLowerCase().includes('duplicate column')) throw error;
       }
+      try {
+        await env.MOTI_DB.prepare('ALTER TABLE nifty_options_history_by_expiry ADD COLUMN mixed_uploads INTEGER NOT NULL DEFAULT 0').run();
+      } catch (error) {
+        if (!String(error?.message || error).toLowerCase().includes('duplicate column')) throw error;
+      }
 
       if (request.method === 'DELETE') {
         await env.MOTI_DB.prepare('DELETE FROM nifty_options_history_by_expiry').run();
@@ -2084,7 +2089,7 @@ export default {
 
       if (request.method === 'GET') {
         const result = await env.MOTI_DB.prepare(`
-          SELECT snapshot_date, expiry_date, spot, data_json, source, updated_at
+          SELECT snapshot_date, expiry_date, spot, data_json, source, updated_at, mixed_uploads
           FROM nifty_options_history_by_expiry
           WHERE snapshot_date IN (
             SELECT DISTINCT snapshot_date FROM nifty_options_history_by_expiry
@@ -2100,6 +2105,7 @@ export default {
               spot: row.spot,
               source: ['FYERS LIVE', 'FYERS EOD', 'CSV IMPORT'].includes(row.source) ? row.source : 'LEGACY / UNKNOWN',
               updatedAt: row.updated_at || null,
+              mixedUploads: Boolean(row.mixed_uploads),
               rows: JSON.parse(row.data_json)
             }];
           } catch { return []; }
@@ -2137,7 +2143,7 @@ export default {
           }
           await env.MOTI_DB.prepare(
             'INSERT INTO nifty_options_history_by_expiry (snapshot_date, expiry_date, spot, data_json, updated_at, source) VALUES (?1, ?2, ?3, ?4, ?5, ?6) ON CONFLICT(snapshot_date, expiry_date) DO UPDATE SET spot = excluded.spot, data_json = excluded.data_json, updated_at = excluded.updated_at, source = excluded.source'
-          ).bind(snapshot.date, expiry, snapshot.spot, json, updatedAt, ['FYERS LIVE', 'FYERS EOD', 'CSV IMPORT'].includes(snapshot.source) ? snapshot.source : 'LEGACY / UNKNOWN').run();
+          ).bind(snapshot.date, expiry, snapshot.spot, json, updatedAt, ['FYERS LIVE', 'FYERS EOD', 'CSV IMPORT'].includes(snapshot.source) ? snapshot.source : 'LEGACY / UNKNOWN', snapshot.source === 'CSV IMPORT' && snapshot.mixedUploads === true ? 1 : 0).run();
         }
         await env.MOTI_DB.prepare(`
           DELETE FROM nifty_options_history_by_expiry
