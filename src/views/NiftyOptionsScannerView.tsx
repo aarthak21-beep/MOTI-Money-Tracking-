@@ -584,7 +584,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
     return expiries.filter(expiry => expiry === selectedExpiry).flatMap(expiry => {
       const expiryRows = analyticsRows.filter(r => r.expiry === expiry);
       const spot = expiryRows[0]?.spot || 0;
-      if (!expiryRows.length || !spot || hasMixedCsvSnapshots(expiryRows) || !hasMinimumPairedStrikeCoverage(expiryRows) || !expiryRows.every(r => !r.dataQuality || (r.dataQuality.oi && r.dataQuality.changeOi))) return [];
+      if (!expiryRows.length || !spot || selectedExpirySource.spotSource === 'ESTIMATED' || hasMixedCsvSnapshots(expiryRows) || !hasMinimumPairedStrikeCoverage(expiryRows) || !expiryRows.every(r => !r.dataQuality || (r.dataQuality.oi && r.dataQuality.changeOi))) return [];
       const expiryChain = expiryRows;
       const ceRows = expiryChain.filter(r => r.type === 'CE');
       const peRows = expiryChain.filter(r => r.type === 'PE');
@@ -874,7 +874,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
     return {netDebit,maxProfit,maxLoss,maxLossCapital,riskReward,breakevens:Array.from(new Set(breakevens.map(x=>Math.round(x*100)/100))),scenarios,targetPnl,stopPnl};
   },[strategyLegs,summary.spot,lotSize]);
   const volatilityAnalytics = useMemo(() => {
-    if (!chain.length || !(summary.spot > 0)) return null;
+    if (!chain.length || !(summary.spot > 0) || selectedExpirySource.spotSource === 'ESTIMATED') return null;
     const strikes = Array.from(new Set(chain.map(r => r.strike))).filter(x => x > 0);
     if (!strikes.length) return null;
     const atmStrike = strikes.sort((a, b) => Math.abs(a - summary.spot) - Math.abs(b - summary.spot))[0];
@@ -886,17 +886,17 @@ export const NiftyOptionsScannerView: React.FC = () => {
     const impliedMovePct = straddle !== null ? straddle / summary.spot * 100 : null;
     const expiryDays = expiryDaysAway(selectedExpiry);
     return { atmStrike, ceLtp: ce?.ltp || null, peLtp: pe?.ltp || null, straddle, impliedMovePct, ceIv, peIv, skew: ceIv !== null && peIv !== null ? peIv - ceIv : null, expiryDays };
-  }, [chain, summary.spot, selectedExpiry]);
+  }, [chain, summary.spot, selectedExpiry, selectedExpirySource.spotSource]);
   const greeksRows = useMemo(() => rangeRows.map(r => {
     const days=expiryDaysAway(r.expiry), sigma=normalizeIvPercent(r.iv)/100, t=days/365;
-    if (!(sigma>0&&sigma<5&&t>0&&r.spot>0&&r.strike>0)) return {...r,delta:null as number|null,gamma:null,vega:null};
+    if (selectedExpirySource.spotSource === 'ESTIMATED' || !(sigma>0&&sigma<5&&t>0&&r.spot>0&&r.strike>0)) return {...r,delta:null as number|null,gamma:null,vega:null};
     const d1=(Math.log(r.spot/r.strike)+(0.065+sigma*sigma/2)*t)/(sigma*Math.sqrt(t));
     const pdf=Math.exp(-d1*d1/2)/Math.sqrt(2*Math.PI);
     const delta=r.type==='CE'?normalCdf(d1):normalCdf(d1)-1;
     const gamma=pdf/(r.spot*sigma*Math.sqrt(t));
     const vega=r.spot*pdf*Math.sqrt(t)/100;
     return {...r,delta,gamma,vega};
-  }).filter(r=>r.delta!==null).sort((a,b)=>b.volume-a.volume).slice(0,30),[rangeRows]);
+  }).filter(r=>r.delta!==null).sort((a,b)=>b.volume-a.volume).slice(0,30),[rangeRows, selectedExpirySource.spotSource]);
   const vwapFresh = Boolean(futuresVwap && Date.now() - (futuresVwap.lastCandleAt + 60) * 1000 >= 0 && Date.now() - (futuresVwap.lastCandleAt + 60) * 1000 <= 180_000);
   const vwapSpotFresh = selectedExpirySource.spotSource === 'FYERS LIVE' && Boolean(selectedExpirySource.updatedAt) && Date.now() - new Date(selectedExpirySource.updatedAt).getTime() >= 0 && Date.now() - new Date(selectedExpirySource.updatedAt).getTime() <= LIVE_DATA_MAX_AGE_MS;
   const marketContext = useMemo(() => {
@@ -1237,7 +1237,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
         <div className="rounded-lg bg-[#080f1b] p-3"><p className="text-[10px] text-slate-400">ATM Straddle</p><p className="mt-1 text-lg font-black text-white">{volatilityAnalytics.straddle !== null ? '₹'+fmt(volatilityAnalytics.straddle) : '—'}</p><p className="text-[10px] text-slate-500">CE {volatilityAnalytics.ceLtp !== null ? fmt(volatilityAnalytics.ceLtp) : '—'} + PE {volatilityAnalytics.peLtp !== null ? fmt(volatilityAnalytics.peLtp) : '—'}</p></div>
         <div className="rounded-lg bg-[#080f1b] p-3"><p className="text-[10px] text-slate-400">Implied Move · Approx.</p><p className="mt-1 text-lg font-black text-cyan-200">{volatilityAnalytics.impliedMovePct !== null ? '±'+volatilityAnalytics.impliedMovePct.toFixed(2)+'%' : '—'}</p><p className="text-[10px] text-slate-500">{volatilityAnalytics.straddle !== null ? '±₹'+fmt(volatilityAnalytics.straddle)+' to expiry' : 'Both ATM premiums required'}</p></div>
         <div className="rounded-lg bg-[#080f1b] p-3"><p className="text-[10px] text-slate-400">PE IV − CE IV</p><p className={'mt-1 text-lg font-black '+(volatilityAnalytics.skew === null ? 'text-slate-400' : volatilityAnalytics.skew > 0 ? 'text-rose-200' : volatilityAnalytics.skew < 0 ? 'text-emerald-200' : 'text-white')}>{volatilityAnalytics.skew !== null ? (volatilityAnalytics.skew > 0 ? '+' : '')+volatilityAnalytics.skew.toFixed(2)+' pts' : '—'}</p><p className="text-[10px] text-slate-500">CE IV {volatilityAnalytics.ceIv !== null ? volatilityAnalytics.ceIv.toFixed(2)+'%' : '—'} · PE IV {volatilityAnalytics.peIv !== null ? volatilityAnalytics.peIv.toFixed(2)+'%' : '—'}</p></div>
-      </div><p className="mt-3 text-[10px] text-amber-100/80">Straddle premium हा expiry पर्यंतचा साधारण breakeven move proxy आहे; हमखास forecast नाही. IV skew = PE IV − CE IV; positive skew मध्ये downside puts तुलनेने महाग असू शकतात. योग्य IV नसल्यास skew दाखवला जाणार नाही.</p></> : <p className="mt-3 text-xs text-amber-200">ATM volatility data उपलब्ध नाही. FYERS live chain किंवा IV असलेला full-chain CSV आवश्यक आहे.</p>}
+      </div><p className="mt-3 text-[10px] text-amber-100/80">Straddle premium हा expiry पर्यंतचा साधारण breakeven move proxy आहे; हमखास forecast नाही. IV skew = PE IV − CE IV; positive skew मध्ये downside puts तुलनेने महाग असू शकतात. योग्य IV नसल्यास skew दाखवला जाणार नाही.</p></> : <p className="mt-3 text-xs text-amber-200">ATM volatility data उपलब्ध नाही. Manual / CSV Spot आणि IV असलेला full-chain CSV आवश्यक आहे.</p>}
     </section>
 
     <div className="rounded-2xl border border-violet-300/20 bg-[#0d1527] p-4 sm:p-5">
@@ -1248,7 +1248,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
 
     <div className="rounded-2xl border border-sky-300/20 bg-[#0d1527] p-4 sm:p-5">
       <h2 className="text-sm font-bold text-white">Greeks Dashboard · Delta / Gamma / Vega</h2><p className="mt-1 text-[11px] text-slate-400">Black–Scholes estimates using available IV, Spot, Strike, expiry and assumed 6.5% rate. IV नसल्यास Greeks दाखवले जात नाहीत.</p>
-      {greeksRows.length ? <div className="mt-3 overflow-x-auto"><table className="w-full min-w-[700px] text-left text-xs"><thead className="text-slate-400"><tr>{['Strike','Type','IV','Delta','Gamma','Vega / 1 IV pt','Volume'].map(x=><th key={x} className="p-2">{x}</th>)}</tr></thead><tbody>{greeksRows.map(r=><tr key={r.strike+'-'+r.type} className="border-t border-slate-700"><td className="p-2 font-bold text-white">{fmt(r.strike)}</td><td className="p-2">{r.type}</td><td className="p-2">{fmt(normalizeIvPercent(r.iv))}%</td><td className="p-2">{r.delta!.toFixed(3)}</td><td className="p-2">{r.gamma!.toFixed(5)}</td><td className="p-2">{r.vega!.toFixed(3)}</td><td className="p-2">{fmt(r.volume)}</td></tr>)}</tbody></table></div> : <p className="mt-3 text-xs text-amber-200">वैध IV असलेले contracts उपलब्ध नाहीत.</p>}
+      {greeksRows.length ? <div className="mt-3 overflow-x-auto"><table className="w-full min-w-[700px] text-left text-xs"><thead className="text-slate-400"><tr>{['Strike','Type','IV','Delta','Gamma','Vega / 1 IV pt','Volume'].map(x=><th key={x} className="p-2">{x}</th>)}</tr></thead><tbody>{greeksRows.map(r=><tr key={r.strike+'-'+r.type} className="border-t border-slate-700"><td className="p-2 font-bold text-white">{fmt(r.strike)}</td><td className="p-2">{r.type}</td><td className="p-2">{fmt(normalizeIvPercent(r.iv))}%</td><td className="p-2">{r.delta!.toFixed(3)}</td><td className="p-2">{r.gamma!.toFixed(5)}</td><td className="p-2">{r.vega!.toFixed(3)}</td><td className="p-2">{fmt(r.volume)}</td></tr>)}</tbody></table></div> : <p className="mt-3 text-xs text-amber-200">वैध IV आणि trusted Manual / CSV Spot असलेले contracts उपलब्ध नाहीत.</p>}
     </div>
 
     <section className="rounded-2xl border border-cyan-300/20 bg-[#0d1527] p-4 sm:p-5">
