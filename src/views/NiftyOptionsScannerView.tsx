@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { loadScannerData, deleteNiftyOptionsHistory, loadNiftyOptionsHistory, saveNiftyOptionsSnapshot } from '../services/cloudScannerStorage';
 import { Activity, Upload, Download, AlertTriangle, CalendarClock } from 'lucide-react';
-import { hasCompleteOiValues, hasCompleteOiAndChangeValues, normalizeIvPercent } from '../utils/niftyOptionsDataQuality';
+import { hasCompleteOiValues, hasCompleteOiAndChangeValues, hasMinimumPairedStrikeCoverage, normalizeIvPercent } from '../utils/niftyOptionsDataQuality';
 
 type OptionRow = {
   expiry: string; strike: number; type: 'CE' | 'PE'; ltp: number;
@@ -429,8 +429,9 @@ export const NiftyOptionsScannerView: React.FC = () => {
     const ceChg = ce.reduce((s, r) => s + r.changeOi, 0);
     const peChg = pe.reduce((s, r) => s + r.changeOi, 0);
     const mixedSnapshot = hasMixedCsvSnapshots(chain);
-    const oiValuesComplete = hasCompleteOiValues(chain, mixedSnapshot);
-    const oiDataComplete = hasCompleteOiAndChangeValues(chain, mixedSnapshot);
+    const chainCoverageComplete = hasMinimumPairedStrikeCoverage(chain);
+    const oiValuesComplete = hasCompleteOiValues(chain, mixedSnapshot) && chainCoverageComplete;
+    const oiDataComplete = hasCompleteOiAndChangeValues(chain, mixedSnapshot) && chainCoverageComplete;
     // PCR and OI positioning levels require OI values only; directional bias also requires Change in OI.
     const pcr = oiValuesComplete && ceOi ? peOi / ceOi : 0;
     const bias = !oiDataComplete ? 'WAIT' : pcr >= 1.1 && peChg > ceChg ? 'BULLISH' : pcr <= 0.9 && ceChg > peChg ? 'BEARISH' : 'WAIT';
@@ -485,6 +486,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
     const keyOf = (row: DailySnapshot['rows'][number]) => `${row.strike}|${row.type}`;
     const previousByContract = new Map(previousSnapshot.rows.filter(row => row.expiry === selectedExpiry && row.ltp > 0 && (!row.dataQuality || (row.dataQuality.oi && row.dataQuality.changeOi))).map(row => [keyOf(row), row]));
     const matched = latestSnapshot.rows.filter(row => row.expiry === selectedExpiry && row.ltp > 0 && (!row.dataQuality || (row.dataQuality.oi && row.dataQuality.changeOi)) && previousByContract.has(keyOf(row)));
+    if (!hasMinimumPairedStrikeCoverage(matched)) return null;
     const previousRows = matched.map(row => previousByContract.get(keyOf(row))!);
     const totalOi = (items: DailySnapshot['rows'], type: 'CE' | 'PE') => items.filter(row => row.type === type).reduce((sum, row) => sum + Math.max(0, Number(row.oi) || 0), 0);
     const ceOi = totalOi(matched, 'CE'), peOi = totalOi(matched, 'PE');
@@ -533,7 +535,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
   const priorByContract = useMemo(() => new Map(dailyComparisonRows.map(r => [`${r.strike}-${r.type}`, r])), [dailyComparisonRows]);
   const priceOiSignals = useMemo(() => chain.map(r => {
     const old = r.source === 'CSV IMPORT' ? priorByContract.get(`${r.strike}-${r.type}`) : undefined;
-    if (hasMixedCsvSnapshots(chain) || !(r.ltp > 0) || !old || !(old.ltp > 0) || !(old.oi >= 0)) {
+    if (hasMixedCsvSnapshots(chain) || !hasMinimumPairedStrikeCoverage(chain) || !(r.ltp > 0) || !old || !(old.ltp > 0) || !(old.oi >= 0)) {
       return { ...r, signal: 'INSUFFICIENT HISTORY', signalType: 'neutral', oldLtp: undefined as number | undefined, oldOi: undefined as number | undefined, priceChangePct: undefined as number | undefined, oiDeltaSinceSnapshot: undefined as number | undefined, oiChangePct: undefined as number | undefined, strength: 'UNCONFIRMED', strengthScore: 0, volumeConfirmed: false, volumeDelta: 0, medianVolume: 0, confidence: 'PRIOR DAY CSV REQUIRED' };
     }
     const priceUp = r.ltp > old.ltp; const priceDown = r.ltp < old.ltp;
@@ -555,7 +557,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
     const confidence = volumeConfirmed ? 'DAY VOLUME AT/ABOVE MEDIAN' : 'DAY VOLUME BELOW MEDIAN';
     return { ...r, signal, signalType, oldLtp: old.ltp, oldOi: old.oi, priceChangePct, oiDeltaSinceSnapshot, oiChangePct, strength, strengthScore, volumeConfirmed, volumeDelta: r.volume, medianVolume, confidence };
   }), [chain, priorByContract]);
-  const pcrHistory = useMemo(() => [...history].filter(h => h.source === 'CSV IMPORT' && !h.mixedUploads).sort((a, b) => a.date.localeCompare(b.date)).map(h => { const expiryRows = h.rows.filter(r => r.expiry === selectedExpiry); const complete = expiryRows.length > 0 && expiryRows.every(r => !r.dataQuality || (r.dataQuality.oi && r.dataQuality.changeOi)); const ce = expiryRows.filter(r => r.type === 'CE').reduce((s, r) => s + r.oi, 0); const pe = expiryRows.filter(r => r.type === 'PE').reduce((s, r) => s + r.oi, 0); return { date: h.date, pcr: complete && ce ? pe / ce : 0, spot: h.spot || 0, ceOi: ce, peOi: pe }; }).filter(x => x.pcr > 0).slice(-7), [history, selectedExpiry]);
+  const pcrHistory = useMemo(() => [...history].filter(h => h.source === 'CSV IMPORT' && !h.mixedUploads).sort((a, b) => a.date.localeCompare(b.date)).map(h => { const expiryRows = h.rows.filter(r => r.expiry === selectedExpiry); const complete = expiryRows.length > 0 && hasMinimumPairedStrikeCoverage(expiryRows) && expiryRows.every(r => !r.dataQuality || (r.dataQuality.oi && r.dataQuality.changeOi)); const ce = expiryRows.filter(r => r.type === 'CE').reduce((s, r) => s + r.oi, 0); const pe = expiryRows.filter(r => r.type === 'PE').reduce((s, r) => s + r.oi, 0); return { date: h.date, pcr: complete && ce ? pe / ce : 0, spot: h.spot || 0, ceOi: ce, peOi: pe }; }).filter(x => x.pcr > 0).slice(-7), [history, selectedExpiry]);
   const pcrTrendSummary = useMemo(() => { const first = pcrHistory[0], last = pcrHistory[pcrHistory.length - 1]; if (!first || !last) return null; const delta = last.pcr - first.pcr; return { first, last, delta, direction: delta > 0.03 ? 'RISING' : delta < -0.03 ? 'FALLING' : 'STABLE', observations: pcrHistory.length }; }, [pcrHistory]);
   const strikeStats = useMemo(() => {
     const grouped = new Map<number, { strike: number; ceOi: number; peOi: number; ceChange: number; peChange: number; ceVol: number; peVol: number }>();
@@ -580,7 +582,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
     return expiries.filter(expiry => expiry === selectedExpiry).flatMap(expiry => {
       const expiryRows = analyticsRows.filter(r => r.expiry === expiry);
       const spot = expiryRows[0]?.spot || 0;
-      if (!expiryRows.length || !spot || hasMixedCsvSnapshots(expiryRows) || !expiryRows.every(r => !r.dataQuality || (r.dataQuality.oi && r.dataQuality.changeOi))) return [];
+      if (!expiryRows.length || !spot || hasMixedCsvSnapshots(expiryRows) || !hasMinimumPairedStrikeCoverage(expiryRows) || !expiryRows.every(r => !r.dataQuality || (r.dataQuality.oi && r.dataQuality.changeOi))) return [];
       const expiryChain = expiryRows;
       const ceRows = expiryChain.filter(r => r.type === 'CE');
       const peRows = expiryChain.filter(r => r.type === 'PE');
@@ -644,8 +646,9 @@ export const NiftyOptionsScannerView: React.FC = () => {
     const ceOi = ceRows.reduce((v,r)=>v+r.oi,0), peOi = peRows.reduce((v,r)=>v+r.oi,0);
     const ceChange = ceRows.reduce((v,r)=>v+r.changeOi,0), peChange = peRows.reduce((v,r)=>v+r.changeOi,0);
     const mixedSnapshot = hasMixedCsvSnapshots(expiryRows);
-    const oiValuesComplete = hasCompleteOiValues(expiryRows, mixedSnapshot);
-    const oiDataComplete = hasCompleteOiAndChangeValues(expiryRows, mixedSnapshot);
+    const chainCoverageComplete = hasMinimumPairedStrikeCoverage(expiryRows);
+    const oiValuesComplete = hasCompleteOiValues(expiryRows, mixedSnapshot) && chainCoverageComplete;
+    const oiDataComplete = hasCompleteOiAndChangeValues(expiryRows, mixedSnapshot) && chainCoverageComplete;
     const pcr = oiValuesComplete && ceOi ? peOi/ceOi : 0;
     const grouped = new Map<number,{strike:number;ceOi:number;peOi:number;ceChange:number;peChange:number}>();
     expiryRows.filter(r=>r.strike>=spot-600&&r.strike<=spot+600).forEach(r=>{const x=grouped.get(r.strike)||{strike:r.strike,ceOi:0,peOi:0,ceChange:0,peChange:0};if(r.type==='CE'){x.ceOi+=r.oi;x.ceChange+=r.changeOi;}else{x.peOi+=r.oi;x.peChange+=r.changeOi;}grouped.set(r.strike,x);});
@@ -653,9 +656,9 @@ export const NiftyOptionsScannerView: React.FC = () => {
     const previousRows=previousCsvRows.filter(r=>r.expiry===expiry);
     const oldMap=new Map(previousRows.filter(r => !r.dataQuality || (r.dataQuality.oi && r.dataQuality.changeOi)).map(r=>[`${r.strike}-${r.type}`,r]));
     const buildup={long:0,short:0,covering:0,unwinding:0};
-    if(previousRows.length && !mixedSnapshot)expiryRows.forEach(r=>{const old=oldMap.get(`${r.strike}-${r.type}`);if(!old)return;const up=r.ltp>old.ltp,down=r.ltp<old.ltp,oiUp=r.oi>old.oi,oiDown=r.oi<old.oi;if(up&&oiUp)buildup.long++;else if(down&&oiUp)buildup.short++;else if(up&&oiDown)buildup.covering++;else if(down&&oiDown)buildup.unwinding++;});
+    if(previousRows.length && !mixedSnapshot && hasMinimumPairedStrikeCoverage(expiryRows) && hasMinimumPairedStrikeCoverage(previousRows))expiryRows.forEach(r=>{const old=oldMap.get(`${r.strike}-${r.type}`);if(!old)return;const up=r.ltp>old.ltp,down=r.ltp<old.ltp,oiUp=r.oi>old.oi,oiDown=r.oi<old.oi;if(up&&oiUp)buildup.long++;else if(down&&oiUp)buildup.short++;else if(up&&oiDown)buildup.covering++;else if(down&&oiDown)buildup.unwinding++;});
     const oldCe=previousRows.filter(r=>r.type==='CE').reduce((v,r)=>v+r.oi,0),oldPe=previousRows.filter(r=>r.type==='PE').reduce((v,r)=>v+r.oi,0);
-    const previousPcr=oldCe?oldPe/oldCe:0,pcrTrend=previousPcr?(pcr>previousPcr?'UP':pcr<previousPcr?'DOWN':'FLAT'):'NO PRIOR DAY CSV';
+    const previousPcr=oldCe?oldPe/oldCe:0,pcrTrend=oiValuesComplete&&previousPcr?(pcr>previousPcr?'UP':pcr<previousPcr?'DOWN':'FLAT'):oiValuesComplete?'NO PRIOR DAY CSV':'DATA INCOMPLETE';
     const bias=!oiDataComplete?'NEUTRAL':pcr>=1.1&&peChange>ceChange?'BULLISH':pcr<=0.9&&ceChange>peChange?'BEARISH':'NEUTRAL';
     const heatmap=oiValuesComplete?strikes.filter(x=>x.ceOi>0||x.peOi>0).sort((a,b)=>(b.ceOi+b.peOi)-(a.ceOi+a.peOi)).slice(0,12).sort((a,b)=>a.strike-b.strike):[];
     const changeHeatmap=oiDataComplete?strikes.filter(x=>x.ceChange!==0||x.peChange!==0).sort((a,b)=>(Math.abs(b.ceChange)+Math.abs(b.peChange))-(Math.abs(a.ceChange)+Math.abs(a.peChange))).slice(0,12).sort((a,b)=>a.strike-b.strike):[];
@@ -679,7 +682,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
       neutral: marketPulseExpiries.filter(x => x.bias === 'NEUTRAL').length };
   }, [marketPulseExpiries]);
   const momentumAlerts = useMemo(() => {
-    if (hasMixedCsvSnapshots(chain)) return [];
+    if (hasMixedCsvSnapshots(chain) || !hasMinimumPairedStrikeCoverage(chain)) return [];
     return (selectedExpiry ? [selectedExpiry] : []).flatMap(expiry => {
       const oldMap = new Map(previousCsvRows.filter(r => r.expiry === expiry && r.ltp > 0 && (!r.dataQuality || (r.dataQuality.oi && r.dataQuality.changeOi))).map(r => [`${r.strike}-${r.type}`, r]));
       return analyticsRows.filter(r => r.expiry === expiry && r.ltp > 0 && (!r.dataQuality || (r.dataQuality.oi && r.dataQuality.changeOi))).flatMap(r => {
