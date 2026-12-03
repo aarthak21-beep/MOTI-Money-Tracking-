@@ -27,6 +27,8 @@ jobs:
         run: npm install
       - name: FYERS HSM parser tests
         run: npm run test:fyers-hsm
+      - name: NIFTY options data-quality tests
+        run: npm run test:nifty-options
       - name: TypeScript validation
         run: npm run lint
       - name: Production build
