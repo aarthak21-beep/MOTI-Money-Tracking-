@@ -11,6 +11,11 @@ const STORAGE_KEY = 'moti_nifty_options_chain_v1';
 const HISTORY_KEY = 'moti_nifty_options_history_v1';
 const indiaDateKey = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
 const LIVE_DATA_MAX_AGE_MS = 3 * 60 * 1000; // Live scanner refreshes every minute; reject data older than three minutes.
+const CSV_SNAPSHOT_MIX_MAX_AGE_MS = 15 * 60 * 1000; // Partial uploads older than this are not treated as one coherent snapshot.
+const hasMixedCsvSnapshots = (rows: OptionRow[]) => {
+  const times = rows.map(row => row.sourceUpdatedAt ? new Date(row.sourceUpdatedAt).getTime() : 0).filter(time => Number.isFinite(time) && time > 0);
+  return times.length > 1 && Math.max(...times) - Math.min(...times) > CSV_SNAPSHOT_MIX_MAX_AGE_MS;
+};
 type DailySnapshot = { date: string; expiry?: string; spot: number; updatedAt?: string | null; source?: 'FYERS LIVE' | 'FYERS EOD' | 'CSV IMPORT'; rows: Array<{ expiry: string; strike: number; type: 'CE' | 'PE'; ltp: number; oi: number; changeOi?: number; volume?: number; dataQuality?: { oi: boolean; changeOi: boolean; volume: boolean }; iv?: number; bid?: number; ask?: number }> };
 const normalize = (v: string) => v.toLowerCase().replace(/[^a-z0-9]/g, '');
 const hasNumericCell = (v?: string) => { if (v == null || !v.trim() || ['-', '—'].includes(v.trim())) return false; const raw = v.replace(/[,₹%\s]/g, '').trim(); const normalized = /^\(.*\)$/.test(raw) ? raw.slice(1, -1) : raw; return Number.isFinite(Number(normalized)); };
@@ -402,11 +407,12 @@ export const NiftyOptionsScannerView: React.FC = () => {
     const peOi = pe.reduce((s, r) => s + r.oi, 0);
     const ceChg = ce.reduce((s, r) => s + r.changeOi, 0);
     const peChg = pe.reduce((s, r) => s + r.changeOi, 0);
-    const oiDataComplete = chain.every(r => !r.dataQuality || (r.dataQuality.oi && r.dataQuality.changeOi));
+    const mixedSnapshot = hasMixedCsvSnapshots(chain);
+    const oiDataComplete = !mixedSnapshot && chain.every(r => !r.dataQuality || (r.dataQuality.oi && r.dataQuality.changeOi));
     const pcr = oiDataComplete && ceOi ? peOi / ceOi : 0;
     const bias = !oiDataComplete ? 'WAIT' : pcr >= 1.1 && peChg > ceChg ? 'BULLISH' : pcr <= 0.9 && ceChg > peChg ? 'BEARISH' : 'WAIT';
     const spot = chain.length ? chain[0].spot : 0;
-    return { ceOi, peOi, ceChg, peChg, pcr, bias, spot, oiDataComplete };
+    return { ceOi, peOi, ceChg, peChg, pcr, bias, spot, oiDataComplete, mixedSnapshot };
   }, [chain]);
   const csvDataQuality = useMemo(() => {
     const byStrike = new Map<number, { ce: number; pe: number }>();
@@ -503,7 +509,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
   const priorByContract = useMemo(() => new Map(dailyComparisonRows.map(r => [`${r.strike}-${r.type}`, r])), [dailyComparisonRows]);
   const priceOiSignals = useMemo(() => chain.map(r => {
     const old = r.source === 'CSV IMPORT' ? priorByContract.get(`${r.strike}-${r.type}`) : undefined;
-    if (!old || !(old.ltp > 0) || !(old.oi >= 0)) {
+    if (hasMixedCsvSnapshots(chain) || !old || !(old.ltp > 0) || !(old.oi >= 0)) {
       return { ...r, signal: 'INSUFFICIENT HISTORY', signalType: 'neutral', oldLtp: undefined as number | undefined, oldOi: undefined as number | undefined, priceChangePct: undefined as number | undefined, oiDeltaSinceSnapshot: undefined as number | undefined, oiChangePct: undefined as number | undefined, strength: 'UNCONFIRMED', strengthScore: 0, volumeConfirmed: false, volumeDelta: 0, medianVolume: 0, confidence: 'PRIOR DAY CSV REQUIRED' };
     }
     const priceUp = r.ltp > old.ltp; const priceDown = r.ltp < old.ltp;
@@ -612,7 +618,8 @@ export const NiftyOptionsScannerView: React.FC = () => {
     const ceRows = expiryRows.filter(r => r.type === 'CE'), peRows = expiryRows.filter(r => r.type === 'PE');
     const ceOi = ceRows.reduce((v,r)=>v+r.oi,0), peOi = peRows.reduce((v,r)=>v+r.oi,0);
     const ceChange = ceRows.reduce((v,r)=>v+r.changeOi,0), peChange = peRows.reduce((v,r)=>v+r.changeOi,0);
-    const oiDataComplete = expiryRows.every(r => !r.dataQuality || (r.dataQuality.oi && r.dataQuality.changeOi));
+    const mixedSnapshot = hasMixedCsvSnapshots(expiryRows);
+    const oiDataComplete = !mixedSnapshot && expiryRows.every(r => !r.dataQuality || (r.dataQuality.oi && r.dataQuality.changeOi));
     const pcr = oiDataComplete && ceOi ? peOi/ceOi : 0;
     const grouped = new Map<number,{strike:number;ceOi:number;peOi:number;ceChange:number;peChange:number}>();
     expiryRows.filter(r=>r.strike>=spot-600&&r.strike<=spot+600).forEach(r=>{const x=grouped.get(r.strike)||{strike:r.strike,ceOi:0,peOi:0,ceChange:0,peChange:0};if(r.type==='CE'){x.ceOi+=r.oi;x.ceChange+=r.changeOi;}else{x.peOi+=r.oi;x.peChange+=r.changeOi;}grouped.set(r.strike,x);});
@@ -771,7 +778,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
   const strategyLegs = useMemo(() => {
     // A chain with materially different underlying values mixes incompatible snapshots;
     // block payoff planning rather than anchoring every leg to the first row's Spot.
-    if (csvDataQuality.spotSpread > 0.05) return [];
+    if (csvDataQuality.spotSpread > 0.05 || hasMixedCsvSnapshots(chain)) return [];
     const sorted = [...new Set(chain.map(r => r.strike))].sort((a,b)=>a-b);
     if (!sorted.length || !(summary.spot > 0)) return [];
     const atm = sorted.reduce((best,x)=>Math.abs(x-summary.spot)<Math.abs(best-summary.spot)?x:best,sorted[0]);
