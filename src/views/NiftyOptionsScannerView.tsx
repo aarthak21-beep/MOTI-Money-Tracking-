@@ -11,7 +11,7 @@ const STORAGE_KEY = 'moti_nifty_options_chain_v1';
 const HISTORY_KEY = 'moti_nifty_options_history_v1';
 const indiaDateKey = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
 const LIVE_DATA_MAX_AGE_MS = 3 * 60 * 1000; // Live scanner refreshes every minute; reject data older than three minutes.
-type DailySnapshot = { date: string; expiry?: string; spot: number; updatedAt?: string | null; source?: 'FYERS LIVE' | 'FYERS EOD' | 'CSV IMPORT'; rows: Array<{ expiry: string; strike: number; type: 'CE' | 'PE'; ltp: number; oi: number; changeOi?: number; volume?: number; iv?: number; bid?: number; ask?: number }> };
+type DailySnapshot = { date: string; expiry?: string; spot: number; updatedAt?: string | null; source?: 'FYERS LIVE' | 'FYERS EOD' | 'CSV IMPORT'; rows: Array<{ expiry: string; strike: number; type: 'CE' | 'PE'; ltp: number; oi: number; changeOi?: number; volume?: number; dataQuality?: { oi: boolean; changeOi: boolean; volume: boolean }; iv?: number; bid?: number; ask?: number }> };
 const normalize = (v: string) => v.toLowerCase().replace(/[^a-z0-9]/g, '');
 const hasNumericCell = (v?: string) => { if (v == null || !v.trim() || ['-', '—'].includes(v.trim())) return false; const raw = v.replace(/[,₹%\s]/g, '').trim(); const normalized = /^\(.*\)$/.test(raw) ? raw.slice(1, -1) : raw; return Number.isFinite(Number(normalized)); };
 const number = (v?: string) => {
@@ -453,8 +453,8 @@ export const NiftyOptionsScannerView: React.FC = () => {
   const selectedExpiryDailyComparison = useMemo(() => {
     if (!latestSnapshot || !previousSnapshot) return null;
     const keyOf = (row: DailySnapshot['rows'][number]) => `${row.strike}|${row.type}`;
-    const previousByContract = new Map(previousSnapshot.rows.filter(row => row.expiry === selectedExpiry).map(row => [keyOf(row), row]));
-    const matched = latestSnapshot.rows.filter(row => row.expiry === selectedExpiry && previousByContract.has(keyOf(row)));
+    const previousByContract = new Map(previousSnapshot.rows.filter(row => row.expiry === selectedExpiry && (!row.dataQuality || (row.dataQuality.oi && row.dataQuality.changeOi))).map(row => [keyOf(row), row]));
+    const matched = latestSnapshot.rows.filter(row => row.expiry === selectedExpiry && (!row.dataQuality || (row.dataQuality.oi && row.dataQuality.changeOi)) && previousByContract.has(keyOf(row)));
     const previousRows = matched.map(row => previousByContract.get(keyOf(row))!);
     const totalOi = (items: DailySnapshot['rows'], type: 'CE' | 'PE') => items.filter(row => row.type === type).reduce((sum, row) => sum + Math.max(0, Number(row.oi) || 0), 0);
     const ceOi = totalOi(matched, 'CE'), peOi = totalOi(matched, 'PE');
@@ -618,7 +618,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
     expiryRows.filter(r=>r.strike>=spot-600&&r.strike<=spot+600).forEach(r=>{const x=grouped.get(r.strike)||{strike:r.strike,ceOi:0,peOi:0,ceChange:0,peChange:0};if(r.type==='CE'){x.ceOi+=r.oi;x.ceChange+=r.changeOi;}else{x.peOi+=r.oi;x.peChange+=r.changeOi;}grouped.set(r.strike,x);});
     const strikes=Array.from(grouped.values()), resistance=strikes.slice().sort((a,b)=>b.ceOi-a.ceOi)[0], support=strikes.slice().sort((a,b)=>b.peOi-a.peOi)[0];
     const previousRows=previousCsvRows.filter(r=>r.expiry===expiry);
-    const oldMap=new Map(previousRows.map(r=>[`${r.strike}-${r.type}`,r]));
+    const oldMap=new Map(previousRows.filter(r => !r.dataQuality || (r.dataQuality.oi && r.dataQuality.changeOi)).map(r=>[`${r.strike}-${r.type}`,r]));
     const buildup={long:0,short:0,covering:0,unwinding:0};
     if(previousRows.length)expiryRows.forEach(r=>{const old=oldMap.get(`${r.strike}-${r.type}`);if(!old)return;const up=r.ltp>old.ltp,down=r.ltp<old.ltp,oiUp=r.oi>old.oi,oiDown=r.oi<old.oi;if(up&&oiUp)buildup.long++;else if(down&&oiUp)buildup.short++;else if(up&&oiDown)buildup.covering++;else if(down&&oiDown)buildup.unwinding++;});
     const oldCe=previousRows.filter(r=>r.type==='CE').reduce((v,r)=>v+r.oi,0),oldPe=previousRows.filter(r=>r.type==='PE').reduce((v,r)=>v+r.oi,0);
@@ -718,7 +718,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
         for (const row of eligibleParsed.filter(item => item.expiry === expiry)) {
           expiryRows.set(`${row.strike}|${row.type}`, {
             expiry: row.expiry, strike: row.strike, type: row.type, ltp: row.ltp, oi: row.oi,
-            changeOi: row.changeOi, volume: row.volume, iv: row.iv, bid: row.bid, ask: row.ask
+            changeOi: row.changeOi, volume: row.volume, dataQuality: row.dataQuality, iv: row.iv, bid: row.bid, ask: row.ask
           });
         }
         const expirySpot = eligibleParsed.find(row => row.expiry === expiry && row.spot > 0)?.spot
