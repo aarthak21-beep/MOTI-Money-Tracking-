@@ -1,11 +1,12 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { loadScannerData, deleteNiftyOptionsHistory, loadNiftyOptionsHistory, saveNiftyOptionsSnapshot } from '../services/cloudScannerStorage';
 import { Activity, Upload, Download, AlertTriangle, CalendarClock } from 'lucide-react';
+import { hasCompleteOiValues, hasCompleteOiAndChangeValues } from '../utils/niftyOptionsDataQuality';
 
 type OptionRow = {
   expiry: string; strike: number; type: 'CE' | 'PE'; ltp: number;
   oi: number; changeOi: number; volume: number; dataQuality?: { oi: boolean; changeOi: boolean; volume: boolean }; iv?: number; bid?: number; ask?: number; spot: number;
-  source?: 'FYERS LIVE' | 'CSV IMPORT' | 'HISTORICAL SNAPSHOT'; sourceUpdatedAt?: string; mixedSnapshot?: boolean; spotSource?: 'FYERS LIVE' | 'CHAIN UNDERLYING' | 'ESTIMATED' | 'CSV IMPORT' | 'OLD DATA';
+  source?: 'FYERS LIVE' | 'CSV IMPORT' | 'HISTORICAL SNAPSHOT'; sourceUpdatedAt?: string; mixedSnapshot?: boolean; spotSource?: 'FYERS LIVE' | 'CHAIN UNDERLYING' | 'ESTIMATED' | 'CSV IMPORT' | 'OLD DATA' | 'MANUAL INPUT';
 };
 const STORAGE_KEY = 'moti_nifty_options_chain_v1';
 const HISTORY_KEY = 'moti_nifty_options_history_v1';
@@ -132,7 +133,8 @@ const parseNseOptionChain = (text: string, filename: string, fallbackSpot = 0): 
   if (!raw.length) throw new Error('या NSE CSV मध्ये वाचता येणारे CE/PE rows सापडले नाहीत. Expiry filename मध्ये DD-MMM-YYYY स्वरूपात द्या किंवा CSV मध्ये Expiry column ठेवा.');
   const spot = fallbackSpot > 0 ? fallbackSpot : estimateSpot(raw);
   if (!(spot > 0)) throw new Error('NIFTY Spot काढता आला नाही. वर Manual NIFTY Spot भरा आणि CSV पुन्हा upload करा.');
-  return raw.flatMap(x => x.rows.map(r => ({ ...r, spot })));
+  const spotSource = fallbackSpot > 0 ? 'MANUAL INPUT' : 'ESTIMATED';
+  return raw.flatMap(x => x.rows.map(r => ({ ...r, spot, spotSource })));
 };
 const parseCsv = (text: string, filename = '', fallbackSpot = 0): OptionRow[] => {
   const lines = csvLines(text);
@@ -161,7 +163,8 @@ const parseCsv = (text: string, filename = '', fallbackSpot = 0): OptionRow[] =>
       ltp: number(c[ltp]), oi: number(c[oi]), changeOi: number(c[coi]),
       volume: number(c[volume]), dataQuality: { oi: hasNumericCell(c[oi]) && number(c[oi]) >= 0, changeOi: hasNumericCell(c[coi]), volume: hasNumericCell(c[volume]) && number(c[volume]) >= 0 }, iv: iv >= 0 ? number(c[iv]) : undefined,
       bid: bid >= 0 ? number(c[bid]) || undefined : undefined, ask: ask >= 0 ? number(c[ask]) || undefined : undefined,
-      spot: number(c[spot]) || fallbackSpot
+      spot: number(c[spot]) || fallbackSpot,
+      spotSource: number(c[spot]) > 0 ? 'CSV IMPORT' : fallbackSpot > 0 ? 'MANUAL INPUT' : undefined
     };
     return exp && optType && row.strike > 0 && row.ltp > 0 && row.spot > 0 ? [row] : [];
   });
@@ -405,7 +408,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
     const updatedAt = timestamps[timestamps.length - 1] || '';
     const ageMs = updatedAt ? liveFreshnessNow - new Date(updatedAt).getTime() : Number.POSITIVE_INFINITY;
     const storedSpotSource = chain[0]?.spotSource;
-    const spotSource = source === 'HISTORICAL SNAPSHOT' ? 'OLD DATA' : source === 'CSV IMPORT' ? 'CSV IMPORT' : ageMs > LIVE_DATA_MAX_AGE_MS ? 'OLD DATA' : storedSpotSource || (source === 'FYERS LIVE' ? 'FYERS LIVE' : 'OLD DATA');
+    const spotSource = source === 'HISTORICAL SNAPSHOT' ? 'OLD DATA' : source === 'CSV IMPORT' ? storedSpotSource || 'CSV IMPORT' : ageMs > LIVE_DATA_MAX_AGE_MS ? 'OLD DATA' : storedSpotSource || (source === 'FYERS LIVE' ? 'FYERS LIVE' : 'OLD DATA');
     return { source: source || 'LEGACY / UNKNOWN', updatedAt, spotSource };
   }, [chain, liveFreshnessNow]);
   const summary = useMemo(() => {
@@ -416,11 +419,13 @@ export const NiftyOptionsScannerView: React.FC = () => {
     const ceChg = ce.reduce((s, r) => s + r.changeOi, 0);
     const peChg = pe.reduce((s, r) => s + r.changeOi, 0);
     const mixedSnapshot = hasMixedCsvSnapshots(chain);
-    const oiDataComplete = !mixedSnapshot && chain.every(r => !r.dataQuality || (r.dataQuality.oi && r.dataQuality.changeOi));
-    const pcr = oiDataComplete && ceOi ? peOi / ceOi : 0;
+    const oiValuesComplete = hasCompleteOiValues(chain, mixedSnapshot);
+    const oiDataComplete = hasCompleteOiAndChangeValues(chain, mixedSnapshot);
+    // PCR and OI positioning levels require OI values only; directional bias also requires Change in OI.
+    const pcr = oiValuesComplete && ceOi ? peOi / ceOi : 0;
     const bias = !oiDataComplete ? 'WAIT' : pcr >= 1.1 && peChg > ceChg ? 'BULLISH' : pcr <= 0.9 && ceChg > peChg ? 'BEARISH' : 'WAIT';
     const spot = chain.length ? chain[0].spot : 0;
-    return { ceOi, peOi, ceChg, peChg, pcr, bias, spot, oiDataComplete, mixedSnapshot };
+    return { ceOi, peOi, ceChg, peChg, pcr, bias, spot, oiValuesComplete, oiDataComplete, mixedSnapshot };
   }, [chain]);
   const csvDataQuality = useMemo(() => {
     const byStrike = new Map<number, { ce: number; pe: number }>();
@@ -641,7 +646,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
     const bias=!oiDataComplete?'NEUTRAL':pcr>=1.1&&peChange>ceChange?'BULLISH':pcr<=0.9&&ceChange>peChange?'BEARISH':'NEUTRAL';
     const heatmap=oiDataComplete?strikes.filter(x=>x.ceOi>0||x.peOi>0).sort((a,b)=>(b.ceOi+b.peOi)-(a.ceOi+a.peOi)).slice(0,12).sort((a,b)=>a.strike-b.strike):[];
     const changeHeatmap=oiDataComplete?strikes.filter(x=>x.ceChange!==0||x.peChange!==0).sort((a,b)=>(Math.abs(b.ceChange)+Math.abs(b.peChange))-(Math.abs(a.ceChange)+Math.abs(a.peChange))).slice(0,12).sort((a,b)=>a.strike-b.strike):[];
-    return {expiry,spot,ceOi,peOi,ceChange,peChange,pcr,previousPcr,pcrTrend,resistance,support,buildup,hasPrevious:Boolean(previousRows.length),rowCount:expiryRows.length,bias,oiDataComplete,heatmap,changeHeatmap};
+    return {expiry,spot,ceOi,peOi,ceChange,peChange,pcr,previousPcr,pcrTrend,resistance,support,buildup,hasPrevious:Boolean(previousRows.length),rowCount:expiryRows.length,bias,oiValuesComplete,oiDataComplete,heatmap,changeHeatmap};
   }).filter(x=>x.rowCount>0),[expiries,analyticsRows,previousCsvRows]);
   // Market Pulse uses only the five nearest eligible expiries; distant contracts
   // with negligible OI must not distort the combined PCR / directional read.
@@ -651,10 +656,11 @@ export const NiftyOptionsScannerView: React.FC = () => {
     const peOi = marketPulseExpiries.reduce((v, x) => v + x.peOi, 0);
     const ceChange = marketPulseExpiries.reduce((v, x) => v + x.ceChange, 0);
     const peChange = marketPulseExpiries.reduce((v, x) => v + x.peChange, 0);
-    const oiDataComplete = marketPulseExpiries.every(x => x.oiDataComplete);
-    const pcr = oiDataComplete && ceOi > 0 ? peOi / ceOi : 0;
+    const oiValuesComplete = marketPulseExpiries.length > 0 && marketPulseExpiries.every(x => x.oiValuesComplete);
+    const oiDataComplete = marketPulseExpiries.length > 0 && marketPulseExpiries.every(x => x.oiDataComplete);
+    const pcr = oiValuesComplete && ceOi > 0 ? peOi / ceOi : 0;
     const bias = !oiDataComplete ? 'NEUTRAL' : pcr >= 1.1 && peChange > ceChange ? 'BULLISH' : pcr <= 0.9 && ceChange > peChange ? 'BEARISH' : 'NEUTRAL';
-    return { ceOi, peOi, ceChange, peChange, pcr, bias,
+    return { ceOi, peOi, ceChange, peChange, pcr, bias, oiValuesComplete, oiDataComplete,
       bullish: marketPulseExpiries.filter(x => x.bias === 'BULLISH').length,
       bearish: marketPulseExpiries.filter(x => x.bias === 'BEARISH').length,
       neutral: marketPulseExpiries.filter(x => x.bias === 'NEUTRAL').length };
@@ -995,9 +1001,9 @@ export const NiftyOptionsScannerView: React.FC = () => {
         {groupExpiries.length > 0 && !chain.length && <p className="mt-3 rounded-lg border border-amber-300/20 bg-amber-300/5 p-3 text-xs text-amber-100">Expiry {selectedExpiry} निवडली आहे, पण तिचा CSV option-chain data उपलब्ध नाही. दुसऱ्या expiry चा data दाखवलेला नाही.</p>}
       </div>
       <div className="mt-3 rounded-xl border border-white/10 bg-[#080f1b] p-3">
-        <p className="text-xs font-bold text-cyan-300">NIFTY 50 · LAST UPLOADED EOD SPOT</p>
+        <p className="text-xs font-bold text-cyan-300">NIFTY 50 · SPOT REFERENCE</p>
         <p className="mt-1 text-xl font-black text-white">{summary.spot > 0 ? '₹' + fmt(summary.spot) : 'CSV / EOD DATA UNAVAILABLE'}</p>
-        <p className="mt-1 text-[10px] text-slate-400">NSE Option Chain CSV मधील underlying value · EOD, LIVE नाही.</p>
+        <p className="mt-1 text-[10px] text-slate-400">CSV मधील underlying value असल्यास ते; अन्यथा parity estimate किंवा manual input. EOD, LIVE नाही.</p>
       </div>
       <div className="mt-3 rounded-xl border border-cyan-300/20 bg-[#080f1b] px-3 py-2 text-[11px] text-cyan-100">
         <div className="flex flex-wrap items-center justify-between gap-2"><span className="font-bold">CSV ONLY MODE · NO LIVE REQUESTS</span><span className="text-[10px] text-slate-300">Scanner कोणतेही live quotes किंवा live option-chain refresh करत नाही.</span></div>
@@ -1096,7 +1102,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
         <div className="rounded-lg bg-[#080f1b] p-3"><p className="text-[10px] text-slate-400">ATM PCR · 5 nearest strikes</p><p className="mt-1 text-xl font-black text-white">{maxPainAnalytics.ready && maxPainAnalytics.atmCeOi > 0 ? maxPainAnalytics.atmPcr.toFixed(2) : "—"}</p><p className="text-[10px] text-slate-500">PE OI {fmt(maxPainAnalytics.atmPeOi)} ÷ CE OI {fmt(maxPainAnalytics.atmCeOi)}</p></div>
         <div className="rounded-lg bg-[#080f1b] p-3"><p className="text-[10px] text-slate-400">Paired strikes · CE + PE OI</p><p className="mt-1 text-xl font-black text-white">{maxPainAnalytics.pairedStrikes}</p><p className="text-[10px] text-slate-500">{maxPainAnalytics.nearestStrikes.length ? "ATM range: " + maxPainAnalytics.nearestStrikes.map(fmt).join(", ") : "Strike data unavailable"}</p></div>
       </div>
-      {!maxPainAnalytics.ready && <p className="mt-3 rounded-lg border border-amber-300/20 bg-amber-300/5 p-3 text-[11px] leading-5 text-amber-100">{!summary.spot ? "CSV मध्ये वैध NIFTY Spot उपलब्ध नाही. पूर्ण Option Chain CSV upload करा." : "Max Pain साठी किमान 5 strikes वर CE आणि PE दोन्ही बाजूंचे positive OI आवश्यक आहे."} हे positioning estimates आहेत; expiry settlement किंवा price direction ची हमी नाही.</p>}
+      {!maxPainAnalytics.ready && <p className="mt-3 rounded-lg border border-amber-300/20 bg-amber-300/5 p-3 text-[11px] leading-5 text-amber-100">{!summary.spot ? "CSV मध्ये वैध NIFTY Spot उपलब्ध नाही. पूर्ण Option Chain CSV upload करा." : !maxPainAnalytics.oiValuesComplete ? "काही contracts मध्ये OI missing आहे किंवा CSV snapshots मिसळले आहेत. Max Pain / ATM PCR दाखवण्यासाठी पूर्ण, एकाच snapshot चा OI data आवश्यक आहे." : "Max Pain साठी किमान 5 strikes वर CE आणि PE दोन्ही बाजूंचे positive OI आवश्यक आहे."} हे positioning estimates आहेत; expiry settlement किंवा price direction ची हमी नाही.</p>}
       {maxPainAnalytics.ready && <p className="mt-3 text-[10px] leading-5 text-slate-500">Max Pain हा उपलब्ध OI वर आधारित गणिती अंदाज आहे; OI मध्ये बदल आणि missing strikes मुळे तो बदलू शकतो. ATM PCR स्वतंत्र confirmation नाही आणि कोणताही BUY आदेश देत नाही.</p>}
     </section>
 
