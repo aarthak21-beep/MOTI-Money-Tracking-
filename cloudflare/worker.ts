@@ -674,7 +674,7 @@ async function runNiftyEodSnapshot(env) {
       const updatedAt = new Date().toISOString();
       await env.MOTI_DB.prepare(
         'INSERT INTO nifty_options_history_by_expiry (snapshot_date, expiry_date, spot, data_json, updated_at, source, mixed_uploads) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) ON CONFLICT(snapshot_date, expiry_date) DO UPDATE SET spot = excluded.spot, data_json = excluded.data_json, updated_at = excluded.updated_at, source = excluded.source, mixed_uploads = excluded.mixed_uploads'
-      ).bind(snapshotDate, expiry.date, expirySpot, JSON.stringify(rows), updatedAt, 'FYERS EOD').run();
+      ).bind(snapshotDate, expiry.date, expirySpot, JSON.stringify(rows), updatedAt, 'FYERS EOD', 0).run();
       summary.expiriesSaved.push(expiry.date);
       summary.rowsSaved += rows.length;
     } catch (error) {
