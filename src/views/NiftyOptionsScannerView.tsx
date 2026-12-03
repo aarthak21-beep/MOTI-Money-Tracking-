@@ -928,7 +928,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
     return {
       label, bullish, bearish, votes,
       chainFresh, spotFresh, vwapConfirmed, buildupFresh, vixFresh,
-      maxPainText: maxPainAnalytics.ready ? '₹' + fmt(maxPainAnalytics.maxPain) + ' · Spot पासून ' + (maxPainAnalytics.gap > 0 ? '+' : '') + fmt(maxPainAnalytics.gap) + ' pts' : 'Unavailable / stale',
+      maxPainText: maxPainAnalytics.ready ? '₹' + fmt(maxPainAnalytics.maxPain) + (maxPainAnalytics.gap === null ? ' · Spot gap unavailable' : ' · Spot पासून ' + (maxPainAnalytics.gap > 0 ? '+' : '') + fmt(maxPainAnalytics.gap) + ' pts') : 'Unavailable / stale',
       vixText: vixFresh && indiaVix ? indiaVix.value.toFixed(2) + ' · volatility only' : 'Unavailable / stale'
     };
   }, [chain, selectedExpirySource, summary, maxPainAnalytics, indiaVix, futuresBuildup, vwapFresh, vwapSpotFresh, futuresVwap, liveFreshnessNow]);
