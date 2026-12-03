@@ -642,6 +642,19 @@ export const NiftyOptionsScannerView: React.FC = () => {
       });
     });
   }, [expiries, selectedExpiry, analyticsRows, lotSize, previousCsvRows, selectedExpirySource.spotSource]);
+  // One plain EOD decision for the next session. CSV only; no live quote requests.
+  const tradeDecision = useMemo(() => {
+    const qualified = proRadar.filter(option => option.decision === 'BUY').sort((a, b) => b.score - a.score);
+    const best = qualified[0] || null;
+    let reason = '';
+    if (!chain.length) reason = 'NSE Option Chain CSV upload आवश्यक आहे.';
+    else if (!selectedExpiryDailyComparison) reason = 'मागील trading-day चा matching CSV snapshot उपलब्ध नाही.';
+    else if (!summary.oiDataComplete) reason = 'OI, Change in OI किंवा paired CE/PE data अपूर्ण आहे.';
+    else if (!proRadar.length) reason = 'निवडलेल्या expiry मध्ये पात्र contracts / trusted Spot उपलब्ध नाही.';
+    else if (!best) reason = 'Volume, spread, IV, Price+OI momentum आणि score यांपैकी आवश्यक checks पास झाले नाहीत.';
+    return { verdict: best ? 'TRADE' as const : 'NO TRADE' as const, best, reason };
+  }, [chain.length, selectedExpiryDailyComparison, summary.oiDataComplete, proRadar]);
+
   const allExpiryAnalytics = useMemo(() => expiries.map(expiry => {
     const expiryRows = analyticsRows.filter(r => r.expiry === expiry);
     const spot = expiryRows[0]?.spot || 0;
@@ -1159,6 +1172,20 @@ export const NiftyOptionsScannerView: React.FC = () => {
 
     {message && <div className="rounded-xl border border-emerald-300/20 bg-emerald-300/5 p-3 text-xs text-emerald-200">{message}</div>}
     {error && <div className="rounded-xl border border-rose-400/20 bg-rose-400/5 p-3 text-xs text-rose-200">{error}</div>}
+
+    <section className={'rounded-2xl border p-4 sm:p-5 ' + (tradeDecision.verdict === 'TRADE' ? 'border-emerald-300/40 bg-emerald-300/5' : 'border-amber-300/30 bg-amber-300/5')}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div><p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">CSV EOD · Next Trading Session</p><h2 className="mt-1 text-lg font-black text-white">Tomorrow Decision</h2></div>
+        <span className={'rounded-lg px-4 py-2 text-sm font-black ' + (tradeDecision.verdict === 'TRADE' ? 'bg-emerald-300/15 text-emerald-200' : 'bg-amber-300/15 text-amber-200')}>{tradeDecision.verdict}</span>
+      </div>
+      {tradeDecision.best ? <div className="mt-3 grid gap-2 sm:grid-cols-4">
+        <div className="rounded-lg bg-[#080f1b] p-3"><p className="text-[10px] text-slate-400">Option setup</p><p className="mt-1 text-lg font-black text-white">{fmt(tradeDecision.best.strike)} {tradeDecision.best.type}</p></div>
+        <div className="rounded-lg bg-[#080f1b] p-3"><p className="text-[10px] text-slate-400">Expiry</p><p className="mt-1 text-sm font-bold text-white">{tradeDecision.best.expiry}</p></div>
+        <div className="rounded-lg bg-[#080f1b] p-3"><p className="text-[10px] text-slate-400">Uploaded EOD premium reference</p><p className="mt-1 text-lg font-black text-white">₹{fmt(tradeDecision.best.ltp)}</p></div>
+        <div className="rounded-lg bg-[#080f1b] p-3"><p className="text-[10px] text-slate-400">Setup score</p><p className="mt-1 text-lg font-black text-white">{tradeDecision.best.score}/100</p></div>
+      </div> : <p className="mt-3 text-sm text-amber-100">{tradeDecision.reason}</p>}
+      <p className="mt-3 text-[11px] text-slate-400">हा uploaded EOD CSV वरचा पुढील-session watch decision आहे; live entry आदेश नाही. पुढील session मध्ये actual premium / liquidity तपासल्याशिवाय order घेऊ नका. BUY candidate नसल्यास NO TRADE.</p>
+    </section>
 
     <section className="rounded-2xl border border-violet-300/20 bg-gradient-to-br from-[#21183b] via-[#101a2d] to-[#0d1527] p-5">
       <div className="flex flex-wrap items-center justify-between gap-2"><div><p className="text-[10px] font-bold uppercase tracking-[0.2em] text-violet-300">MOTI PRO · Options Radar</p><h2 className="mt-1 text-xl font-black text-white">CE / PE Opportunity Radar · Selected Expiry</h2></div><span className="rounded-full border border-violet-300/30 px-3 py-1 text-[10px] font-bold text-violet-200">CSV EOD DATA</span></div>
