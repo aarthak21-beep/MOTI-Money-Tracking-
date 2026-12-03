@@ -1,11 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { loadScannerData, deleteNiftyOptionsHistory, loadNiftyOptionsHistory, saveNiftyOptionsSnapshot } from '../services/cloudScannerStorage';
 import { Activity, Upload, Download, AlertTriangle, CalendarClock } from 'lucide-react';
-import { hasCompleteOiValues, hasCompleteOiAndChangeValues } from '../utils/niftyOptionsDataQuality';
+import { hasCompleteOiValues, hasCompleteOiAndChangeValues, normalizeIvPercent } from '../utils/niftyOptionsDataQuality';
 
 type OptionRow = {
   expiry: string; strike: number; type: 'CE' | 'PE'; ltp: number;
-  oi: number; changeOi: number; volume: number; dataQuality?: { oi: boolean; changeOi: boolean; volume: boolean }; iv?: number; bid?: number; ask?: number; spot: number;
+  oi: number; changeOi: number; volume: number; dataQuality?: { oi: boolean; changeOi: boolean; volume: boolean; ltp?: boolean }; iv?: number; bid?: number; ask?: number; spot: number;
   source?: 'FYERS LIVE' | 'CSV IMPORT' | 'HISTORICAL SNAPSHOT'; sourceUpdatedAt?: string; mixedSnapshot?: boolean; spotSource?: 'FYERS LIVE' | 'CHAIN UNDERLYING' | 'ESTIMATED' | 'CSV IMPORT' | 'OLD DATA' | 'MANUAL INPUT';
 };
 const STORAGE_KEY = 'moti_nifty_options_chain_v1';
@@ -18,7 +18,7 @@ const hasMixedCsvSnapshots = (rows: OptionRow[]) => {
   const times = rows.map(row => row.sourceUpdatedAt ? new Date(row.sourceUpdatedAt).getTime() : 0).filter(time => Number.isFinite(time) && time > 0);
   return times.length > 1 && Math.max(...times) - Math.min(...times) > CSV_SNAPSHOT_MIX_MAX_AGE_MS;
 };
-type DailySnapshot = { date: string; expiry?: string; spot: number; spotSource?: OptionRow['spotSource']; updatedAt?: string | null; mixedUploads?: boolean; source?: 'FYERS LIVE' | 'FYERS EOD' | 'CSV IMPORT'; rows: Array<{ expiry: string; strike: number; type: 'CE' | 'PE'; ltp: number; oi: number; changeOi?: number; volume?: number; spotSource?: OptionRow['spotSource']; dataQuality?: { oi: boolean; changeOi: boolean; volume: boolean }; iv?: number; bid?: number; ask?: number }> };
+type DailySnapshot = { date: string; expiry?: string; spot: number; spotSource?: OptionRow['spotSource']; updatedAt?: string | null; mixedUploads?: boolean; source?: 'FYERS LIVE' | 'FYERS EOD' | 'CSV IMPORT'; rows: Array<{ expiry: string; strike: number; type: 'CE' | 'PE'; ltp: number; oi: number; changeOi?: number; volume?: number; spotSource?: OptionRow['spotSource']; dataQuality?: { oi: boolean; changeOi: boolean; volume: boolean; ltp?: boolean }; iv?: number; bid?: number; ask?: number }> };
 const normalize = (v: string) => v.toLowerCase().replace(/[^a-z0-9]/g, '');
 const hasNumericCell = (v?: string) => { if (v == null || !v.trim() || ['-', '—'].includes(v.trim())) return false; const raw = v.replace(/[,₹%\s]/g, '').trim(); const normalized = /^\(.*\)$/.test(raw) ? raw.slice(1, -1) : raw; return Number.isFinite(Number(normalized)); };
 const number = (v?: string) => {
@@ -122,13 +122,13 @@ const parseNseOptionChain = (text: string, filename: string, fallbackSpot = 0): 
     if (ceHasData) rows.push({
       expiry, strike, type: 'CE', ltp: ceLtp,
       oi: number(c[oiIndexes[0]]), changeOi: number(c[changeOiIndexes[0]]),
-      volume: number(c[volumeIndexes[0]]), dataQuality: { oi: hasNumericCell(c[oiIndexes[0]]) && number(c[oiIndexes[0]]) >= 0, changeOi: hasNumericCell(c[changeOiIndexes[0]]), volume: hasNumericCell(c[volumeIndexes[0]]) && number(c[volumeIndexes[0]]) >= 0 }, iv: number(c[ivIndexes[0]]) || undefined, bid: bidIndexes.length ? number(c[bidIndexes[0]]) || undefined : undefined, ask: askIndexes.length ? number(c[askIndexes[0]]) || undefined : undefined, spot: 0
+      volume: number(c[volumeIndexes[0]]), dataQuality: { oi: hasNumericCell(c[oiIndexes[0]]) && number(c[oiIndexes[0]]) >= 0, changeOi: hasNumericCell(c[changeOiIndexes[0]]), volume: hasNumericCell(c[volumeIndexes[0]]) && number(c[volumeIndexes[0]]) >= 0, ltp: hasNumericCell(c[ceLtpIndex]) }, iv: number(c[ivIndexes[0]]) || undefined, bid: bidIndexes.length ? number(c[bidIndexes[0]]) || undefined : undefined, ask: askIndexes.length ? number(c[askIndexes[0]]) || undefined : undefined, spot: 0
     });
     if (peHasData) rows.push({
       expiry, strike, type: 'PE', ltp: peLtp,
       oi: number(c[oiIndexes[oiIndexes.length - 1]]),
       changeOi: number(c[changeOiIndexes[changeOiIndexes.length - 1]]),
-      volume: number(c[volumeIndexes[volumeIndexes.length - 1]]), dataQuality: { oi: hasNumericCell(c[oiIndexes[oiIndexes.length - 1]]) && number(c[oiIndexes[oiIndexes.length - 1]]) >= 0, changeOi: hasNumericCell(c[changeOiIndexes[changeOiIndexes.length - 1]]), volume: hasNumericCell(c[volumeIndexes[volumeIndexes.length - 1]]) && number(c[volumeIndexes[volumeIndexes.length - 1]]) >= 0 },
+      volume: number(c[volumeIndexes[volumeIndexes.length - 1]]), dataQuality: { oi: hasNumericCell(c[oiIndexes[oiIndexes.length - 1]]) && number(c[oiIndexes[oiIndexes.length - 1]]) >= 0, changeOi: hasNumericCell(c[changeOiIndexes[changeOiIndexes.length - 1]]), volume: hasNumericCell(c[volumeIndexes[volumeIndexes.length - 1]]) && number(c[volumeIndexes[volumeIndexes.length - 1]]) >= 0, ltp: hasNumericCell(c[peLtpIndex]) },
       iv: number(c[ivIndexes[ivIndexes.length - 1]]) || undefined, bid: bidIndexes.length ? number(c[bidIndexes[bidIndexes.length - 1]]) || undefined : undefined, ask: askIndexes.length ? number(c[askIndexes[askIndexes.length - 1]]) || undefined : undefined, spot: 0
     });
     if (rows.length) raw.push({ strike, expiry, ce: ceLtp, pe: peLtp, rows });
@@ -164,7 +164,7 @@ const parseCsv = (text: string, filename = '', fallbackSpot = 0): OptionRow[] =>
     const row: OptionRow = {
       expiry: exp, strike: number(c[strike]), type: optType as 'CE' | 'PE',
       ltp: number(c[ltp]), oi: number(c[oi]), changeOi: number(c[coi]),
-      volume: number(c[volume]), dataQuality: { oi: hasNumericCell(c[oi]) && number(c[oi]) >= 0, changeOi: hasNumericCell(c[coi]), volume: hasNumericCell(c[volume]) && number(c[volume]) >= 0 }, iv: iv >= 0 ? number(c[iv]) : undefined,
+      volume: number(c[volume]), dataQuality: { oi: hasNumericCell(c[oi]) && number(c[oi]) >= 0, changeOi: hasNumericCell(c[coi]), volume: hasNumericCell(c[volume]) && number(c[volume]) >= 0, ltp: hasNumericCell(c[ltp]) }, iv: iv >= 0 ? number(c[iv]) : undefined,
       bid: bid >= 0 ? number(c[bid]) || undefined : undefined, ask: ask >= 0 ? number(c[ask]) || undefined : undefined,
       spot: number(c[spot]) || fallbackSpot,
       spotSource: number(c[spot]) > 0 ? 'CSV IMPORT' : fallbackSpot > 0 ? 'MANUAL INPUT' : undefined
@@ -175,7 +175,13 @@ const parseCsv = (text: string, filename = '', fallbackSpot = 0): OptionRow[] =>
   if (!parsed.length) throw new Error('CSV मधून वैध CE/PE rows मिळाले नाहीत. Expiry, Strike, OptionType, LTP, OI, ChangeOI, Volume आणि Spot तपासा.');
   return parsed;
 };
-const csvTemplate = 'Expiry,Strike,OptionType,LTP,OI,ChangeOI,Volume,IV,BidPrice,AskPrice,UnderlyingValue\n2026-12-03,26000,CE,150,120000,15000,45000,14.2,149.5,150.5,25950\n2026-12-03,26000,PE,175,145000,22000,51000,14.8,174.5,175.5,25950';
+const csvTemplate = () => {
+  const date = today();
+  const offset = ((2 - date.getUTCDay() + 7) % 7) || 7;
+  date.setUTCDate(date.getUTCDate() + offset);
+  const expiry = date.toISOString().slice(0, 10);
+  return `Expiry,Strike,OptionType,LTP,OI,ChangeOI,Volume,IV,BidPrice,AskPrice,UnderlyingValue\n${expiry},26000,CE,150,120000,15000,45000,14.2,149.5,150.5,25950\n${expiry},26000,PE,175,145000,22000,51000,14.8,174.5,175.5,25950`;
+};
 const fmt = (v: number) => v.toLocaleString('en-IN', { maximumFractionDigits: 2 });
 const localDateKey = () => indiaDateKey();
 const today = () => { const [year, month, day] = localDateKey().split('-').map(Number); return new Date(Date.UTC(year, month - 1, day)); };
@@ -443,7 +449,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
     return { rows: chain.length, strikes: strikes.length, paired: paired.length, missingCe, missingPe,
       inRange: inRange.length, outsideRange: summary.spot > 0 ? chain.length - inRange.length : chain.length,
       missingOi: chain.filter(row => row.dataQuality && !row.dataQuality.oi).length, missingChangeOi: chain.filter(row => row.dataQuality && !row.dataQuality.changeOi).length, missingVolume: chain.filter(row => row.dataQuality && !row.dataQuality.volume).length, zeroOi: chain.filter(row => !(row.oi > 0)).length, zeroLtp: chain.filter(row => !(row.ltp > 0)).length,
-      negativeValues: chain.filter(row => row.oi < 0 || row.ltp < 0 || row.strike <= 0).length,
+      negativeValues: chain.filter(row => row.oi < 0 || row.volume < 0 || row.ltp < 0 || row.strike <= 0).length,
       duplicates: chain.length - keys.size, spotCount: spots.length,
       spotSpread: spots.length > 1 ? Math.max(...spots.map(Number)) - Math.min(...spots.map(Number)) : 0 };
   }, [chain, summary.spot]);
@@ -609,7 +615,8 @@ export const NiftyOptionsScannerView: React.FC = () => {
           const oiChangePct = old && old.oi > 0 ? (option.oi - old.oi) / old.oi * 100 : 0;
           const mid = option.bid && option.ask ? (option.bid + option.ask) / 2 : 0;
           const spreadPct = mid > 0 && option.ask! >= option.bid! ? ((option.ask! - option.bid!) / mid) * 100 : null;
-          const ivValid = Number(option.iv) >= 5 && Number(option.iv) <= 50;
+          const ivPercent = normalizeIvPercent(option.iv);
+          const ivValid = ivPercent >= 5 && ivPercent <= 50;
           const spreadValid = spreadPct !== null && spreadPct <= 2;
           const typeVolumes = expiryChain.filter(r => r.type === option.type).map(r => r.volume).filter(v => v > 0).sort((a, b) => a - b);
           const medianVolume = typeVolumes.length ? typeVolumes[Math.floor(typeVolumes.length / 2)] : 0;
@@ -625,7 +632,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
           const alignedMomentum = signal === 'LONG BUILDUP' || signal === 'SHORT COVERING';
           const csvDataAvailable = option.source === 'CSV IMPORT' && hasPriorSnapshot;
           const decision = !csvDataAvailable || !hasPriorSnapshot || bias === 'WAIT' || !volumeConfirmed || !spreadValid || !ivValid || !alignedMomentum || score < 75 ? ((spreadPct !== null && spreadPct > 3) || (option.iv && option.iv > 60) ? 'AVOID' : 'WAIT') : 'BUY';
-          return { ...option, bias, score, distance, signal, hasPriorSnapshot, priceChangePct, oiChangePct, medianVolume, volumeDelta, volumeConfirmed, strength, strengthScore, spreadPct, spreadValid, ivValid, decision, intradayCompared: Boolean(old) };
+          return { ...option, iv: ivPercent, bias, score, distance, signal, hasPriorSnapshot, priceChangePct, oiChangePct, medianVolume, volumeDelta, volumeConfirmed, strength, strengthScore, spreadPct, spreadValid, ivValid, decision, intradayCompared: Boolean(old) };
         }).sort((a, b) => b.score - a.score).slice(0, 3).map(option => ({ ...option, expiry }));
       });
     });
@@ -650,7 +657,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
     const oldCe=previousRows.filter(r=>r.type==='CE').reduce((v,r)=>v+r.oi,0),oldPe=previousRows.filter(r=>r.type==='PE').reduce((v,r)=>v+r.oi,0);
     const previousPcr=oldCe?oldPe/oldCe:0,pcrTrend=previousPcr?(pcr>previousPcr?'UP':pcr<previousPcr?'DOWN':'FLAT'):'NO PRIOR DAY CSV';
     const bias=!oiDataComplete?'NEUTRAL':pcr>=1.1&&peChange>ceChange?'BULLISH':pcr<=0.9&&ceChange>peChange?'BEARISH':'NEUTRAL';
-    const heatmap=oiDataComplete?strikes.filter(x=>x.ceOi>0||x.peOi>0).sort((a,b)=>(b.ceOi+b.peOi)-(a.ceOi+a.peOi)).slice(0,12).sort((a,b)=>a.strike-b.strike):[];
+    const heatmap=oiValuesComplete?strikes.filter(x=>x.ceOi>0||x.peOi>0).sort((a,b)=>(b.ceOi+b.peOi)-(a.ceOi+a.peOi)).slice(0,12).sort((a,b)=>a.strike-b.strike):[];
     const changeHeatmap=oiDataComplete?strikes.filter(x=>x.ceChange!==0||x.peChange!==0).sort((a,b)=>(Math.abs(b.ceChange)+Math.abs(b.peChange))-(Math.abs(a.ceChange)+Math.abs(a.peChange))).slice(0,12).sort((a,b)=>a.strike-b.strike):[];
     return {expiry,spot,ceOi,peOi,ceChange,peChange,pcr,previousPcr,pcrTrend,resistance,support,buildup,hasPrevious:Boolean(previousRows.length),rowCount:expiryRows.length,bias,oiValuesComplete,oiDataComplete,heatmap,changeHeatmap};
   }).filter(x=>x.rowCount>0),[expiries,analyticsRows,previousCsvRows]);
@@ -698,7 +705,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
     if (!file) return;
     setLoading(true); setError(''); setMessage(''); setCsvValidation(null); setUploadStatus(`"${file.name}" वाचत आहे...`);
     try {
-      const suppliedSpot = Number(manualSpot.replace(/[,₹\\s]/g, ''));
+      const suppliedSpot = Number(manualSpot.replace(/[,₹\s]/g, ''));
       if (manualSpot.trim() && (!Number.isFinite(suppliedSpot) || suppliedSpot <= 0)) throw new Error('NIFTY Spot योग्य आकड्यात भरा.');
       const parsedRows = parseCsv(await file.text(), file.name, suppliedSpot);
       if (!parsedRows.length) throw new Error('वाचता येणाऱ्या NIFTY option rows सापडल्या नाहीत.');
@@ -779,7 +786,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
     finally { setLoading(false); }
   };
     const downloadTemplate = () => {
-    const url = URL.createObjectURL(new Blob([csvTemplate], { type: 'text/csv;charset=utf-8' }));
+    const url = URL.createObjectURL(new Blob([csvTemplate()], { type: 'text/csv;charset=utf-8' }));
     const a = document.createElement('a'); a.href = url; a.download = 'moti-nifty-option-chain-template.csv'; a.click(); URL.revokeObjectURL(url);
   };
 
@@ -787,7 +794,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
     if (!chain.length || !selectedExpiry) return;
     const headers = ['Expiry','Strike','OptionType','LTP','OI','ChangeOI','Volume','IV','BidPrice','AskPrice','UnderlyingValue'];
     const values = chain.slice().sort((a,b) => a.strike - b.strike || a.type.localeCompare(b.type)).map(row =>
-      [row.expiry,row.strike,row.type,row.ltp,row.oi,row.changeOi ?? 0,row.volume,row.iv ?? '',row.bid ?? '',row.ask ?? '',row.spot]
+      [row.expiry,row.strike,row.type,row.dataQuality?.ltp === false ? '' : row.ltp,row.dataQuality?.oi === false ? '' : row.oi,row.dataQuality?.changeOi === false ? '' : row.changeOi,row.dataQuality?.volume === false ? '' : row.volume,row.iv ?? '',row.bid ?? '',row.ask ?? '',row.spot]
     );
     const csv = [headers, ...values].map(line => line.map(value => {
       const text = String(value ?? '');
@@ -865,7 +872,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
     const atmStrike = strikes.sort((a, b) => Math.abs(a - summary.spot) - Math.abs(b - summary.spot))[0];
     const ce = chain.find(r => r.strike === atmStrike && r.type === 'CE');
     const pe = chain.find(r => r.strike === atmStrike && r.type === 'PE');
-    const validIv = (r?: OptionRow) => r && Number.isFinite(Number(r.iv)) && Number(r.iv) > 0 ? (Number(r.iv) > 1 ? Number(r.iv) : Number(r.iv) * 100) : null;
+    const validIv = (r?: OptionRow) => r ? normalizeIvPercent(r.iv) || null : null;
     const ceIv = validIv(ce), peIv = validIv(pe);
     const straddle = ce && pe && ce.ltp > 0 && pe.ltp > 0 ? ce.ltp + pe.ltp : null;
     const impliedMovePct = straddle !== null ? straddle / summary.spot * 100 : null;
@@ -873,8 +880,8 @@ export const NiftyOptionsScannerView: React.FC = () => {
     return { atmStrike, ceLtp: ce?.ltp || null, peLtp: pe?.ltp || null, straddle, impliedMovePct, ceIv, peIv, skew: ceIv !== null && peIv !== null ? peIv - ceIv : null, expiryDays };
   }, [chain, summary.spot, selectedExpiry]);
   const greeksRows = useMemo(() => rangeRows.map(r => {
-    const days=expiryDaysAway(r.expiry), sigma=(Number(r.iv)||0)/100, t=days/365;
-    if (!(sigma>0&&t>0&&r.spot>0&&r.strike>0)) return {...r,delta:null as number|null,gamma:null,vega:null};
+    const days=expiryDaysAway(r.expiry), sigma=normalizeIvPercent(r.iv)/100, t=days/365;
+    if (!(sigma>0&&sigma<5&&t>0&&r.spot>0&&r.strike>0)) return {...r,delta:null as number|null,gamma:null,vega:null};
     const d1=(Math.log(r.spot/r.strike)+(0.065+sigma*sigma/2)*t)/(sigma*Math.sqrt(t));
     const pdf=Math.exp(-d1*d1/2)/Math.sqrt(2*Math.PI);
     const delta=r.type==='CE'?normalCdf(d1):normalCdf(d1)-1;
@@ -1095,7 +1102,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
         </div>
         {(csvDataQuality.missingCe.length > 0 || csvDataQuality.missingPe.length > 0) && <div className="mt-3 rounded-lg border border-amber-300/20 bg-amber-300/5 p-3 text-[11px] text-amber-100"><p className="font-bold">Unpaired strikes detected</p>{csvDataQuality.missingCe.length > 0 && <p className="mt-1">CE missing: {csvDataQuality.missingCe.slice(0, 12).map(fmt).join(', ')}{csvDataQuality.missingCe.length > 12 ? ' …' : ''}</p>}{csvDataQuality.missingPe.length > 0 && <p className="mt-1">PE missing: {csvDataQuality.missingPe.slice(0, 12).map(fmt).join(', ')}{csvDataQuality.missingPe.length > 12 ? ' …' : ''}</p>}</div>}
         {(csvDataQuality.missingOi > 0 || csvDataQuality.missingChangeOi > 0 || csvDataQuality.missingVolume > 0) && <p className="mt-2 text-[11px] text-amber-200">Missing numeric cells — OI: {csvDataQuality.missingOi}, Change OI: {csvDataQuality.missingChangeOi}, Volume: {csvDataQuality.missingVolume}. Missing values शून्य समजून signal बनवले जाणार नाहीत.</p>}
-        {csvDataQuality.negativeValues > 0 && <p className="mt-2 text-[11px] text-rose-200">Negative OI / LTP किंवा invalid strike असलेले {csvDataQuality.negativeValues} rows तपासा.</p>}
+        {csvDataQuality.negativeValues > 0 && <p className="mt-2 text-[11px] text-rose-200">Negative OI / Volume / LTP किंवा invalid strike असलेले {csvDataQuality.negativeValues} rows तपासा.</p>}
         {csvDataQuality.spotSpread > 0.05 && <p className="mt-2 text-[11px] text-rose-200">एकाच expiry मध्ये Spot values मध्ये {csvDataQuality.spotSpread.toFixed(2)} points फरक आहे. CSV source तपासा.</p>}
         <p className="mt-2 text-[10px] text-slate-500">Zero OI / LTP आपोआप invalid नाहीत; review flags आहेत. Monitor निवडलेल्या expiry च्या saved CSV rows तपासतो.</p>
       </>}
