@@ -486,7 +486,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
     return Array.from(byExpiry.values()).flatMap(snapshots => {
       const ordered = snapshots.sort((a, b) => a.date.localeCompare(b.date));
       const previous = ordered.length > 1 ? ordered[ordered.length - 2] : null;
-      return previous?.rows || [];
+      return (previous?.rows || []).filter(row => !row.dataQuality || (row.dataQuality.oi && row.dataQuality.changeOi));
     });
   }, [history]);
   const activeExpirySet = useMemo(() => new Set(expiries), [expiries]);
