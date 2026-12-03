@@ -765,7 +765,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
   };
 
   const strategyLegs = useMemo(() => {
-    const sorted = [...new Set(rangeRows.map(r => r.strike))].sort((a,b)=>a-b);
+    const sorted = [...new Set(chain.map(r => r.strike))].sort((a,b)=>a-b);
     if (!sorted.length || !(summary.spot > 0)) return [];
     const atm = sorted.reduce((best,x)=>Math.abs(x-summary.spot)<Math.abs(best-summary.spot)?x:best,sorted[0]);
     const upper = sorted.find(x=>x>=atm+strategyWidth);
@@ -790,7 +790,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
     const wingCall=upper+strategyWidth, wingPut=Math.max(1,lower-strategyWidth);
     const candidates=[contract(upper,'CE',-1),contract(wingCall,'CE',1),contract(lower,'PE',-1),contract(wingPut,'PE',1)];
     return candidates.every((x):x is NonNullable<typeof x>=>x!==null)?candidates:[];
-  },[rangeRows,summary.spot,strategyType,strategyWidth]);
+  },[chain,summary.spot,strategyType,strategyWidth]);
   const strategyMetrics = useMemo(() => {
     if (!strategyLegs.length || strategyLegs.some(x=>!(x.premium>0)) || !(lotSize>0)) return null;
     const netDebit = strategyLegs.reduce((v,x)=>v+x.side*x.premium,0);
