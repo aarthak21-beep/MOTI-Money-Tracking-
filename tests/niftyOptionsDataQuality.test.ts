@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { hasCompleteOiValues, hasCompleteOiAndChangeValues, normalizeIvPercent } from '../src/utils/niftyOptionsDataQuality';
+import { hasCompleteOiValues, hasCompleteOiAndChangeValues, normalizeIvPercent, hasMinimumPairedStrikeCoverage } from '../src/utils/niftyOptionsDataQuality';
 
 test('OI-derived levels remain available when only Change in OI is missing', () => {
   const rows = [{ dataQuality: { oi: true, changeOi: false, volume: true } }];
@@ -31,4 +31,15 @@ test('normalizes fractional and percentage IV consistently', () => {
   assert.equal(normalizeIvPercent(20), 20);
   assert.equal(normalizeIvPercent(0), 0);
   assert.equal(normalizeIvPercent('missing'), 0);
+});
+
+test('requires at least five paired CE/PE strikes for chain-wide analysis', () => {
+  const fourPairs = Array.from({ length: 4 }, (_, i) => [
+    { strike: 25000 + i * 50, type: 'CE' as const },
+    { strike: 25000 + i * 50, type: 'PE' as const },
+  ]).flat();
+  const fivePairs = [...fourPairs, { strike: 25200, type: 'CE' as const }, { strike: 25200, type: 'PE' as const }];
+  assert.equal(hasMinimumPairedStrikeCoverage(fourPairs), false);
+  assert.equal(hasMinimumPairedStrikeCoverage(fivePairs), true);
+  assert.equal(hasMinimumPairedStrikeCoverage(fivePairs.filter(row => row.type === 'CE')), false);
 });
