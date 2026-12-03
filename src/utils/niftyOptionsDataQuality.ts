@@ -2,11 +2,13 @@ export type NiftyDataQualityRow = {
   dataQuality?: { oi: boolean; changeOi: boolean; volume: boolean };
 };
 
+// Missing quality metadata is unknown, not proof of completeness. Older saved rows
+// must be re-imported from CSV before they can qualify for OI-based trade decisions.
 export const hasCompleteOiValues = (rows: NiftyDataQualityRow[], mixedSnapshot = false): boolean =>
-  rows.length > 0 && !mixedSnapshot && rows.every(row => !row.dataQuality || row.dataQuality.oi);
+  rows.length > 0 && !mixedSnapshot && rows.every(row => row.dataQuality?.oi === true);
 
 export const hasCompleteOiAndChangeValues = (rows: NiftyDataQualityRow[], mixedSnapshot = false): boolean =>
-  rows.length > 0 && !mixedSnapshot && rows.every(row => !row.dataQuality || (row.dataQuality.oi && row.dataQuality.changeOi));
+  rows.length > 0 && !mixedSnapshot && rows.every(row => row.dataQuality?.oi === true && row.dataQuality?.changeOi === true);
 
 export const normalizeIvPercent = (value: unknown): number => {
   const iv = Number(value);
