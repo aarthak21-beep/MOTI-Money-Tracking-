@@ -780,6 +780,43 @@ export const NiftyOptionsScannerView: React.FC = () => {
         signal
       }];
     }).sort((a, b) => Math.abs(b.oiDelta) - Math.abs(a.oiDelta));
+    // Historical IV percentile and unusual-volume checks use only archived CSV snapshots.
+    const historicalSnapshots = history.filter(snapshot => snapshot.date < (expiryRows[0]?.sourceUpdatedAt ? new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(expiryRows[0].sourceUpdatedAt)) : todayKey) && snapshot.rows.some(row => row.expiry === expiry)).slice(-20);
+    const currentIvValues = expiryRows.map(row => normalizeIvPercent(row.iv)).filter(value => value >= 5 && value <= 100);
+    const currentAvgIv = currentIvValues.length ? currentIvValues.reduce((sum, value) => sum + value, 0) / currentIvValues.length : 0;
+    const historicalIvAverages = historicalSnapshots.map(snapshot => {
+      const values = snapshot.rows.filter(row => row.expiry === expiry).map(row => normalizeIvPercent(row.iv)).filter(value => value >= 5 && value <= 100);
+      return values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : 0;
+    }).filter(value => value > 0);
+    const ivPercentile = historicalIvAverages.length >= 5 && currentAvgIv > 0
+      ? Math.round(historicalIvAverages.filter(value => value <= currentAvgIv).length / historicalIvAverages.length * 100)
+      : null;
+    const historicalVolumeByContract = new Map<string, number[]>();
+    historicalSnapshots.forEach(snapshot => snapshot.rows.filter(row => row.expiry === expiry).forEach(row => {
+      const key = `${row.strike}-${row.type}`;
+      const values = historicalVolumeByContract.get(key) || [];
+      if (Number(row.volume) > 0) values.push(Number(row.volume));
+      historicalVolumeByContract.set(key, values);
+    }));
+    const unusualVolumeCount = historicalSnapshots.length >= 3 ? expiryRows.filter(row => {
+      const values = (historicalVolumeByContract.get(`${row.strike}-${row.type}`) || []).slice().sort((a, b) => a - b);
+      if (!values.length || !(row.volume > 0)) return false;
+      const median = values[Math.floor(values.length / 2)];
+      return median > 0 && row.volume >= median * 2;
+    }).length : null;
+    const painByStrike = expiryRows.reduce((map, row) => {
+      const item = map.get(row.strike) || { ceOi: 0, peOi: 0 };
+      if (row.type === 'CE') item.ceOi += Math.max(0, row.oi); else item.peOi += Math.max(0, row.oi);
+      map.set(row.strike, item);
+      return map;
+    }, new Map<number, { ceOi: number; peOi: number }>());
+    const painStrikes = Array.from(painByStrike.keys()).sort((a, b) => a - b);
+    const maxPainStrike = painStrikes.length >= 5 && expiryAnalytics.oiValuesComplete
+      ? painStrikes.map(settlement => ({ strike: settlement, pain: painStrikes.reduce((total, strike) => {
+          const oi = painByStrike.get(strike)!;
+          return total + Math.max(0, settlement - strike) * oi.ceOi + Math.max(0, strike - settlement) * oi.peOi;
+        }, 0) })).sort((a, b) => a.pain - b.pain)[0]?.strike || null
+      : null;
     const qualified = ranked.filter(option => option.decision === 'BUY');
     const best = qualified.find(option => overallMarketDirection.bias === bias) || null;
     let reason = '';
@@ -791,8 +828,8 @@ export const NiftyOptionsScannerView: React.FC = () => {
     else if (bias === 'NEUTRAL' || bias === 'WAIT') reason = 'या expiry मध्ये स्पष्ट bullish / bearish OI-PCR direction नाही.';
     else if (!qualified.length) reason = 'Volume, spread, IV, price + OI momentum आणि score चे सर्व निकष पूर्ण नाहीत.';
     else if (!best) reason = 'या expiry चा signal overall market direction शी जुळत नाही.';
-    return { expiry, verdict: best ? 'TRADE' as const : 'NO TRADE' as const, best, reason, bias, pcr: expiryAnalytics.pcr, ceOi, peOi, ceChange, peChange, support: expiryAnalytics.support?.strike, resistance: expiryAnalytics.resistance?.strike, momentum: expiryAnalytics.buildup, momentumRows, candidateCount: qualified.length };
-  }), [allExpiryAnalytics, analyticsRows, previousCsvRows, lotSize, overallMarketDirection]);
+    return { expiry, verdict: best ? 'TRADE' as const : 'NO TRADE' as const, best, reason, bias, pcr: expiryAnalytics.pcr, ceOi, peOi, ceChange, peChange, support: expiryAnalytics.support?.strike, resistance: expiryAnalytics.resistance?.strike, momentum: expiryAnalytics.buildup, momentumRows, candidateCount: qualified.length, maxPainStrike, currentAvgIv, ivPercentile, historicalIvDays: historicalIvAverages.length, unusualVolumeCount, volumeHistoryDays: historicalSnapshots.length };
+  }), [allExpiryAnalytics, analyticsRows, previousCsvRows, lotSize, overallMarketDirection, history, todayKey]);
   const selectedExpiryAnalytics = allExpiryAnalytics.find(x => x.expiry === selectedExpiry);
   // Final verdict combines market-wide pulse, selected-expiry OI/PCR, prior-day
   // contract momentum, volume, spread, IV and data integrity. CSV only.
@@ -1289,6 +1326,9 @@ export const NiftyOptionsScannerView: React.FC = () => {
         {allExpiryTradeReports.map(report => <div key={report.expiry} className={'rounded-xl border p-3 ' + (report.verdict === 'TRADE' ? 'border-emerald-300/40 bg-emerald-300/5' : 'border-amber-300/30 bg-amber-300/5')}>
           <div className="flex flex-wrap items-center justify-between gap-2"><div><p className="text-[10px] text-slate-400">Expiry</p><h3 className="text-base font-black text-white">{report.expiry}</h3></div><span className={'rounded-lg px-3 py-2 text-xs font-black ' + (report.verdict === 'TRADE' ? 'bg-emerald-300/15 text-emerald-200' : 'bg-amber-300/15 text-amber-200')}>{report.verdict}</span></div>
           <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+            <div className="rounded-lg bg-[#080f1b] p-2"><p className="text-[9px] text-slate-400">Max Pain</p><p className="text-xs font-bold text-white">{report.maxPainStrike ? fmt(report.maxPainStrike) : 'Insufficient OI'}</p></div>
+            <div className="rounded-lg bg-[#080f1b] p-2"><p className="text-[9px] text-slate-400">IV Percentile · history</p><p className="text-xs font-bold text-white">{report.ivPercentile !== null ? report.ivPercentile + '%' : 'Need 5+ days'}</p><p className="text-[9px] text-slate-500">Avg IV {report.currentAvgIv ? report.currentAvgIv.toFixed(2) + '%' : '—'}</p></div>
+            <div className="rounded-lg bg-[#080f1b] p-2"><p className="text-[9px] text-slate-400">Unusual Volume</p><p className="text-xs font-bold text-white">{report.unusualVolumeCount !== null ? report.unusualVolumeCount + ' contracts' : 'Need 3+ days'}</p></div>
             <div className="rounded-lg bg-[#080f1b] p-2"><p className="text-[9px] text-slate-400">Expiry Bias</p><p className="text-xs font-bold text-white">{report.bias}</p></div>
             <div className="rounded-lg bg-[#080f1b] p-2"><p className="text-[9px] text-slate-400">PCR</p><p className="text-xs font-bold text-white">{report.pcr ? report.pcr.toFixed(2) : '—'}</p></div>
             <div className="rounded-lg bg-[#080f1b] p-2"><p className="text-[9px] text-slate-400">CE / PE OI</p><p className="text-[10px] font-bold text-white">{fmt(report.ceOi)} / {fmt(report.peOi)}</p></div>
