@@ -535,7 +535,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
   const priorByContract = useMemo(() => new Map(dailyComparisonRows.map(r => [`${r.strike}-${r.type}`, r])), [dailyComparisonRows]);
   const priceOiSignals = useMemo(() => chain.map(r => {
     const old = r.source === 'CSV IMPORT' ? priorByContract.get(`${r.strike}-${r.type}`) : undefined;
-    if (hasMixedCsvSnapshots(chain) || !hasMinimumPairedStrikeCoverage(chain) || !(r.ltp > 0) || !old || !(old.ltp > 0) || !(old.oi >= 0)) {
+    if (hasMixedCsvSnapshots(chain) || !hasMinimumPairedStrikeCoverage(chain) || !hasMinimumPairedStrikeCoverage(dailyComparisonRows) || !(r.ltp > 0) || !old || !(old.ltp > 0) || !(old.oi >= 0)) {
       return { ...r, signal: 'INSUFFICIENT HISTORY', signalType: 'neutral', oldLtp: undefined as number | undefined, oldOi: undefined as number | undefined, priceChangePct: undefined as number | undefined, oiDeltaSinceSnapshot: undefined as number | undefined, oiChangePct: undefined as number | undefined, strength: 'UNCONFIRMED', strengthScore: 0, volumeConfirmed: false, volumeDelta: 0, medianVolume: 0, confidence: 'PRIOR DAY CSV REQUIRED' };
     }
     const priceUp = r.ltp > old.ltp; const priceDown = r.ltp < old.ltp;
@@ -657,12 +657,13 @@ export const NiftyOptionsScannerView: React.FC = () => {
     const oldMap=new Map(previousRows.filter(r => !r.dataQuality || (r.dataQuality.oi && r.dataQuality.changeOi)).map(r=>[`${r.strike}-${r.type}`,r]));
     const buildup={long:0,short:0,covering:0,unwinding:0};
     if(previousRows.length && !mixedSnapshot && hasMinimumPairedStrikeCoverage(expiryRows) && hasMinimumPairedStrikeCoverage(previousRows))expiryRows.forEach(r=>{const old=oldMap.get(`${r.strike}-${r.type}`);if(!old)return;const up=r.ltp>old.ltp,down=r.ltp<old.ltp,oiUp=r.oi>old.oi,oiDown=r.oi<old.oi;if(up&&oiUp)buildup.long++;else if(down&&oiUp)buildup.short++;else if(up&&oiDown)buildup.covering++;else if(down&&oiDown)buildup.unwinding++;});
-    const oldCe=previousRows.filter(r=>r.type==='CE').reduce((v,r)=>v+r.oi,0),oldPe=previousRows.filter(r=>r.type==='PE').reduce((v,r)=>v+r.oi,0);
-    const previousPcr=oldCe?oldPe/oldCe:0,pcrTrend=oiValuesComplete&&previousPcr?(pcr>previousPcr?'UP':pcr<previousPcr?'DOWN':'FLAT'):oiValuesComplete?'NO PRIOR DAY CSV':'DATA INCOMPLETE';
+    const previousCoverageComplete = hasMinimumPairedStrikeCoverage(previousRows);
+    const oldCe=previousCoverageComplete?previousRows.filter(r=>r.type==='CE').reduce((v,r)=>v+r.oi,0):0,oldPe=previousCoverageComplete?previousRows.filter(r=>r.type==='PE').reduce((v,r)=>v+r.oi,0):0;
+    const previousPcr=oldCe?oldPe/oldCe:0,pcrTrend=!oiValuesComplete?'DATA INCOMPLETE':!previousRows.length?'NO PRIOR DAY CSV':!previousCoverageComplete?'PREVIOUS CSV INCOMPLETE':previousPcr?(pcr>previousPcr?'UP':pcr<previousPcr?'DOWN':'FLAT'):'NO PRIOR DAY CSV';
     const bias=!oiDataComplete?'NEUTRAL':pcr>=1.1&&peChange>ceChange?'BULLISH':pcr<=0.9&&ceChange>peChange?'BEARISH':'NEUTRAL';
     const heatmap=oiValuesComplete?strikes.filter(x=>x.ceOi>0||x.peOi>0).sort((a,b)=>(b.ceOi+b.peOi)-(a.ceOi+a.peOi)).slice(0,12).sort((a,b)=>a.strike-b.strike):[];
     const changeHeatmap=oiDataComplete?strikes.filter(x=>x.ceChange!==0||x.peChange!==0).sort((a,b)=>(Math.abs(b.ceChange)+Math.abs(b.peChange))-(Math.abs(a.ceChange)+Math.abs(a.peChange))).slice(0,12).sort((a,b)=>a.strike-b.strike):[];
-    return {expiry,spot,ceOi,peOi,ceChange,peChange,pcr,previousPcr,pcrTrend,resistance,support,buildup,hasPrevious:Boolean(previousRows.length),rowCount:expiryRows.length,bias,oiValuesComplete,oiDataComplete,heatmap,changeHeatmap};
+    return {expiry,spot,ceOi,peOi,ceChange,peChange,pcr,previousPcr,pcrTrend,resistance,support,buildup,hasPrevious:previousCoverageComplete,rowCount:expiryRows.length,bias,oiValuesComplete,oiDataComplete,heatmap,changeHeatmap};
   }).filter(x=>x.rowCount>0),[expiries,analyticsRows,previousCsvRows]);
   // Market Pulse uses only the five nearest eligible expiries; distant contracts
   // with negligible OI must not distort the combined PCR / directional read.
@@ -684,7 +685,9 @@ export const NiftyOptionsScannerView: React.FC = () => {
   const momentumAlerts = useMemo(() => {
     if (hasMixedCsvSnapshots(chain) || !hasMinimumPairedStrikeCoverage(chain)) return [];
     return (selectedExpiry ? [selectedExpiry] : []).flatMap(expiry => {
-      const oldMap = new Map(previousCsvRows.filter(r => r.expiry === expiry && r.ltp > 0 && (!r.dataQuality || (r.dataQuality.oi && r.dataQuality.changeOi))).map(r => [`${r.strike}-${r.type}`, r]));
+      const priorExpiryRows = previousCsvRows.filter(r => r.expiry === expiry);
+      if (!hasMinimumPairedStrikeCoverage(priorExpiryRows)) return [];
+      const oldMap = new Map(priorExpiryRows.filter(r => r.ltp > 0 && (!r.dataQuality || (r.dataQuality.oi && r.dataQuality.changeOi))).map(r => [`${r.strike}-${r.type}`, r]));
       return analyticsRows.filter(r => r.expiry === expiry && r.ltp > 0 && (!r.dataQuality || (r.dataQuality.oi && r.dataQuality.changeOi))).flatMap(r => {
         const old = oldMap.get(`${r.strike}-${r.type}`);
         if (!old) return [];
