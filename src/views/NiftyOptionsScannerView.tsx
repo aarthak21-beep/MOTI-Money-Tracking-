@@ -18,7 +18,7 @@ const hasMixedCsvSnapshots = (rows: OptionRow[]) => {
   const times = rows.map(row => row.sourceUpdatedAt ? new Date(row.sourceUpdatedAt).getTime() : 0).filter(time => Number.isFinite(time) && time > 0);
   return times.length > 1 && Math.max(...times) - Math.min(...times) > CSV_SNAPSHOT_MIX_MAX_AGE_MS;
 };
-type DailySnapshot = { date: string; expiry?: string; spot: number; updatedAt?: string | null; mixedUploads?: boolean; source?: 'FYERS LIVE' | 'FYERS EOD' | 'CSV IMPORT'; rows: Array<{ expiry: string; strike: number; type: 'CE' | 'PE'; ltp: number; oi: number; changeOi?: number; volume?: number; dataQuality?: { oi: boolean; changeOi: boolean; volume: boolean }; iv?: number; bid?: number; ask?: number }> };
+type DailySnapshot = { date: string; expiry?: string; spot: number; spotSource?: OptionRow['spotSource']; updatedAt?: string | null; mixedUploads?: boolean; source?: 'FYERS LIVE' | 'FYERS EOD' | 'CSV IMPORT'; rows: Array<{ expiry: string; strike: number; type: 'CE' | 'PE'; ltp: number; oi: number; changeOi?: number; volume?: number; dataQuality?: { oi: boolean; changeOi: boolean; volume: boolean }; iv?: number; bid?: number; ask?: number }> };
 const normalize = (v: string) => v.toLowerCase().replace(/[^a-z0-9]/g, '');
 const hasNumericCell = (v?: string) => { if (v == null || !v.trim() || ['-', '—'].includes(v.trim())) return false; const raw = v.replace(/[,₹%\s]/g, '').trim(); const normalized = /^\(.*\)$/.test(raw) ? raw.slice(1, -1) : raw; return Number.isFinite(Number(normalized)); };
 const number = (v?: string) => {
@@ -747,10 +747,11 @@ export const NiftyOptionsScannerView: React.FC = () => {
         }
         const expirySpot = eligibleParsed.find(row => row.expiry === expiry && row.spot > 0)?.spot
           || sameDaySnapshot?.spot || eligibleParsed[0]?.spot || 0;
+        const expirySpotSource = eligibleParsed.find(row => row.expiry === expiry)?.spotSource || sameDaySnapshot?.spotSource || eligibleParsed[0]?.spotSource || 'OLD DATA';
         const uploadedKeys = new Set(eligibleParsed.filter(row => row.expiry === expiry).map(row => `${row.strike}|${row.type}`));
         const mixedUploads = Array.from(expiryRows.keys()).some(key => !uploadedKeys.has(key));
         await saveNiftyOptionsSnapshot({
-          date: snapshotDate, expiry, spot: expirySpot, source: 'CSV IMPORT', updatedAt: csvTimestamp, mixedUploads,
+          date: snapshotDate, expiry, spot: expirySpot, spotSource: expirySpotSource, source: 'CSV IMPORT', updatedAt: csvTimestamp, mixedUploads,
           rows: Array.from(expiryRows.values())
         } satisfies DailySnapshot);
       }
