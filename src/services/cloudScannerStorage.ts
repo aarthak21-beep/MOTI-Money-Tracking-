@@ -35,7 +35,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 
 export const loadScannerData = async <T,>(scanner: string): Promise<T | null> => {
   if (scanner === 'nifty-options') {
-    const result = await request<{ snapshots: Array<{ date: string; expiry?: string; spot: number; source?: string; updatedAt?: string | null; mixedUploads?: boolean; rows: Array<Record<string, unknown>> }> }>('/api/nifty-options/history');
+    const result = await request<{ snapshots: Array<{ date: string; expiry?: string; spot: number; spotSource?: string; source?: string; updatedAt?: string | null; mixedUploads?: boolean; rows: Array<Record<string, unknown>> }> }>('/api/nifty-options/history');
     const latestByExpiry = new Map<string, { date: string; expiry: string; spot: number; updatedAt?: string | null; mixedUploads?: boolean; rows: Array<Record<string, unknown>> }>();
     for (const snapshot of result.snapshots || []) {
       if (snapshot.source !== 'CSV IMPORT') continue;
@@ -48,6 +48,7 @@ export const loadScannerData = async <T,>(scanner: string): Promise<T | null> =>
       ...row,
       expiry: String(row.expiry || snapshot.expiry),
       spot: Number(snapshot.spot || 0),
+      spotSource: String(snapshot.spotSource || row.spotSource || 'OLD DATA'),
       source: 'CSV IMPORT',
       sourceUpdatedAt: snapshot.updatedAt || new Date(snapshot.date + 'T15:40:00+05:30').toISOString(),
       mixedSnapshot: Boolean(snapshot.mixedUploads)
