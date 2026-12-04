@@ -140,7 +140,10 @@ export const WeeklyStrongStocksView: React.FC = () => {
       const score = (breakout ? 35 : 0) + Math.min(25, Math.max(0, ((weeklyChange ?? 0) / 5) * 25)) + Math.min(25, Math.max(0, (((volumeRatio ?? 0) - 1) / 1) * 25)) + (nearHigh ? 15 : 0);
       result.push({ symbol, close: latest.close, weeklyOpen: latest.open, weeklyHigh: latest.high, weeklyLow: latest.low, weeklyChange, volumeRatio, breakout, deliveryPct, status: strong ? 'STRONG' : watch ? 'WATCH' : 'AVOID', score: Math.round(score), week: latest.week, newStrong, candlePattern });
     });
-    return result.sort((a,b) => b.score - a.score || a.symbol.localeCompare(b.symbol));
+    const statusPriority: Record<WeeklyStock['status'], number> = { STRONG: 0, WATCH: 1, AVOID: 2 };
+    // Show STRONG stocks first; within each status, rank the highest weekly % gain first.
+    return result.sort((a,b) => statusPriority[a.status] - statusPriority[b.status] ||
+      (b.weeklyChange ?? -Infinity) - (a.weeklyChange ?? -Infinity) || b.score - a.score || a.symbol.localeCompare(b.symbol));
   }, [rows]);
   const visible = stocks.filter(s => (filter === 'ALL' || (filter === 'DOJI' || filter === 'SPINNING TOP' ? s.candlePattern === filter : s.status === filter)) && s.symbol.includes(query.trim().toUpperCase()));
   const badge = (status: WeeklyStock['status']) => status === 'STRONG' ? 'bg-emerald-400/10 text-emerald-300 border-emerald-300/20' : status === 'WATCH' ? 'bg-amber-400/10 text-amber-300 border-amber-300/20' : 'bg-slate-500/10 text-slate-400 border-slate-500/20';
