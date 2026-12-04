@@ -184,8 +184,9 @@ const parseBhavcopy = (text: string, date: string): DailyRow[] => {
   const closeCol = idx('clspric', 'closeprice', 'close');
   const prevCol = idx('prvsclsgpric', 'prevclose');
   const volumeCol = idx('ttltradgvol', 'ttltrdqty', 'tottrdqty', 'ttltrdqty', 'volume');
-  if ([symbolCol, seriesCol, highCol, lowCol, closeCol, prevCol, volumeCol].some(x => x < 0))
-    throw new Error('NSE Bhavcopy मध्ये Symbol/Series/High/Low/Close/Prev Close/Volume कॉलम सापडले नाहीत.');
+  if ([symbolCol, seriesCol, openCol, highCol, lowCol, closeCol, prevCol, volumeCol].some(x => x < 0))
+    throw new Error('NSE Bhavcopy मध्ये Symbol/Series/Date/Open/High/Low/Close/Prev Close/Volume कॉलम सापडले नाहीत.');
+  if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(date)) throw new Error('Bhavcopy ची trading date योग्य YYYY-MM-DD स्वरूपात नाही.');
   return lines.slice(1).flatMap(line => {
     const c = splitCsvLine(line);
     const symbol = (c[symbolCol] || '').trim().toUpperCase();
@@ -194,7 +195,7 @@ const parseBhavcopy = (text: string, date: string): DailyRow[] => {
     const close = num(c[closeCol]), prevClose = num(c[prevCol]);
     const pctChange = close !== undefined && prevClose ? ((close / prevClose) - 1) * 100 : undefined;
     return [{ date, symbol, series, open: openCol >= 0 ? num(c[openCol]) : undefined, close, prevClose, high: num(c[highCol]), low: num(c[lowCol]), volume: num(c[volumeCol]), pctChange, sources: ['bhavcopy'] }];
-  }).filter(r => r.close !== undefined && r.high !== undefined && r.low !== undefined);
+  }).filter(r => r.open !== undefined && r.close !== undefined && r.high !== undefined && r.low !== undefined && r.volume !== undefined);
 };
 
 const mergeRows = (oldRows: DailyRow[], newRows: DailyRow[]) => {
