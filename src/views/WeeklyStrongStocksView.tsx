@@ -80,6 +80,7 @@ export const WeeklyStrongStocksView: React.FC = () => {
     } finally { setLoading(false); }
   };
   useEffect(() => { void refresh(); }, []);
+  const latestStoredDate = rows.reduce((latest, row) => row.date > latest ? row.date : latest, '');
   const stocks = useMemo<WeeklyStock[]>(() => {
     const marketSessions = new Map<string, Set<string>>();
     rows.forEach(r => {
@@ -156,9 +157,10 @@ export const WeeklyStrongStocksView: React.FC = () => {
     </div>
     <section className="rounded-xl border border-emerald-300/15 bg-[#0b1421] p-4 space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div><h2 className="text-sm font-black text-white">Combined Weekly Report</h2><p className="text-[11px] text-slate-400">Swing Scanner + Smart Money Screener · Latest completed week</p></div>
+        <div><h2 className="text-sm font-black text-white">Combined Weekly Report</h2><p className="text-[11px] text-slate-400">Swing Scanner + Smart Money Screener · Latest completed week in saved data</p></div>
         <span className="rounded-md border border-emerald-300/20 bg-emerald-300/10 px-2 py-1 text-[10px] font-bold text-emerald-200">{stocks[0]?.week || '—'}</span>
       </div>
+      <p className="text-[11px] text-slate-400">Latest saved NSE EQ Bhavcopy date: <span className="font-semibold text-slate-200">{latestStoredDate || 'No data'}</span>. Refresh येथे फक्त दोन्ही scanners मधील saved data पुन्हा वाचतो; नवीन Bhavcopy आपोआप download करत नाही.</p>
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
         <div className="rounded-lg bg-white/[0.035] p-3"><p className="text-[10px] text-slate-400">Strong this week</p><p className="text-xl font-black text-emerald-300">{stocks.filter(s => s.status === 'STRONG').length}</p></div>
         <div className="rounded-lg bg-white/[0.035] p-3"><p className="text-[10px] text-slate-400">New Strong vs previous week</p><p className="text-xl font-black text-white">{stocks.filter(s => s.newStrong).length}</p></div>
