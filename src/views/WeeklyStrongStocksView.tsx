@@ -1,3 +1,4 @@
+import { ChartPatternPanel } from '../components/ChartPatternPanel/ChartPatternPanel';
 import React, { useEffect, useMemo, useState } from 'react';
 import { loadScannerData } from '../services/cloudScannerStorage';
 import { Activity, RefreshCw, Search, Info } from 'lucide-react';
@@ -129,6 +130,7 @@ export const WeeklyStrongStocksView: React.FC = () => {
   const visible = stocks.filter(s => (filter === 'ALL' || (filter === 'DOJI' || filter === 'SPINNING TOP' ? s.candlePattern === filter : s.status === filter)) && s.symbol.includes(query.trim().toUpperCase()));
   const badge = (status: WeeklyStock['status']) => status === 'STRONG' ? 'bg-emerald-400/10 text-emerald-300 border-emerald-300/20' : status === 'WATCH' ? 'bg-amber-400/10 text-amber-300 border-amber-300/20' : 'bg-slate-500/10 text-slate-400 border-slate-500/20';
   return <div className="mx-auto max-w-7xl space-y-5">
+    <ChartPatternPanel rows={rows} timeframe="weekly" title="Candlestick & Chart Formation Patterns" />
     <div className="flex flex-wrap items-start justify-between gap-3">
       <div><div className="flex items-center gap-2"><Activity className="h-5 w-5 text-emerald-300"/><h1 className="text-xl font-black text-white">Weekly Strong Stocks</h1></div>
         <p className="mt-1 text-sm text-slate-400">फक्त पूर्ण झालेल्या आठवड्यांवर आधारित shortlist. Daily signals या विभागात वापरलेले नाहीत.</p></div>
