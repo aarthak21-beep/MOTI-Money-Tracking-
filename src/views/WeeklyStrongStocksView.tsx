@@ -8,6 +8,7 @@ type StockRow = {
   close: number; prevClose?: number; volume: number; deliveryQty?: number; deliveryPct?: number; sources?: string[];
 };
 type WeekBar = { week: string; open?: number; high: number; low: number; close: number; volume: number; deliveryQty: number; deliveryVolume: number };
+type EarlyBreakoutCandidate = { symbol: string; close: number; distanceToHighPct: number; volumeRatio: number; trendUp: boolean; compression: boolean; score: number; week: string };
 type WeeklyStock = {
   symbol: string; close: number; weeklyOpen?: number; weeklyHigh: number; weeklyLow: number;
   weeklyChange?: number; volumeRatio?: number; breakout: boolean; deliveryPct?: number;
@@ -45,6 +46,7 @@ const fmt = (v?: number) => v === undefined ? '—' : v.toLocaleString('en-IN', 
 const isEtf = (symbol: string) => /(?:ETF|BEES|LIQUID|GILT|GOLD|SILVER)/i.test(symbol);
 export const WeeklyStrongStocksView: React.FC = () => {
   const [rows, setRows] = useState<StockRow[]>([]);
+  const [earlyCandidates, setEarlyCandidates] = useState<EarlyBreakoutCandidate[]>([]);
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<'ALL' | 'STRONG' | 'WATCH' | 'AVOID' | 'DOJI' | 'SPINNING TOP'>('ALL');
   const [loading, setLoading] = useState(true);
@@ -94,6 +96,7 @@ export const WeeklyStrongStocksView: React.FC = () => {
     rows.forEach(r => { const list = grouped.get(r.symbol) || []; list.push(r); grouped.set(r.symbol, list); });
     const cutoff = lastCompletedWeekStart();
     const result: WeeklyStock[] = [];
+    const early: EarlyBreakoutCandidate[] = [];
     grouped.forEach((history, symbol) => {
       if (isEtf(symbol)) return;
       const byWeek = new Map<string, StockRow[]>();
@@ -127,6 +130,23 @@ export const WeeklyStrongStocksView: React.FC = () => {
       const latest = bars[bars.length - 1];
       const previous = bars[bars.length - 2];
       const base = bars.slice(-5, -1);
+      const resistance = Math.max(...base.map(bar => bar.high));
+      const distanceToHighPct = resistance > 0 ? (resistance - latest.close) / resistance * 100 : Infinity;
+      const earlyVolumeRatio = base.reduce((sum, bar) => sum + bar.volume, 0) > 0
+        ? latest.volume / (base.reduce((sum, bar) => sum + bar.volume, 0) / 4) : 0;
+      const recentThree = bars.slice(-3);
+      const trendUp = recentThree.length === 3 && recentThree[1].high > recentThree[0].high &&
+        recentThree[2].high > recentThree[1].high && recentThree[1].low > recentThree[0].low &&
+        recentThree[2].low > recentThree[1].low;
+      const recentRange = recentThree.reduce((sum, bar) => sum + (bar.high - bar.low) / Math.max(bar.close, 0.01), 0) / 3;
+      const priorRanges = base.map(bar => (bar.high - bar.low) / Math.max(bar.close, 0.01));
+      const compression = priorRanges.length === 4 && recentRange < priorRanges.reduce((sum, value) => sum + value, 0) / 4 * 0.8;
+      const earlyScore = Math.min(35, Math.max(0, (earlyVolumeRatio - 0.8) * 35)) +
+        (trendUp ? 30 : 0) + (compression ? 20 : 0) +
+        (distanceToHighPct >= 0 && distanceToHighPct <= 1 ? 15 : distanceToHighPct <= 2 ? 10 : distanceToHighPct <= 3 ? 5 : 0);
+      if (distanceToHighPct > 0 && distanceToHighPct <= 3 && ! (latest.close > resistance) && earlyScore >= 35) {
+        early.push({ symbol, close: latest.close, distanceToHighPct, volumeRatio: earlyVolumeRatio, trendUp, compression, score: Math.round(earlyScore), week: latest.week });
+      }
       const weeklyChange = previous.close > 0 ? (latest.close / previous.close - 1) * 100 : undefined;
       const avgVolume = base.reduce((sum,b) => sum + b.volume, 0) / base.length;
       const volumeRatio = avgVolume > 0 ? latest.volume / avgVolume : undefined;
@@ -183,6 +203,7 @@ export const WeeklyStrongStocksView: React.FC = () => {
     });
     const statusPriority: Record<WeeklyStock['status'], number> = { STRONG: 0, WATCH: 1, AVOID: 2 };
     // Show STRONG stocks first; within each status, rank highest weekly % gain first.
+    setEarlyCandidates(early.sort((a, b) => b.score - a.score || a.distanceToHighPct - b.distanceToHighPct).slice(0, 30));
     return result.sort((a,b) => statusPriority[a.status] - statusPriority[b.status] ||
       (b.weeklyChange ?? -Infinity) - (a.weeklyChange ?? -Infinity) || b.score - a.score || a.symbol.localeCompare(b.symbol));
   }, [rows]);
@@ -215,6 +236,22 @@ export const WeeklyStrongStocksView: React.FC = () => {
         <p><span className="font-semibold text-emerald-200">New Strong stocks:</span> {stocks.filter(s => s.newStrong).map(s => s.symbol).join(', ') || 'या आठवड्यात नवीन Strong stock नाही.'}</p>
         <p className="text-slate-400">Previous-week comparison समान weekly breakout, 2% change, 1.2x volume आणि weekly high जवळ close या निकषांवर आहे. Delivery आकडे CSV मध्ये उपलब्ध असतील तेव्हाच मोजले जातात.</p>
       </div>
+    </section>
+    <section className="rounded-xl border border-amber-300/20 bg-[#0b1421] p-4 space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div><h2 className="text-sm font-black text-white">Early Breakout Watchlist</h2><p className="text-[11px] text-slate-400">पूर्ण झालेल्या weekly candles वर आधारित संभाव्य breakout जवळचे stocks</p></div>
+        <span className="rounded-md border border-amber-300/20 bg-amber-300/10 px-2 py-1 text-[10px] font-bold text-amber-200">{earlyCandidates.length} candidates</span>
+      </div>
+      {earlyCandidates.length ? <div className="overflow-x-auto"><table className="w-full min-w-[650px] text-left text-xs">
+        <thead className="text-slate-400"><tr>{['Symbol','Last Close','4W High पासून अंतर','Volume vs 4W avg','Trend','Compression','Early Score'].map(h => <th key={h} className="px-3 py-2">{h}</th>)}</tr></thead>
+        <tbody className="divide-y divide-white/[0.06]">{earlyCandidates.map(item => <tr key={item.symbol}>
+          <td className="px-3 py-3 font-bold text-white">{item.symbol}</td><td className="px-3 py-3 text-slate-300">{fmt(item.close)}</td>
+          <td className="px-3 py-3 text-amber-200">{item.distanceToHighPct.toFixed(1)}%</td><td className="px-3 py-3 text-slate-300">{item.volumeRatio.toFixed(2)}x</td>
+          <td className="px-3 py-3">{item.trendUp ? <span className="text-emerald-300">Higher highs/lows</span> : <span className="text-slate-500">Not confirmed</span>}</td>
+          <td className="px-3 py-3">{item.compression ? <span className="text-emerald-300">Yes</span> : <span className="text-slate-500">No</span>}</td><td className="px-3 py-3 font-bold text-amber-200">{item.score}/100</td>
+        </tr>)}</tbody>
+      </table></div> : <p className="py-5 text-center text-xs text-slate-500">सध्या निकष पूर्ण करणारा Early Breakout candidate नाही.</p>}
+      <p className="text-[10px] leading-5 text-slate-500">Score हा heuristic ranking आहे; breakout ची probability किंवा buy recommendation नाही. फक्त 3% च्या आत resistance खाली असलेले stocks दाखवले आहेत. Data source: saved NSE EQ Bhavcopy.</p>
     </section>
     <div className="flex flex-wrap gap-2">
       {(['ALL','STRONG','WATCH','AVOID','DOJI','SPINNING TOP'] as const).map(status => <button key={status} onClick={() => setFilter(status)} className={`rounded-lg border px-3 py-2 text-xs font-bold ${filter === status ? 'border-emerald-300/30 bg-emerald-300/10 text-emerald-200' : 'border-white/10 bg-white/[0.03] text-slate-400'}`}>{status === 'ALL' ? 'All Stocks' : status}{status === 'DOJI' || status === 'SPINNING TOP' ? ` (${stocks.filter(s => s.candlePattern === status).length})` : ''}</button>)}
