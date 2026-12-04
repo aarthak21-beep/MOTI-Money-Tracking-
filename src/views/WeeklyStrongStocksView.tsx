@@ -5,7 +5,7 @@ import { Activity, RefreshCw, Search, Info } from 'lucide-react';
 
 type StockRow = {
   date: string; symbol: string; series: string; open?: number; high?: number; low?: number;
-  close: number; prevClose?: number; volume: number; deliveryQty?: number; deliveryPct?: number;
+  close: number; prevClose?: number; volume: number; deliveryQty?: number; deliveryPct?: number; sources?: string[];
 };
 type WeekBar = { week: string; open?: number; high: number; low: number; close: number; volume: number; deliveryQty: number; deliveryVolume: number };
 type WeeklyStock = {
@@ -57,15 +57,16 @@ export const WeeklyStrongStocksView: React.FC = () => {
         loadScannerData<StockRow[]>('swing'),
         loadScannerData<StockRow[]>('smart-money')
       ]);
-      const validRows = (saved: StockRow[] | null | undefined) =>
+      const validRows = (saved: StockRow[] | null | undefined, source: 'swing' | 'smart-money') =>
         Array.isArray(saved) ? saved.filter(r =>
-          r && r.date && r.series === 'EQ' &&
-          Number.isFinite(r.close) && Number.isFinite(r.volume) &&
+          r && /^\\d{4}-\\d{2}-\\d{2}$/.test(r.date) && r.series === 'EQ' &&
+          (source === 'smart-money' || r.sources?.includes('bhavcopy')) &&
+          Number.isFinite(r.open) && Number.isFinite(r.close) && Number.isFinite(r.volume) &&
           Number.isFinite(r.high) && Number.isFinite(r.low)
         ) : [];
       const merged = new Map<string, StockRow>();
-      // Swing rows first, Smart Money rows second so richer delivery fields are retained when present.
-      [...validRows(swingSaved), ...validRows(smartMoneySaved)].forEach(row => {
+      // Smart Money carries delivery fields; Swing contributes rows only when explicitly tagged as Bhavcopy.
+      [...validRows(swingSaved, 'swing'), ...validRows(smartMoneySaved, 'smart-money')].forEach(row => {
         const key = row.date + '|' + row.symbol;
         const previous = merged.get(key);
         merged.set(key, previous
@@ -97,7 +98,15 @@ export const WeeklyStrongStocksView: React.FC = () => {
       const byWeek = new Map<string, StockRow[]>();
       history.forEach(r => { const key = weekStart(r.date); const list = byWeek.get(key) || []; list.push(r); byWeek.set(key, list); });
       const bars: WeekBar[] = [...byWeek.entries()]
-        .filter(([key]) => key <= cutoff && (marketSessions.get(key)?.size || 0) >= 3)
+        .filter(([key, days]) => {
+          const expectedDates = marketSessions.get(key);
+          if (key > cutoff || !expectedDates || expectedDates.size < 3 || days.length !== expectedDates.size) return false;
+          const uniqueDates = new Set(days.map(day => day.date));
+          return uniqueDates.size === expectedDates.size && days.every(day =>
+            Number.isFinite(day.open) && Number.isFinite(day.high) &&
+            Number.isFinite(day.low) && Number.isFinite(day.close) && Number.isFinite(day.volume)
+          );
+        })
         .sort(([a], [b]) => a.localeCompare(b))
         .map(([week, days]) => {
           const ordered = days.slice().sort((a,b) => a.date.localeCompare(b.date));
@@ -107,6 +116,13 @@ export const WeeklyStrongStocksView: React.FC = () => {
           return { week, open: ordered[0].open ?? ordered[0].prevClose, high: Math.max(...ordered.map(d => d.high ?? d.close)), low: Math.min(...ordered.map(d => d.low ?? d.close)), close: ordered[ordered.length-1].close, volume: ordered.reduce((sum,d) => sum + d.volume, 0), deliveryQty, deliveryVolume };
         });
       if (bars.length < 5) return;
+      // Require five consecutive completed calendar weeks; gaps must not be treated as prior weeks.
+      const lastFiveBars = bars.slice(-5);
+      for (let index = 1; index < lastFiveBars.length; index++) {
+        const previousWeek = new Date(lastFiveBars[index - 1].week + 'T00:00:00Z');
+        const currentWeek = new Date(lastFiveBars[index].week + 'T00:00:00Z');
+        if ((currentWeek.getTime() - previousWeek.getTime()) !== 7 * 24 * 60 * 60 * 1000) return;
+      }
       const latest = bars[bars.length - 1];
       const previous = bars[bars.length - 2];
       const base = bars.slice(-5, -1);
