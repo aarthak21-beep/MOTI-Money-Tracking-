@@ -114,7 +114,7 @@ const parseCsv = (raw: string): StockRow[] => {
     const close = number(c[idx.close]), volume = number(c[idx.volume]);
     const date = parseDate(c[idx.date] || '');
     const open = number(c[idx.open]), high = number(c[idx.high]), low = number(c[idx.low]);
-    if (series !== 'EQ' || !/^\\d{4}-\\d{2}-\\d{2}$/.test(date) || !/^[A-Z0-9&.-]{1,30}$/.test(symbol) ||
+    if (series !== 'EQ' || !/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(date) || !/^[A-Z0-9&.-]{1,30}$/.test(symbol) ||
       open === undefined || high === undefined || low === undefined || close === undefined || volume === undefined) continue;
     rows.push({
       date, symbol, series,
