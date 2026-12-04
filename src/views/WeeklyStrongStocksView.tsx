@@ -20,10 +20,24 @@ const weekStart = (value: string) => {
   return d.toISOString().slice(0, 10);
 };
 const lastCompletedWeekStart = () => {
-  const d = new Date();
-  const day = d.getDay();
-  d.setDate(d.getDate() - ((day + 6) % 7) + (day === 0 || day === 6 ? 7 : 0));
-  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  // NSE week is treated as complete after Friday's 15:30 IST close.
+  // On Saturday/Sunday the most recent Monday-Friday week is complete;
+  // Monday-Thursday still use the preceding week.
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit',
+    weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
+  }).formatToParts(new Date());
+  const get = (type: string) => parts.find(part => part.type === type)?.value ?? '';
+  const weekday = get('weekday');
+  const hour = Number(get('hour'));
+  const minute = Number(get('minute'));
+  const currentWeekIsComplete = weekday === 'Sat' || weekday === 'Sun' ||
+    (weekday === 'Fri' && (hour > 15 || (hour === 15 && minute >= 30)));
+  const [year, month, day] = [Number(get('year')), Number(get('month')), Number(get('day'))];
+  const d = new Date(Date.UTC(year, month - 1, day));
+  const daysSinceMonday = (d.getUTCDay() + 6) % 7;
+  d.setUTCDate(d.getUTCDate() - daysSinceMonday + (currentWeekIsComplete ? 0 : -7));
+  return d.toISOString().slice(0, 10);
 };
 const pct = (v?: number) => v === undefined ? '—' : (v > 0 ? '+' : '') + v.toFixed(1) + '%';
 const fmt = (v?: number) => v === undefined ? '—' : v.toLocaleString('en-IN', { maximumFractionDigits: 2 });
@@ -82,7 +96,7 @@ export const WeeklyStrongStocksView: React.FC = () => {
       const byWeek = new Map<string, StockRow[]>();
       history.forEach(r => { const key = weekStart(r.date); const list = byWeek.get(key) || []; list.push(r); byWeek.set(key, list); });
       const bars: WeekBar[] = [...byWeek.entries()]
-        .filter(([key]) => key < cutoff && (marketSessions.get(key)?.size || 0) >= 3)
+        .filter(([key]) => key <= cutoff && (marketSessions.get(key)?.size || 0) >= 3)
         .sort(([a], [b]) => a.localeCompare(b))
         .map(([week, days]) => {
           const ordered = days.slice().sort((a,b) => a.date.localeCompare(b.date));
