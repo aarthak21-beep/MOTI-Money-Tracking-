@@ -59,7 +59,7 @@ export const WeeklyStrongStocksView: React.FC = () => {
       ]);
       const validRows = (saved: StockRow[] | null | undefined, source: 'swing' | 'smart-money') =>
         Array.isArray(saved) ? saved.filter(r =>
-          r && /^\\d{4}-\\d{2}-\\d{2}$/.test(r.date) && r.series === 'EQ' &&
+          r && /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(r.date) && r.series === 'EQ' &&
           (source === 'smart-money' || r.sources?.includes('bhavcopy')) &&
           Number.isFinite(r.open) && Number.isFinite(r.close) && Number.isFinite(r.volume) &&
           Number.isFinite(r.high) && Number.isFinite(r.low)
