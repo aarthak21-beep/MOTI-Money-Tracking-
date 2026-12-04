@@ -12,6 +12,7 @@ type WeeklyStock = {
   symbol: string; close: number; weeklyOpen?: number; weeklyHigh: number; weeklyLow: number;
   weeklyChange?: number; volumeRatio?: number; breakout: boolean; deliveryPct?: number;
   status: 'STRONG' | 'WATCH' | 'AVOID'; score: number; week: string; newStrong: boolean;
+  breakoutQuality: 'EXCELLENT' | 'STRONG' | 'WEAK' | 'NO BREAKOUT'; consecutiveStrongWeeks: number; relativeStrengthPct?: number;
   candlePattern: 'DOJI' | 'SPINNING TOP' | '—';
 };
 const weekStart = (value: string) => {
@@ -154,10 +155,31 @@ export const WeeklyStrongStocksView: React.FC = () => {
       const newStrong = strong && !wasStrong;
       const watch = !strong && (breakout || ((weeklyChange ?? -100) >= 1 && (volumeRatio ?? 0) >= 1.0 && nearHigh));
       const score = (breakout ? 35 : 0) + Math.min(25, Math.max(0, ((weeklyChange ?? 0) / 5) * 25)) + Math.min(25, Math.max(0, (((volumeRatio ?? 0) - 1) / 1) * 25)) + (nearHigh ? 15 : 0);
-      result.push({ symbol, close: latest.close, weeklyOpen: latest.open, weeklyHigh: latest.high, weeklyLow: latest.low, weeklyChange, volumeRatio, breakout, deliveryPct, status: strong ? 'STRONG' : watch ? 'WATCH' : 'AVOID', score: Math.round(score), week: latest.week, newStrong, candlePattern });
+      const breakoutQuality: WeeklyStock['breakoutQuality'] = !breakout ? 'NO BREAKOUT'
+        : (weeklyChange ?? 0) >= 3 && (volumeRatio ?? 0) >= 1.5 && nearHigh ? 'EXCELLENT'
+        : strong ? 'STRONG' : 'WEAK';
+      // Count consecutive completed weeks that independently meet the existing STRONG rule.
+      let consecutiveStrongWeeks = 0;
+      for (let end = bars.length - 1; end >= 4; end--) {
+        const current = bars[end], prior = bars.slice(end - 4, end);
+        const priorAverage = prior.reduce((sum, b) => sum + b.volume, 0) / 4;
+        const change = prior[3].close > 0 ? (current.close / prior[3].close - 1) * 100 : -Infinity;
+        const volRatio = priorAverage > 0 ? current.volume / priorAverage : 0;
+        const isBreakout = current.close > Math.max(...prior.map(b => b.high));
+        const closesNearHigh = current.high > 0 && current.close >= current.high * 0.97;
+        if (!(isBreakout && change >= 2 && volRatio >= 1.2 && closesNearHigh)) break;
+        consecutiveStrongWeeks++;
+      }
+      result.push({ symbol, close: latest.close, weeklyOpen: latest.open, weeklyHigh: latest.high, weeklyLow: latest.low, weeklyChange, volumeRatio, breakout, deliveryPct, status: strong ? 'STRONG' : watch ? 'WATCH' : 'AVOID', score: Math.round(score), week: latest.week, newStrong, breakoutQuality, consecutiveStrongWeeks, candlePattern });
+    });
+    // Cross-sectional relative strength: percentile rank of weekly return within this saved stock universe.
+    const ranked = [...result].sort((a, b) => (a.weeklyChange ?? -Infinity) - (b.weeklyChange ?? -Infinity));
+    result.forEach(stock => {
+      const rank = ranked.findIndex(item => item.symbol === stock.symbol);
+      stock.relativeStrengthPct = ranked.length <= 1 ? 100 : Math.round(rank / (ranked.length - 1) * 100);
     });
     const statusPriority: Record<WeeklyStock['status'], number> = { STRONG: 0, WATCH: 1, AVOID: 2 };
-    // Show STRONG stocks first; within each status, rank the highest weekly % gain first.
+    // Show STRONG stocks first; within each status, rank highest weekly % gain first.
     return result.sort((a,b) => statusPriority[a.status] - statusPriority[b.status] ||
       (b.weeklyChange ?? -Infinity) - (a.weeklyChange ?? -Infinity) || b.score - a.score || a.symbol.localeCompare(b.symbol));
   }, [rows]);
@@ -197,15 +219,15 @@ export const WeeklyStrongStocksView: React.FC = () => {
     </div>
     <div className="overflow-hidden rounded-xl border border-white/10 bg-[#0b1421]">
       <div className="overflow-x-auto"><table className="min-w-[1050px] w-full text-left text-xs">
-        <thead className="bg-white/[0.04] text-slate-400"><tr>{['Symbol','Last complete week','Weekly O','Weekly H','Weekly L','Weekly C','Candle Pattern','Weekly Change','4W Breakout','Volume vs 4W avg','Delivery %','Status'].map(h => <th key={h} className="whitespace-nowrap px-3 py-3 font-semibold">{h}</th>)}</tr></thead>
+        <thead className="bg-white/[0.04] text-slate-400"><tr>{['Symbol','Last complete week','Weekly O','Weekly H','Weekly L','Weekly C','Candle Pattern','Weekly Change','4W Breakout','Breakout Quality','Strong Weeks','Universe RS','Volume vs 4W avg','Delivery %','Status'].map(h => <th key={h} className="whitespace-nowrap px-3 py-3 font-semibold">{h}</th>)}</tr></thead>
         <tbody className="divide-y divide-white/[0.06]">{visible.map(s => <tr key={s.symbol} className="hover:bg-white/[0.025]">
-          <td className="px-3 py-3 font-bold text-white">{s.symbol}</td><td className="px-3 py-3 text-slate-400">{s.week}</td><td className="px-3 py-3 text-slate-300">{fmt(s.weeklyOpen)}</td><td className="px-3 py-3 text-slate-300">{fmt(s.weeklyHigh)}</td><td className="px-3 py-3 text-slate-300">{fmt(s.weeklyLow)}</td><td className="px-3 py-3 font-semibold text-white">{fmt(s.close)}</td><td className={`px-3 py-3 font-semibold ${s.candlePattern === 'DOJI' ? 'text-amber-300' : s.candlePattern === 'SPINNING TOP' ? 'text-sky-300' : 'text-slate-500'}`}>{s.candlePattern}</td><td className={`px-3 py-3 font-semibold ${(s.weeklyChange ?? 0) >= 0 ? 'text-emerald-300' : 'text-rose-300'}`}>{pct(s.weeklyChange)}</td><td className="px-3 py-3">{s.breakout ? <span className="text-emerald-300">Yes</span> : <span className="text-slate-500">No</span>}</td><td className="px-3 py-3 text-slate-300">{s.volumeRatio === undefined ? '—' : s.volumeRatio.toFixed(2) + 'x'}</td><td className="px-3 py-3 text-slate-300">{s.deliveryPct === undefined ? '—' : s.deliveryPct.toFixed(1) + '%'}</td><td className="px-3 py-3"><span className={`rounded-md border px-2 py-1 text-[10px] font-bold ${badge(s.status)}`}>{s.status}</span></td>
+          <td className="px-3 py-3 font-bold text-white">{s.symbol}</td><td className="px-3 py-3 text-slate-400">{s.week}</td><td className="px-3 py-3 text-slate-300">{fmt(s.weeklyOpen)}</td><td className="px-3 py-3 text-slate-300">{fmt(s.weeklyHigh)}</td><td className="px-3 py-3 text-slate-300">{fmt(s.weeklyLow)}</td><td className="px-3 py-3 font-semibold text-white">{fmt(s.close)}</td><td className={`px-3 py-3 font-semibold ${s.candlePattern === 'DOJI' ? 'text-amber-300' : s.candlePattern === 'SPINNING TOP' ? 'text-sky-300' : 'text-slate-500'}`}>{s.candlePattern}</td><td className={`px-3 py-3 font-semibold ${(s.weeklyChange ?? 0) >= 0 ? 'text-emerald-300' : 'text-rose-300'}`}>{pct(s.weeklyChange)}</td><td className="px-3 py-3">{s.breakout ? <span className="text-emerald-300">Yes</span> : <span className="text-slate-500">No</span>}</td><td className="px-3 py-3 font-semibold"><span className={s.breakoutQuality === 'EXCELLENT' ? 'text-emerald-300' : s.breakoutQuality === 'STRONG' ? 'text-sky-300' : s.breakoutQuality === 'WEAK' ? 'text-amber-300' : 'text-slate-500'}>{s.breakoutQuality}</span></td><td className="px-3 py-3 text-slate-200">{s.consecutiveStrongWeeks}</td><td className="px-3 py-3 text-slate-300">{s.relativeStrengthPct === undefined ? '—' : s.relativeStrengthPct + 'th pct'}</td><td className="px-3 py-3 text-slate-300">{s.volumeRatio === undefined ? '—' : s.volumeRatio.toFixed(2) + 'x'}</td><td className="px-3 py-3 text-slate-300">{s.deliveryPct === undefined ? '—' : s.deliveryPct.toFixed(1) + '%'}</td><td className="px-3 py-3"><span className={`rounded-md border px-2 py-1 text-[10px] font-bold ${badge(s.status)}`}>{s.status}</span></td>
         </tr>)}</tbody>
       </table></div>
       {!loading && !error && visible.length === 0 && <div className="p-8 text-center text-sm text-slate-500">या filter साठी weekly stock उपलब्ध नाही. Smart Money Screener मध्ये पुरेसा NSE Bhavcopy history upload झाला आहे का तपासा.</div>}
     </div>
     <div className="rounded-xl border border-sky-300/15 bg-sky-300/[0.04] p-3 text-xs leading-6 text-slate-300"><div className="mb-1 flex items-center gap-2 font-bold text-sky-200"><Info className="h-4 w-4"/> Weekly-only methodology</div>
-      STRONG = मागील 4 पूर्ण आठवड्यांच्या High पेक्षा weekly close वर + weekly change किमान 2% + weekly volume मागील 4 आठवड्यांच्या सरासरीपेक्षा किमान 1.2x + close हा आठवड्याच्या high च्या 3% आत. WATCH = यापैकी काही weekly अटी पूर्ण. बाकी AVOID. किमान 5 पूर्ण आठवड्यांचा इतिहास आवश्यक. Delivery % उपलब्ध असल्यास माहिती म्हणून दाखवला आहे; तो Strong score मध्ये नाही.
+      STRONG = मागील 4 पूर्ण आठवड्यांच्या High पेक्षा weekly close वर + weekly change किमान 2% + weekly volume मागील 4 आठवड्यांच्या सरासरीपेक्षा किमान 1.2x + close हा आठवड्याच्या high च्या 3% आत. WATCH = यापैकी काही weekly अटी पूर्ण. बाकी AVOID. किमान 5 पूर्ण आठवड्यांचा इतिहास आवश्यक. Delivery % उपलब्ध असल्यास माहिती म्हणून दाखवला आहे; तो Strong score मध्ये नाही. Breakout Quality ही विद्यमान निकषांवर आधारित अतिरिक्त श्रेणी आहे. Strong Weeks सलग पूर्ण आठवड्यांची संख्या आहे. Universe RS हा या saved stock universe मधील weekly return percentile आहे; तो NIFTY 50 विरुद्धचा RS नाही.
       <p className="mt-1 text-slate-500">डेटा: Swing Scanner + Smart Money Screener मध्ये साठवलेले NSE EQ Bhavcopy rows (duplicate date-symbol rows एकत्र केले जातात). Updated: {updated || '—'}</p>
     </div>
     {loading && <p className="text-center text-sm text-slate-400">Weekly data लोड होत आहे...</p>}
