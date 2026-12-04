@@ -186,7 +186,7 @@ const parseBhavcopy = (text: string, date: string): DailyRow[] => {
   const volumeCol = idx('ttltradgvol', 'ttltrdqty', 'tottrdqty', 'ttltrdqty', 'volume');
   if ([symbolCol, seriesCol, openCol, highCol, lowCol, closeCol, prevCol, volumeCol].some(x => x < 0))
     throw new Error('NSE Bhavcopy मध्ये Symbol/Series/Date/Open/High/Low/Close/Prev Close/Volume कॉलम सापडले नाहीत.');
-  if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(date)) throw new Error('Bhavcopy ची trading date योग्य YYYY-MM-DD स्वरूपात नाही.');
+  if (!/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(date)) throw new Error('Bhavcopy ची trading date योग्य YYYY-MM-DD स्वरूपात नाही.');
   return lines.slice(1).flatMap(line => {
     const c = splitCsvLine(line);
     const symbol = (c[symbolCol] || '').trim().toUpperCase();
