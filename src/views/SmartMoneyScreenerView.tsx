@@ -1,4 +1,4 @@
-import { ChartPatternPanel } from '../components/ChartPatternPanel/ChartPatternPanel';
+import { ChartPatternPanel } from '../components/ChartPatternPanel';
 import React, { useEffect, useMemo, useState } from 'react';
 import { loadScannerData, saveScannerData, deleteScannerData, savePennyStockHistory, compactScannerRows, saveScannerDataSnapshot } from '../services/cloudScannerStorage';
 import { Activity, Upload, Download, Trash2, Search, ShieldAlert, FileSpreadsheet, Info } from 'lucide-react';
