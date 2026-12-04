@@ -240,7 +240,7 @@ export const SwingScannerView: React.FC = () => {
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState('');
   const [errors, setErrors] = useState<string[]>([]);
-  const [sortConfig, setSortConfig] = useState<{ key: string; direction: 'asc' | 'desc' }>({ key: 'weeklyChange', direction: 'desc' });
+  const [sortConfig, setSortConfig] = useState<{ key: string; direction: 'asc' | 'desc' }>({ key: 'weekToDateChange', direction: 'desc' });
   useEffect(() => {
     let active = true;
     (async () => {
@@ -313,6 +313,11 @@ export const SwingScannerView: React.FC = () => {
       const latestBhavcopy = bhavcopyRows[bhavcopyRows.length - 1];
       if (!latestBhavcopy) return null;
       const latest = latestBhavcopy;
+      // Current-week performance: first available session's open (or prev close) to latest saved close.
+      const currentWeekRows = bhavcopyRows.filter(r => weekStartKey(r.date) === weekStartKey(latest.date)).sort((a, b) => a.date.localeCompare(b.date));
+      const currentWeekOpen = currentWeekRows[0]?.open ?? currentWeekRows[0]?.prevClose;
+      const weekToDateChange = currentWeekOpen !== undefined && currentWeekOpen > 0 && latest.close !== undefined
+        ? ((latest.close / currentWeekOpen) - 1) * 100 : undefined;
       const qualifiedBefore = bhavcopyRows.some(r =>
         (r.series === 'EQ' || r.series === 'BE') &&
         (r.pctChange ?? -Infinity) >= 4 &&
@@ -549,13 +554,13 @@ export const SwingScannerView: React.FC = () => {
               : accumulationSetup
                 ? 'Accumulation / Base'
                 : 'No Setup';
-      return { symbol, series, close: latest.close, weeklyChange, weeklyOpen: latestWeek?.open, weeklyHigh: latestWeek?.high, weeklyLow: latestWeek?.low, weeklyClose: latestWeek?.close, weeklyBreakout, weeklyVolumeMultiple, volumeMultiple: volume, volumeConfirmation, breakoutStrength, bestBreakoutMargin, retestSignal, retestLevel, retestQuality, retestQualityScore, breakoutFailureSignal, consolidationBreakoutSignal, volumeDryUpSignal, breakoutRanges, sources: sourceSet, pctToday, qualifiedBefore, setup };
+      return { symbol, series, close: latest.close, weeklyChange, weekToDateChange, weeklyOpen: latestWeek?.open, weeklyHigh: latestWeek?.high, weeklyLow: latestWeek?.low, weeklyClose: latestWeek?.close, weeklyBreakout, weeklyVolumeMultiple, volumeMultiple: volume, volumeConfirmation, breakoutStrength, bestBreakoutMargin, retestSignal, retestLevel, retestQuality, retestQualityScore, breakoutFailureSignal, consolidationBreakoutSignal, volumeDryUpSignal, breakoutRanges, sources: sourceSet, pctToday, qualifiedBefore, setup };
     }).filter((item): item is NonNullable<typeof item> =>
       item !== null &&
       item.qualifiedBefore &&
       (item.series === 'EQ' || item.series === 'BE') &&
       item.close !== undefined && item.close >= 1000 && item.close <= 2900
-    ).sort((a, b) => (b.weeklyChange ?? b.pctToday ?? -999) - (a.weeklyChange ?? a.pctToday ?? -999));
+    ).sort((a, b) => (b.weekToDateChange ?? -Infinity) - (a.weekToDateChange ?? -Infinity));
   }, [recordsBySymbol, latestRowsBySymbol, latestDate, bhavcopySessionDates]);
 
   const sortedCandidates = useMemo(() => [...candidates].sort((a, b) => {
@@ -575,6 +580,7 @@ export const SwingScannerView: React.FC = () => {
         case 'setup': return item.setup;
         case 'close': return item.close ?? Number.NEGATIVE_INFINITY;
         case 'weeklyChange': return item.weeklyChange ?? Number.NEGATIVE_INFINITY;
+        case 'weekToDateChange': return item.weekToDateChange ?? Number.NEGATIVE_INFINITY;
         case 'volumeMultiple': return item.volumeMultiple ?? Number.NEGATIVE_INFINITY;
         case 'breakoutStrength': return item.bestBreakoutMargin ?? Number.NEGATIVE_INFINITY;
         case 'volumeConfirmation': return item.volumeMultiple ?? Number.NEGATIVE_INFINITY;
@@ -587,7 +593,7 @@ export const SwingScannerView: React.FC = () => {
         case 'darvas': return rangeScore(item, 'darvas');
         case 'pctToday': return item.pctToday ?? Number.NEGATIVE_INFINITY;
         case 'sources': return item.sources.join(', ');
-        default: return item.weeklyChange ?? Number.NEGATIVE_INFINITY;
+        default: return item.weekToDateChange ?? Number.NEGATIVE_INFINITY;
       }
     };
     const av = value(a), bv = value(b);
@@ -752,14 +758,14 @@ export const SwingScannerView: React.FC = () => {
       <div className="overflow-x-auto">
         <table className="w-full min-w-[1150px] text-left text-xs">
           <thead className="bg-[#080f1b] text-[10px] uppercase text-slate-400">
-            <tr>{[{label:'Stock',key:'symbol'},{label:'Setup',key:'setup'},{label:'Latest Close',key:'close'},{label:'Completed Week Change',key:'weeklyChange'},{label:'Weekly Candle O/H/L/C',key:'weeklyCandle'},{label:'Weekly 4W Breakout',key:'weeklyBreakout'},{label:'Weekly Volume vs 4W Avg',key:'weeklyVolumeMultiple'},{label:'Daily Volume vs 1W Avg',key:'volumeMultiple'},{label:'Breakout Strength',key:'breakoutStrength'},{label:'Volume Confirmation',key:'volumeConfirmation'},{label:'Retest Signal',key:'retestSignal'},{label:'Retest Quality',key:'retestQuality'},{label:'Breakout Failure',key:'breakoutFailureSignal'},{label:'Consolidation Breakout',key:'consolidationBreakoutSignal'},{label:'Volume Dry-up',key:'volumeDryUpSignal'},{label:'Range Breakout 5/10/20',key:'breakout'},{label:'Darvas Box 5/10/20',key:'darvas'},{label:'Today %',key:'pctToday'},{label:'Report Sources',key:'sources'},{label:'Delete',key:'delete'}].map(col => <th key={col.key} className="px-3 py-3"><button type="button" onClick={() => toggleSort(col.key)} className="whitespace-nowrap text-left font-bold hover:text-emerald-300 focus:text-emerald-300" title="Sort this column">{col.label}{sortIndicator(col.key)}</button></th>)}</tr>
+            <tr>{[{label:'Stock',key:'symbol'},{label:'Setup',key:'setup'},{label:'Latest Close',key:'close'},{label:'This Week Change',key:'weekToDateChange'},{label:'Weekly Candle O/H/L/C',key:'weeklyCandle'},{label:'Weekly 4W Breakout',key:'weeklyBreakout'},{label:'Weekly Volume vs 4W Avg',key:'weeklyVolumeMultiple'},{label:'Daily Volume vs 1W Avg',key:'volumeMultiple'},{label:'Breakout Strength',key:'breakoutStrength'},{label:'Volume Confirmation',key:'volumeConfirmation'},{label:'Retest Signal',key:'retestSignal'},{label:'Retest Quality',key:'retestQuality'},{label:'Breakout Failure',key:'breakoutFailureSignal'},{label:'Consolidation Breakout',key:'consolidationBreakoutSignal'},{label:'Volume Dry-up',key:'volumeDryUpSignal'},{label:'Range Breakout 5/10/20',key:'breakout'},{label:'Darvas Box 5/10/20',key:'darvas'},{label:'Today %',key:'pctToday'},{label:'Report Sources',key:'sources'},{label:'Delete',key:'delete'}].map(col => <th key={col.key} className="px-3 py-3"><button type="button" onClick={() => toggleSort(col.key)} className="whitespace-nowrap text-left font-bold hover:text-emerald-300 focus:text-emerald-300" title="Sort this column">{col.label}{sortIndicator(col.key)}</button></th>)}</tr>
           </thead>
           <tbody className="divide-y divide-[#1e2e4f]/60">
             {visibleCandidates.map(item => <tr key={item.symbol} className="hover:bg-white/[0.03]">
               <td className="px-3 py-3 font-black text-white">{item.symbol}</td>
               <td className="px-3 py-3"><span className={item.setup === 'Strong Setup' ? 'rounded-md bg-emerald-300/15 px-2 py-1 font-bold text-emerald-300' : item.setup === 'Avoid / Extended' ? 'rounded-md bg-rose-300/10 px-2 py-1 font-semibold text-rose-300' : 'rounded-md bg-amber-300/10 px-2 py-1 font-semibold text-amber-200'}>{item.setup}</span></td>
               <td className="px-3 py-3 text-white">{money(item.close)}</td>
-              <td className={'px-3 py-3 font-bold ' + ((item.weeklyChange ?? 0) >= 0 ? 'text-emerald-300' : 'text-rose-300')}>{pct(item.weeklyChange)}</td>
+              <td className={'px-3 py-3 font-bold ' + ((item.weeklyChange ?? 0) >= 0 ? 'text-emerald-300' : 'text-rose-300')}>{pct(item.weekToDateChange)}</td>
               <td className="px-3 py-3 text-slate-300">{item.weeklyOpen === undefined ? '—' : [item.weeklyOpen, item.weeklyHigh, item.weeklyLow, item.weeklyClose].map(v => money(v)).join(' / ')}</td>
               <td className="px-3 py-3">{item.weeklyBreakout ? <span className="font-bold text-emerald-300">Confirmed</span> : <span className="text-slate-500">No / Need 4W</span>}</td>
               <td className="px-3 py-3 text-cyan-200">{item.weeklyVolumeMultiple === undefined ? '—' : item.weeklyVolumeMultiple.toFixed(2) + 'x'}</td>
