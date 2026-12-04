@@ -103,8 +103,8 @@ const parseCsv = (raw: string): StockRow[] => {
     delivery: col('deliveryqty', 'delivqty', 'deliverablequantity', 'dlyqty'),
     deliveryPct: col('deliverypct', 'delivper', 'deliverypercentage', 'dlyper')
   };
-  if (idx.symbol < 0 || idx.series < 0 || idx.close < 0 || idx.volume < 0) {
-    throw new Error('NSE Bhavcopy मधील Symbol/TckrSymb, Series/SctySrs, Close/ClsPric आणि Volume/TtlTradgVol columns सापडले नाहीत.');
+  if ([idx.date, idx.symbol, idx.series, idx.open, idx.high, idx.low, idx.close, idx.volume].some(column => column < 0)) {
+    throw new Error('NSE Bhavcopy मधील Date, Symbol, Series, Open, High, Low, Close आणि Volume columns आवश्यक आहेत.');
   }
   const rows: StockRow[] = [];
   for (const line of lines.slice(1)) {
@@ -112,12 +112,13 @@ const parseCsv = (raw: string): StockRow[] => {
     const symbol = (c[idx.symbol] || '').trim().toUpperCase();
     const series = (c[idx.series] || '').trim().toUpperCase();
     const close = number(c[idx.close]), volume = number(c[idx.volume]);
-    if (series !== 'EQ' || !/^[A-Z0-9&.-]{1,30}$/.test(symbol) || close === undefined || volume === undefined) continue;
+    const date = parseDate(c[idx.date] || '');
+    const open = number(c[idx.open]), high = number(c[idx.high]), low = number(c[idx.low]);
+    if (series !== 'EQ' || !/^\\d{4}-\\d{2}-\\d{2}$/.test(date) || !/^[A-Z0-9&.-]{1,30}$/.test(symbol) ||
+      open === undefined || high === undefined || low === undefined || close === undefined || volume === undefined) continue;
     rows.push({
-      date: idx.date >= 0 ? parseDate(c[idx.date] || '') : '', symbol, series,
-      open: idx.open >= 0 ? number(c[idx.open]) : undefined,
-      high: idx.high >= 0 ? number(c[idx.high]) : undefined,
-      low: idx.low >= 0 ? number(c[idx.low]) : undefined,
+      date, symbol, series,
+      open, high, low,
       close, prevClose: idx.prev >= 0 ? number(c[idx.prev]) : undefined, volume,
       turnover: idx.turnover >= 0 ? number(c[idx.turnover]) : undefined,
       deliveryQty: idx.delivery >= 0 ? number(c[idx.delivery]) : undefined,
@@ -168,7 +169,14 @@ const dateTime = (v: string) => { const n = Date.parse(v); return Number.isFinit
 const dateKey = (r: StockRow) => r.date || '';
 const mergeHistory = (oldRows: StockRow[], newRows: StockRow[]) => {
   const map = new Map<string, StockRow>();
-  [...oldRows, ...newRows].forEach((r, i) => map.set(r.symbol + '|' + (dateKey(r) || ('undated-' + i)), r));
+  [...oldRows, ...newRows].forEach(r => {
+    if (!r?.date || !r.symbol) return;
+    const key = r.symbol + '|' + dateKey(r);
+    const previous = map.get(key);
+    map.set(key, previous
+      ? { ...previous, ...Object.fromEntries(Object.entries(r).filter(([, value]) => value !== undefined)) }
+      : r);
+  });
   return [...map.values()].sort((a, b) => (dateTime(a.date) ?? Number.MAX_SAFE_INTEGER) - (dateTime(b.date) ?? Number.MAX_SAFE_INTEGER) || a.symbol.localeCompare(b.symbol));
 };
 const weekStartKey = (value: string) => {
@@ -451,7 +459,11 @@ export const SmartMoneyScreenerView: React.FC = () => {
         if (!r.date || !r.symbol) return;
         const key = r.date + '|' + r.symbol;
         const previous = swingMap.get(key);
-        swingMap.set(key, previous ? { ...previous, ...r, sources: Array.from(new Set([...(previous.sources || []), ...(r.sources || [])])) } : r);
+        swingMap.set(key, previous ? {
+          ...previous,
+          ...Object.fromEntries(Object.entries(r).filter(([field, value]) => value !== undefined && field !== 'sources')),
+          sources: Array.from(new Set([...(previous.sources || []), ...(r.sources || [])]))
+        } : r);
       });
       const swingMerged = Array.from(swingMap.values()).sort((a, b) => a.date.localeCompare(b.date) || a.symbol.localeCompare(b.symbol));
       const compactedSmart = compactScannerRows(merged);
