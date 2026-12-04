@@ -701,7 +701,7 @@ export const SwingScannerView: React.FC = () => {
   };
 
   return <div className="space-y-5">
-    <ChartPatternPanel rows={records.filter(r => r.sources.includes('bhavcopy'))} timeframe="daily" title="Candlestick & Chart Formation Patterns" />
+    <ChartPatternPanel rows={records.filter(r => r.sources.includes('bhavcopy') && Number.isFinite(r.close)).map(r => ({ ...r, close: r.close as number }))} timeframe="daily" title="Candlestick & Chart Formation Patterns" />
     <div className="swing-upload-panel rounded-2xl border border-emerald-300/20 bg-gradient-to-br from-[#102b2a] via-[#0d1928] to-[#0d1527] p-5 sm:p-7">
       <div className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-[0.2em] text-emerald-300"><Activity className="h-4 w-4" /> MOTI Trading Intelligence</div>
       <h1 className="mt-3 text-2xl font-black text-white sm:text-3xl">Weekly Movement Screener</h1>
