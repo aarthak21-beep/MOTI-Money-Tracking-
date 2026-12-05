@@ -63,7 +63,7 @@ export const WeeklyStrongStocksView: React.FC = () => {
         Array.isArray(saved) ? saved.filter(r =>
           r && /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(r.date) && r.series === 'EQ' &&
           (source === 'smart-money' || r.sources?.includes('bhavcopy')) &&
-          Number.isFinite(r.open) && Number.isFinite(r.close) && Number.isFinite(r.volume) &&
+          (r.open === undefined || Number.isFinite(r.open)) && Number.isFinite(r.close) && Number.isFinite(r.volume) &&
           Number.isFinite(r.high) && Number.isFinite(r.low)
         ) : [];
       const merged = new Map<string, StockRow>();
