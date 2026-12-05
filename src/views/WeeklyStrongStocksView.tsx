@@ -110,8 +110,9 @@ export const WeeklyStrongStocksView: React.FC = () => {
           const uniqueDates = new Set(days.map(day => day.date));
           return uniqueDates.size >= 3 && days.every(day =>
             expectedDates.has(day.date) &&
-            Number.isFinite(day.open) && Number.isFinite(day.high) &&
-            Number.isFinite(day.low) && Number.isFinite(day.close) && Number.isFinite(day.volume)
+            (day.open === undefined || Number.isFinite(day.open)) &&
+            Number.isFinite(day.high) && Number.isFinite(day.low) &&
+            Number.isFinite(day.close) && Number.isFinite(day.volume)
           );
         })
         .sort(([a], [b]) => a.localeCompare(b))
