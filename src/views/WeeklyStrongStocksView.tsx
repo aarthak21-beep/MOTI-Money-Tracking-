@@ -123,13 +123,8 @@ export const WeeklyStrongStocksView: React.FC = () => {
           return { week, open: ordered[0].open ?? ordered[0].prevClose, high: Math.max(...ordered.map(d => d.high ?? d.close)), low: Math.min(...ordered.map(d => d.low ?? d.close)), close: ordered[ordered.length-1].close, volume: ordered.reduce((sum,d) => sum + d.volume, 0), deliveryQty, deliveryVolume };
         });
       if (bars.length < 5) return;
-      // Require five consecutive completed calendar weeks; gaps must not be treated as prior weeks.
-      const lastFiveBars = bars.slice(-5);
-      for (let index = 1; index < lastFiveBars.length; index++) {
-        const previousWeek = new Date(lastFiveBars[index - 1].week + 'T00:00:00Z');
-        const currentWeek = new Date(lastFiveBars[index].week + 'T00:00:00Z');
-        if ((currentWeek.getTime() - previousWeek.getTime()) !== 7 * 24 * 60 * 60 * 1000) return;
-      }
+      // Original eligibility rule: at least five valid completed weekly candles.
+      // Missing calendar weeks do not invalidate otherwise usable historical bars.
       const latest = bars[bars.length - 1];
       const previous = bars[bars.length - 2];
       const base = bars.slice(-5, -1);
