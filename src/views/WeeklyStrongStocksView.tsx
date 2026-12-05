@@ -102,9 +102,14 @@ export const WeeklyStrongStocksView: React.FC = () => {
       const bars: WeekBar[] = [...byWeek.entries()]
         .filter(([key, days]) => {
           const expectedDates = marketSessions.get(key);
-          if (key > cutoff || !expectedDates || expectedDates.size < 3 || days.length !== expectedDates.size) return false;
+          // A stock can legitimately have fewer saved rows than the market-wide
+          // session set (listing/suspension/source coverage). Do not reject its
+          // entire week solely because another symbol has an extra session row.
+          // Require at least 3 distinct valid trading sessions for a usable week.
+          if (key > cutoff || !expectedDates || expectedDates.size < 3) return false;
           const uniqueDates = new Set(days.map(day => day.date));
-          return uniqueDates.size === expectedDates.size && days.every(day =>
+          return uniqueDates.size >= 3 && days.every(day =>
+            expectedDates.has(day.date) &&
             Number.isFinite(day.open) && Number.isFinite(day.high) &&
             Number.isFinite(day.low) && Number.isFinite(day.close) && Number.isFinite(day.volume)
           );
