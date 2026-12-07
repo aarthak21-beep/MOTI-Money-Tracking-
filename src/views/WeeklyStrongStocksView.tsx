@@ -213,7 +213,7 @@ export const WeeklyStrongStocksView: React.FC = () => {
     if (!strongStocks.length) return;
     const csv = ['Symbol', ...strongStocks.map(stock => `NSE:${stock.symbol}-EQ`)]
       .map(value => `"${value.replace(/"/g, '""')}"`)
-      .join('\\r\\n');
+      .join('\r\n');
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
