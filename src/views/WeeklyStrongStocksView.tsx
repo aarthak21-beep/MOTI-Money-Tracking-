@@ -1,7 +1,7 @@
 import { ChartPatternPanel } from '../components/ChartPatternPanel';
 import React, { useEffect, useMemo, useState } from 'react';
 import { loadScannerData } from '../services/cloudScannerStorage';
-import { Activity, RefreshCw, Search, Info } from 'lucide-react';
+import { Activity, RefreshCw, Search, Info, Download } from 'lucide-react';
 
 type StockRow = {
   date: string; symbol: string; series: string; open?: number; high?: number; low?: number;
@@ -208,12 +208,28 @@ export const WeeklyStrongStocksView: React.FC = () => {
     .sort((a, b) => (b.earlyScore ?? 0) - (a.earlyScore ?? 0) || (a.earlyDistancePct ?? Infinity) - (b.earlyDistancePct ?? Infinity)).slice(0, 30);
   const visible = stocks.filter(s => (filter === 'ALL' || (filter === 'DOJI' || filter === 'SPINNING TOP' ? s.candlePattern === filter : s.status === filter)) && s.symbol.includes(query.trim().toUpperCase()));
   const badge = (status: WeeklyStock['status']) => status === 'STRONG' ? 'bg-emerald-400/10 text-emerald-300 border-emerald-300/20' : status === 'WATCH' ? 'bg-amber-400/10 text-amber-300 border-amber-300/20' : 'bg-slate-500/10 text-slate-400 border-slate-500/20';
+  const exportFyersCsv = () => {
+    const strongStocks = stocks.filter(stock => stock.status === 'STRONG');
+    if (!strongStocks.length) return;
+    const csv = ['Symbol', ...strongStocks.map(stock => `NSE:${stock.symbol}-EQ`)]
+      .map(value => `"${value.replace(/"/g, '""')}"`)
+      .join('\\r\\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `weekly-strong-fyers-${stocks[0]?.week || 'stocks'}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  };
   return <div className="mx-auto max-w-7xl space-y-5">
     <ChartPatternPanel rows={rows} timeframe="weekly" title="Candlestick & Chart Formation Patterns" />
     <div className="flex flex-wrap items-start justify-between gap-3">
       <div><div className="flex items-center gap-2"><Activity className="h-5 w-5 text-emerald-300"/><h1 className="text-xl font-black text-white">Weekly Strong Stocks</h1></div>
         <p className="mt-1 text-sm text-slate-400">फक्त पूर्ण झालेल्या आठवड्यांवर आधारित shortlist. Daily signals या विभागात वापरलेले नाहीत.</p></div>
-      <button onClick={() => void refresh()} disabled={loading} className="inline-flex items-center gap-2 rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-xs font-semibold text-slate-200 disabled:opacity-50"><RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`}/> Refresh Weekly Data</button>
+      <div className="flex flex-wrap gap-2"><button onClick={exportFyersCsv} disabled={!stocks.some(s => s.status === 'STRONG')} className="inline-flex items-center gap-2 rounded-lg border border-emerald-300/20 bg-emerald-300/10 px-3 py-2 text-xs font-semibold text-emerald-200 disabled:opacity-50"><Download className="h-4 w-4"/> Export FYERS CSV</button><button onClick={() => void refresh()} disabled={loading} className="inline-flex items-center gap-2 rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-xs font-semibold text-slate-200 disabled:opacity-50"><RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`}/> Refresh Weekly Data</button></div>
     </div>
     <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
       {(['STRONG','WATCH','AVOID'] as const).map(status => <div key={status} className="rounded-xl border border-white/10 bg-[#0b1421] p-3"><p className="text-xs text-slate-400">{status}</p><p className="mt-1 text-2xl font-black text-white">{stocks.filter(s => s.status === status).length}</p></div>)}
