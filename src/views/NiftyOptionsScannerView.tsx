@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { normalize, hasNumericCell, number, isValidDateKey, parseDate, expiryFromFilename, strikeFromFilename, csvLines, splitCsvLine } from '../utils/niftyOptionsCsv';
 import { loadScannerData, deleteNiftyOptionsHistory, loadNiftyOptionsHistory, saveNiftyOptionsSnapshot } from '../services/cloudScannerStorage';
 import { Activity, Upload, Download, AlertTriangle, CalendarClock } from 'lucide-react';
 import { hasCompleteOiValues, hasCompleteOiAndChangeValues, hasMinimumPairedStrikeCoverage, normalizeIvPercent } from '../utils/niftyOptionsDataQuality';
@@ -19,59 +20,6 @@ const hasMixedCsvSnapshots = (rows: OptionRow[]) => {
   return times.length > 1 && Math.max(...times) - Math.min(...times) > CSV_SNAPSHOT_MIX_MAX_AGE_MS;
 };
 type DailySnapshot = { date: string; expiry?: string; spot: number; spotSource?: OptionRow['spotSource']; updatedAt?: string | null; mixedUploads?: boolean; source?: 'FYERS LIVE' | 'FYERS EOD' | 'CSV IMPORT'; rows: Array<{ expiry: string; strike: number; type: 'CE' | 'PE'; ltp: number; oi: number; changeOi?: number; volume?: number; spotSource?: OptionRow['spotSource']; dataQuality?: { oi: boolean; changeOi: boolean; volume: boolean; ltp?: boolean }; iv?: number; bid?: number; ask?: number }> };
-const normalize = (v: string) => v.toLowerCase().replace(/[^a-z0-9]/g, '');
-const hasNumericCell = (v?: string) => { if (v == null || !v.trim() || ['-', '—'].includes(v.trim())) return false; const raw = v.replace(/[,₹%\s]/g, '').trim(); const normalized = /^\(.*\)$/.test(raw) ? raw.slice(1, -1) : raw; return Number.isFinite(Number(normalized)); };
-const number = (v?: string) => {
-  if (!v || v.trim() === '-' || v.trim() === '—') return 0;
-  const raw = v.replace(/[,₹%\s]/g, '').trim();
-  const accountingNegative = /^\(.*\)$/.test(raw);
-  const normalized = accountingNegative ? raw.slice(1, -1) : raw;
-  const parsed = Number(normalized);
-  return Number.isFinite(parsed) ? (accountingNegative ? -Math.abs(parsed) : parsed) : 0;
-};
-const isValidDateKey = (key: string) => {
-  const match = key.match(/^(\d{4})-(\d{2})-(\d{2})$/);
-  if (!match) return false;
-  const year = Number(match[1]), month = Number(match[2]), day = Number(match[3]);
-  const date = new Date(Date.UTC(year, month - 1, day));
-  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
-};
-const parseDate = (v: string) => {
-  const s = v.trim();
-  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return isValidDateKey(s) ? s : '';
-  const numeric = s.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})$/);
-  if (numeric) { const key = `${numeric[3]}-${numeric[2].padStart(2, '0')}-${numeric[1].padStart(2, '0')}`; return isValidDateKey(key) ? key : ''; }
-  const named = s.match(/^(\d{1,2})[-/ ]([A-Za-z]{3})[-/ ](\d{4})$/);
-  if (named) {
-    const months: Record<string, string> = { jan: '01', feb: '02', mar: '03', apr: '04', may: '05', jun: '06', jul: '07', aug: '08', sep: '09', oct: '10', nov: '11', dec: '12' };
-    const month = months[named[2].toLowerCase()];
-    if (month) { const key = `${named[3]}-${month}-${named[1].padStart(2, '0')}`; return isValidDateKey(key) ? key : ''; }
-  }
-  return '';
-};
-const expiryFromFilename = (filename: string) => {
-  const match = filename.match(/(\d{1,2})[-_ ]([A-Za-z]{3})[-_ ](\d{4})/);
-  if (!match) return '';
-  const months: Record<string, string> = { jan: '01', feb: '02', mar: '03', apr: '04', may: '05', jun: '06', jul: '07', aug: '08', sep: '09', oct: '10', nov: '11', dec: '12' };
-  const month = months[match[2].toLowerCase()];
-  const key = month ? `${match[3]}-${month}-${match[1].padStart(2, '0')}` : ''; return key && isValidDateKey(key) ? key : '';
-};
-const strikeFromFilename = (filename: string) => {
-  const tagged = filename.match(/(?:strike|strk)[-_ ]?(\d{1,3}(?:,\d{3})+|\d{4,6})(?:\.\d+)?/i);
-  const grouped = filename.match(/(\d{1,3},\d{3})(?:\.\d+)?/);
-  const raw = tagged?.[1] || grouped?.[1];
-  return raw ? number(raw) : 0;
-};
-const csvLines = (text: string) => text.replace(/^\uFEFF/, '').replace(/\0/g, '').split(/\r\n|\n|\r/).filter(x => x.trim());
-const splitCsvLine = (line: string) => {
-  const out: string[] = []; let value = '', quoted = false;
-  for (let i = 0; i < line.length; i++) {
-    const c = line[i];
-    if (c === '"') { if (quoted && line[i + 1] === '"') { value += '"'; i++; } else quoted = !quoted; }
-    else if (c === ',' && !quoted) { out.push(value.trim()); value = ''; } else value += c;
-  }
-  out.push(value.trim()); return out;
-};
 const estimateSpot = (samples: Array<{ strike: number; ce: number; pe: number }>) => {
   const values = samples.filter(x => x.ce > 5 && x.pe > 5).map(x => x.strike + x.ce - x.pe).filter(x => x > 0).sort((a, b) => a - b);
   if (!values.length) return 0;
