@@ -1,7 +1,6 @@
 import React from 'react';
 import { NiftyOptionsScannerView } from './NiftyOptionsScannerView';
 import { MotiTradexView } from './MotiTradexView';
-import { NiftyChartPatternView } from './NiftyChartPatternView';
 
 export const NiftyWorkspaceView: React.FC = () => <div className="space-y-8">
   <section className="rounded-2xl border border-cyan-300/25 bg-gradient-to-r from-[#10243b] to-[#0d1527] p-4 sm:p-5">
@@ -10,6 +9,5 @@ export const NiftyWorkspaceView: React.FC = () => <div className="space-y-8">
     <p className="mt-2 text-xs text-slate-300">Live quotes आणि automatic 4:40 PM EOD cron बंद आहेत. NIFTY Option Chain CSV आणि NSE F&O Bhavcopy स्वतः upload करा. CSV/EOD data live नाही.</p>
   </section>
   <NiftyOptionsScannerView />
-  <NiftyChartPatternView />
   <MotiTradexView />
 </div>;
