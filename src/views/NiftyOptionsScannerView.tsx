@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { calculateMaxPainLevels } from '../utils/niftyOptionsAnalytics';
+import { calculateMaxPainLevels, calculateDailyOiComparison } from '../utils/niftyOptionsAnalytics';
 import { parseCsv, type OptionRow } from '../utils/niftyOptionsParser';
 import { localDateKey, today, getExpiryBucket, isEligiblePositionalExpiry, hasMixedCsvSnapshots, estimateDailyTheta } from '../utils/niftyOptionsCalculations';
 import { number } from '../utils/niftyOptionsCsv';
@@ -262,30 +262,10 @@ export const NiftyOptionsScannerView: React.FC = () => {
     ? expirySnapshots.filter(h => h.date < latestSnapshot.date).sort((a, b) => b.date.localeCompare(a.date))[0] || null
     : null;
   // Compare only contracts present in both snapshots; partial CSV omissions are not OI reductions.
-  const selectedExpiryDailyComparison = useMemo(() => {
-    if (!latestSnapshot || !previousSnapshot || latestSnapshot.mixedUploads || previousSnapshot.mixedUploads) return null;
-    const keyOf = (row: DailySnapshot['rows'][number]) => `${row.strike}|${row.type}`;
-    const previousByContract = new Map(previousSnapshot.rows.filter(row => row.expiry === selectedExpiry && row.ltp > 0 && (!row.dataQuality || (row.dataQuality.oi && row.dataQuality.changeOi))).map(row => [keyOf(row), row]));
-    const matched = latestSnapshot.rows.filter(row => row.expiry === selectedExpiry && row.ltp > 0 && (!row.dataQuality || (row.dataQuality.oi && row.dataQuality.changeOi)) && previousByContract.has(keyOf(row)));
-    if (!hasMinimumPairedStrikeCoverage(matched)) return null;
-    const previousRows = matched.map(row => previousByContract.get(keyOf(row))!);
-    const totalOi = (items: DailySnapshot['rows'], type: 'CE' | 'PE') => items.filter(row => row.type === type).reduce((sum, row) => sum + Math.max(0, Number(row.oi) || 0), 0);
-    const ceOi = totalOi(matched, 'CE'), peOi = totalOi(matched, 'PE');
-    const previousCeOi = totalOi(previousRows, 'CE'), previousPeOi = totalOi(previousRows, 'PE');
-    const pcr = ceOi > 0 ? peOi / ceOi : 0, previousPcr = previousCeOi > 0 ? previousPeOi / previousCeOi : 0;
-    const buildup = { long: 0, short: 0, covering: 0, unwinding: 0, unchanged: 0 };
-    matched.forEach(row => {
-      const old = previousByContract.get(keyOf(row))!;
-      const up = row.ltp > old.ltp, down = row.ltp < old.ltp, oiUp = row.oi > old.oi, oiDown = row.oi < old.oi;
-      if (up && oiUp) buildup.long++;
-      else if (down && oiUp) buildup.short++;
-      else if (up && oiDown) buildup.covering++;
-      else if (down && oiDown) buildup.unwinding++;
-      else buildup.unchanged++;
-    });
-    const previousSpot = Number(previousSnapshot.spot) || 0, spot = Number(latestSnapshot.spot) || 0;
-    return { fromDate: previousSnapshot.date, toDate: latestSnapshot.date, matched, ceOi, peOi, previousCeOi, previousPeOi, pcr, previousPcr, previousSpot, spot, buildup };
-  }, [latestSnapshot, previousSnapshot, selectedExpiry]);
+  const selectedExpiryDailyComparison = useMemo(
+    () => calculateDailyOiComparison(latestSnapshot, previousSnapshot, selectedExpiry),
+    [latestSnapshot, previousSnapshot, selectedExpiry]
+  );
   const comparisonSnapshot = previousSnapshot;
   const previousCsvRows = useMemo(() => {
     const byExpiry = new Map<string, DailySnapshot[]>();
