@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { normalize, hasNumericCell, number, isValidDateKey, parseDate, expiryFromFilename, strikeFromFilename, csvLines, splitCsvLine } from '../utils/niftyOptionsCsv';
 import { loadScannerData, deleteNiftyOptionsHistory, loadNiftyOptionsHistory, saveNiftyOptionsSnapshot } from '../services/cloudScannerStorage';
 import { Activity, Upload, Download, AlertTriangle, CalendarClock } from 'lucide-react';
-import { hasCompleteOiValues, hasCompleteOiAndChangeValues, hasMinimumPairedStrikeCoverage, normalizeIvPercent } from '../utils/niftyOptionsDataQuality';
+import { hasCompleteOiValues, hasCompleteOiAndChangeValues, hasMinimumPairedStrikeCoverage, normalizeIvPercent, selectCompleteMarketPulseExpiries } from '../utils/niftyOptionsDataQuality';
 
 type OptionRow = {
   expiry: string; strike: number; type: 'CE' | 'PE'; ltp: number;
@@ -625,7 +625,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
   // at least five paired strikes. Change-OI completeness is checked separately
   // and only gates the directional bias, never the OI-based PCR itself.
   const marketPulseExpiries = useMemo(
-    () => allExpiryAnalytics.filter(x => x.oiValuesComplete).slice(0, 5),
+    () => selectCompleteMarketPulseExpiries(allExpiryAnalytics),
     [allExpiryAnalytics]
   );
   const overallMarketDirection = useMemo(() => {
