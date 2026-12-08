@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { hasCompleteOiValues, hasCompleteOiAndChangeValues, normalizeIvPercent, hasMinimumPairedStrikeCoverage } from '../src/utils/niftyOptionsDataQuality';
+import { hasCompleteOiValues, hasCompleteOiAndChangeValues, normalizeIvPercent, hasMinimumPairedStrikeCoverage, selectCompleteMarketPulseExpiries } from '../src/utils/niftyOptionsDataQuality';
 
 test('OI-derived levels remain available when only Change in OI is missing', () => {
   const rows = [{ dataQuality: { oi: true, changeOi: false, volume: true } }];
@@ -51,4 +51,21 @@ test('requires at least five paired CE/PE strikes for chain-wide analysis', () =
   assert.equal(hasMinimumPairedStrikeCoverage(fourPairs), false);
   assert.equal(hasMinimumPairedStrikeCoverage(fivePairs), true);
   assert.equal(hasMinimumPairedStrikeCoverage(fivePairs.filter(row => row.type === 'CE')), false);
+});
+
+test('Market PCR selects complete expiries and skips incomplete expiries', () => {
+  const expiries = [
+    { expiry: '2026-12-08', oiValuesComplete: true },
+    { expiry: '2026-12-15', oiValuesComplete: true },
+    { expiry: '2026-12-22', oiValuesComplete: false },
+    { expiry: '2026-12-29', oiValuesComplete: true },
+    { expiry: '2027-01-05', oiValuesComplete: false },
+    { expiry: '2027-01-12', oiValuesComplete: true },
+  ];
+  assert.deepEqual(selectCompleteMarketPulseExpiries(expiries).map(x => x.expiry), [
+    '2026-12-08', '2026-12-15', '2026-12-29', '2027-01-12',
+  ]);
+  assert.deepEqual(selectCompleteMarketPulseExpiries(expiries, 2).map(x => x.expiry), [
+    '2026-12-08', '2026-12-15',
+  ]);
 });
