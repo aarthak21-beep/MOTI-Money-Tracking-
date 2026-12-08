@@ -53,4 +53,4 @@ const estimateDailyTheta = (row: OptionRow) => {
   return { daily, pct: daily / row.ltp * 100, iv: sigma * 100, days };
 };
 
-export { indiaDateKey, localDateKey, today, expiryDaysAway, getExpiryBucket, isEligiblePositionalExpiry, hasMixedCsvSnapshots, estimateDailyTheta };
+export { indiaDateKey, localDateKey, today, getExpiryBucket, isEligiblePositionalExpiry, hasMixedCsvSnapshots, estimateDailyTheta };
