@@ -11,7 +11,7 @@ const hasMixedCsvSnapshots = (rows: OptionRow[]) => {
 
 const localDateKey = () => indiaDateKey();
 const today = () => { const [year, month, day] = localDateKey().split('-').map(Number); return new Date(Date.UTC(year, month - 1, day)); };
-const expiryDaysAway = (expiry: string) => {
+export const expiryDaysAway = (expiry: string) => {
   const [year, month, day] = expiry.split('-').map(Number);
   if (!year || !month || !day || !isValidDateKey(expiry)) return Number.NaN;
   const expiryDate = new Date(Date.UTC(year, month - 1, day));
@@ -30,7 +30,7 @@ const getExpiryBucket = (expiry: string): 'next' | 'two-weeks' | 'three-weeks' |
 };
 const isEligiblePositionalExpiry = (expiry: string) => Boolean(getExpiryBucket(expiry));
 
-const normalCdf = (x: number) => {
+export const normalCdf = (x: number) => {
   const ax = Math.abs(x), t = 1 / (1 + 0.2316419 * ax);
   const density = Math.exp(-ax * ax / 2) / Math.sqrt(2 * Math.PI);
   const tail = density * t * (0.319381530 + t * (-0.356563782 + t * (1.781477937 + t * (-1.821255978 + t * 1.330274429))));
