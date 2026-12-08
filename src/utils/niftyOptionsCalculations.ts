@@ -2,7 +2,7 @@ import { isValidDateKey } from './niftyOptionsCsv';
 import type { OptionRow } from './niftyOptionsParser';
 
 const indiaDateKey = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
-const CSV_SNAPSHOT_MIX_MAX_AGE_MS = 15 * 60 * 1000; // Partial uploads older than this are not treated as one coherent snapshot.
+export const CSV_SNAPSHOT_MIX_MAX_AGE_MS = 15 * 60 * 1000; // Partial uploads older than this are not treated as one coherent snapshot.
 const hasMixedCsvSnapshots = (rows: OptionRow[]) => {
   if (rows.some(row => row.mixedSnapshot)) return true;
   const times = rows.map(row => row.sourceUpdatedAt ? new Date(row.sourceUpdatedAt).getTime() : 0).filter(time => Number.isFinite(time) && time > 0);
