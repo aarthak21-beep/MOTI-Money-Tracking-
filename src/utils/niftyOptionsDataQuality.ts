@@ -31,3 +31,10 @@ export const hasMinimumPairedStrikeCoverage = (
   }
   return Array.from(sides.values()).filter(pair => pair.ce && pair.pe).length >= minimum;
 };
+
+// Ignore thin or incomplete expiries instead of letting one expiry suppress
+// Market PCR for every other complete expiry.
+export const selectCompleteMarketPulseExpiries = <T extends { oiValuesComplete: boolean }>(
+  expiries: T[],
+  maximum = 5
+): T[] => expiries.filter(expiry => expiry.oiValuesComplete).slice(0, Math.max(0, maximum));
