@@ -620,28 +620,40 @@ export const NiftyOptionsScannerView: React.FC = () => {
     const changeHeatmap=oiDataComplete && expiryRows[0]?.spotSource !== 'ESTIMATED'?strikes.filter(x=>x.ceChange!==0||x.peChange!==0).sort((a,b)=>(Math.abs(b.ceChange)+Math.abs(b.peChange))-(Math.abs(a.ceChange)+Math.abs(a.peChange))).slice(0,12).sort((a,b)=>a.strike-b.strike):[];
     return {expiry,spot,ceOi,peOi,ceChange,peChange,pcr,previousPcr,pcrTrend,resistance,support,buildup,hasPrevious:previousCoverageComplete,rowCount:expiryRows.length,bias,oiValuesComplete,oiDataComplete,heatmap,changeHeatmap,snapshotUpdatedAt,snapshotTimeSpreadMs};
   }).filter(x=>x.rowCount>0),[expiries,analyticsRows,previousCsvRows]);
-  // Market Pulse uses only the five nearest eligible expiries; distant contracts
-  // with negligible OI must not distort the combined PCR / directional read.
-  const marketPulseExpiries = useMemo(() => allExpiryAnalytics.slice(0, 5), [allExpiryAnalytics]);
+  // Market PCR must not be blocked by an unrelated thin/partial expiry.
+  // Use up to five nearest expiries that independently have complete OI and
+  // at least five paired strikes. Change-OI completeness is checked separately
+  // and only gates the directional bias, never the OI-based PCR itself.
+  const marketPulseExpiries = useMemo(
+    () => allExpiryAnalytics.filter(x => x.oiValuesComplete).slice(0, 5),
+    [allExpiryAnalytics]
+  );
   const overallMarketDirection = useMemo(() => {
     const pulseTimes = marketPulseExpiries.map(x => x.snapshotUpdatedAt ? new Date(x.snapshotUpdatedAt).getTime() : 0);
     const validPulseTimes = pulseTimes.filter(t => Number.isFinite(t) && t > 0);
-    const pulseTimeSpreadMs = validPulseTimes.length === marketPulseExpiries.length && validPulseTimes.length > 0 ? Math.max(...validPulseTimes) - Math.min(...validPulseTimes) : Number.POSITIVE_INFINITY;
-    const pulseSpots = marketPulseExpiries.map(x => x.spot).filter(x => x > 0);
-    const pulseSpotSpread = pulseSpots.length === marketPulseExpiries.length && pulseSpots.length > 0 ? Math.max(...pulseSpots) - Math.min(...pulseSpots) : Number.POSITIVE_INFINITY;
-    const comparableSnapshots = pulseTimeSpreadMs <= CSV_SNAPSHOT_MIX_MAX_AGE_MS && pulseSpotSpread <= 0.05;
+    const pulseTimeSpreadMs = validPulseTimes.length === marketPulseExpiries.length && validPulseTimes.length > 0
+      ? Math.max(...validPulseTimes) - Math.min(...validPulseTimes)
+      : Number.POSITIVE_INFINITY;
+    const pulseSpots = marketPulseExpiries.map(x => x.spot);
+    const pulseSpotSpread = pulseSpots.length > 0 && pulseSpots.every(x => x > 0)
+      ? Math.max(...pulseSpots) - Math.min(...pulseSpots)
+      : Number.POSITIVE_INFINITY;
+    const comparableSnapshots = marketPulseExpiries.length > 0
+      && pulseTimeSpreadMs <= CSV_SNAPSHOT_MIX_MAX_AGE_MS
+      && pulseSpotSpread <= 0.05;
     const ceOi = marketPulseExpiries.reduce((v, x) => v + x.ceOi, 0);
     const peOi = marketPulseExpiries.reduce((v, x) => v + x.peOi, 0);
     const ceChange = marketPulseExpiries.reduce((v, x) => v + x.ceChange, 0);
     const peChange = marketPulseExpiries.reduce((v, x) => v + x.peChange, 0);
-    const oiValuesComplete = comparableSnapshots && marketPulseExpiries.length > 0 && marketPulseExpiries.every(x => x.oiValuesComplete);
-    const oiDataComplete = comparableSnapshots && marketPulseExpiries.length > 0 && marketPulseExpiries.every(x => x.oiDataComplete);
+    const oiValuesComplete = comparableSnapshots && marketPulseExpiries.length > 0;
+    const oiDataComplete = oiValuesComplete && marketPulseExpiries.every(x => x.oiDataComplete);
     const pcr = oiValuesComplete && ceOi > 0 ? peOi / ceOi : 0;
     const bias = !oiDataComplete ? 'NEUTRAL' : pcr >= 1.1 && peChange > ceChange ? 'BULLISH' : pcr <= 0.9 && ceChange > peChange ? 'BEARISH' : 'NEUTRAL';
     return { ceOi, peOi, ceChange, peChange, pcr, bias, oiValuesComplete, oiDataComplete,
       bullish: marketPulseExpiries.filter(x => x.bias === 'BULLISH').length,
       bearish: marketPulseExpiries.filter(x => x.bias === 'BEARISH').length,
-      neutral: marketPulseExpiries.filter(x => x.bias === 'NEUTRAL').length, comparableSnapshots, pulseTimeSpreadMs, pulseSpotSpread };
+      neutral: marketPulseExpiries.filter(x => x.bias === 'NEUTRAL').length,
+      expiryCount: marketPulseExpiries.length, comparableSnapshots, pulseTimeSpreadMs, pulseSpotSpread };
   }, [marketPulseExpiries]);
   const momentumAlerts = useMemo(() => {
     if (hasMixedCsvSnapshots(chain) || !hasMinimumPairedStrikeCoverage(chain)) return [];
