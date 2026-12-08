@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { calculateMaxPainLevels } from '../utils/niftyOptionsAnalytics';
 import { parseCsv, type OptionRow } from '../utils/niftyOptionsParser';
 import { localDateKey, today, getExpiryBucket, isEligiblePositionalExpiry, hasMixedCsvSnapshots, estimateDailyTheta } from '../utils/niftyOptionsCalculations';
 import { number } from '../utils/niftyOptionsCsv';
@@ -243,14 +244,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
   // EOD planner uses a wider Spot ±1,500 strike window and excludes expired contracts.
   const eodRows = useMemo(() => chain.filter(r => expiryDaysAway(r.expiry) >= 0 && r.strike >= summary.spot - 1500 && r.strike <= summary.spot + 1500), [chain, summary.spot, todayKey]);
   const maxPainAnalytics = useMemo(() => {
-    const grouped = new Map<number, { ceOi: number; peOi: number }>();
-    chain.forEach(row => { const value = grouped.get(row.strike) || { ceOi: 0, peOi: 0 }; if (row.type === 'CE') value.ceOi += Math.max(0, row.oi); else value.peOi += Math.max(0, row.oi); grouped.set(row.strike, value); });
-    const strikes = Array.from(grouped.keys()).sort((a, b) => a - b);
-    const paired = strikes.filter(strike => (grouped.get(strike)?.ceOi || 0) > 0 && (grouped.get(strike)?.peOi || 0) > 0);
-    const candidates = strikes.map(settlement => ({ strike: settlement, pain: strikes.reduce((total, optionStrike) => { const oi = grouped.get(optionStrike)!; return total + Math.max(0, settlement - optionStrike) * oi.ceOi + Math.max(0, optionStrike - settlement) * oi.peOi; }, 0) })).sort((a, b) => a.pain - b.pain);
-    const nearest = strikes.slice().sort((a, b) => Math.abs(a - summary.spot) - Math.abs(b - summary.spot)).slice(0, 5);
-    const atmCeOi = chain.filter(row => nearest.includes(row.strike) && row.type === 'CE').reduce((sum, row) => sum + Math.max(0, row.oi), 0);
-    const atmPeOi = chain.filter(row => nearest.includes(row.strike) && row.type === 'PE').reduce((sum, row) => sum + Math.max(0, row.oi), 0);
+    const { candidates, paired, atmCeOi, atmPeOi, nearest } = calculateMaxPainLevels(chain, summary.spot);
     const timestamps = chain.map(row => row.sourceUpdatedAt || '').filter(Boolean).sort();
     const updatedAt = timestamps[timestamps.length - 1] || '';
     const chainDate = updatedAt ? new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(updatedAt)) : '';
