@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { parseCsv, type OptionRow } from '../utils/niftyOptionsParser';
-import { normalize, hasNumericCell, number, isValidDateKey, parseDate, expiryFromFilename, strikeFromFilename, csvLines, splitCsvLine } from '../utils/niftyOptionsCsv';
+import { number, isValidDateKey } from '../utils/niftyOptionsCsv';
 import { loadScannerData, deleteNiftyOptionsHistory, loadNiftyOptionsHistory, saveNiftyOptionsSnapshot } from '../services/cloudScannerStorage';
 import { Activity, Upload, Download, AlertTriangle, CalendarClock } from 'lucide-react';
 import { hasCompleteOiValues, hasCompleteOiAndChangeValues, hasMinimumPairedStrikeCoverage, normalizeIvPercent, selectCompleteMarketPulseExpiries } from '../utils/niftyOptionsDataQuality';
