@@ -20,6 +20,7 @@ const hasMixedCsvSnapshots = (rows: OptionRow[]) => {
   return times.length > 1 && Math.max(...times) - Math.min(...times) > CSV_SNAPSHOT_MIX_MAX_AGE_MS;
 };
 type DailySnapshot = { date: string; expiry?: string; spot: number; spotSource?: OptionRow['spotSource']; updatedAt?: string | null; mixedUploads?: boolean; source?: 'FYERS LIVE' | 'FYERS EOD' | 'CSV IMPORT'; rows: Array<{ expiry: string; strike: number; type: 'CE' | 'PE'; ltp: number; oi: number; changeOi?: number; volume?: number; spotSource?: OptionRow['spotSource']; dataQuality?: { oi: boolean; changeOi: boolean; volume: boolean; ltp?: boolean }; iv?: number; bid?: number; ask?: number }> };
+const hasNseOiCell = (value?: string) => hasNumericCell(value) || value?.trim() === '-' || value?.trim() === '—';
 const estimateSpot = (samples: Array<{ strike: number; ce: number; pe: number }>) => {
   const values = samples.filter(x => x.ce > 5 && x.pe > 5).map(x => x.strike + x.ce - x.pe).filter(x => x > 0).sort((a, b) => a - b);
   if (!values.length) return 0;
@@ -70,13 +71,13 @@ const parseNseOptionChain = (text: string, filename: string, fallbackSpot = 0): 
     if (ceHasData) rows.push({
       expiry, strike, type: 'CE', ltp: ceLtp,
       oi: number(c[oiIndexes[0]]), changeOi: number(c[changeOiIndexes[0]]),
-      volume: number(c[volumeIndexes[0]]), dataQuality: { oi: hasNumericCell(c[oiIndexes[0]]) && number(c[oiIndexes[0]]) >= 0, changeOi: hasNumericCell(c[changeOiIndexes[0]]), volume: hasNumericCell(c[volumeIndexes[0]]) && number(c[volumeIndexes[0]]) >= 0, ltp: hasNumericCell(c[ceLtpIndex]) }, iv: number(c[ivIndexes[0]]) || undefined, bid: bidIndexes.length ? number(c[bidIndexes[0]]) || undefined : undefined, ask: askIndexes.length ? number(c[askIndexes[0]]) || undefined : undefined, spot: 0
+      volume: number(c[volumeIndexes[0]]), dataQuality: { oi: hasNseOiCell(c[oiIndexes[0]]) && number(c[oiIndexes[0]]) >= 0, changeOi: hasNseOiCell(c[changeOiIndexes[0]]), volume: hasNumericCell(c[volumeIndexes[0]]) && number(c[volumeIndexes[0]]) >= 0, ltp: hasNumericCell(c[ceLtpIndex]) }, iv: number(c[ivIndexes[0]]) || undefined, bid: bidIndexes.length ? number(c[bidIndexes[0]]) || undefined : undefined, ask: askIndexes.length ? number(c[askIndexes[0]]) || undefined : undefined, spot: 0
     });
     if (peHasData) rows.push({
       expiry, strike, type: 'PE', ltp: peLtp,
       oi: number(c[oiIndexes[oiIndexes.length - 1]]),
       changeOi: number(c[changeOiIndexes[changeOiIndexes.length - 1]]),
-      volume: number(c[volumeIndexes[volumeIndexes.length - 1]]), dataQuality: { oi: hasNumericCell(c[oiIndexes[oiIndexes.length - 1]]) && number(c[oiIndexes[oiIndexes.length - 1]]) >= 0, changeOi: hasNumericCell(c[changeOiIndexes[changeOiIndexes.length - 1]]), volume: hasNumericCell(c[volumeIndexes[volumeIndexes.length - 1]]) && number(c[volumeIndexes[volumeIndexes.length - 1]]) >= 0, ltp: hasNumericCell(c[peLtpIndex]) },
+      volume: number(c[volumeIndexes[volumeIndexes.length - 1]]), dataQuality: { oi: hasNseOiCell(c[oiIndexes[oiIndexes.length - 1]]) && number(c[oiIndexes[oiIndexes.length - 1]]) >= 0, changeOi: hasNseOiCell(c[changeOiIndexes[changeOiIndexes.length - 1]]), volume: hasNumericCell(c[volumeIndexes[volumeIndexes.length - 1]]) && number(c[volumeIndexes[volumeIndexes.length - 1]]) >= 0, ltp: hasNumericCell(c[peLtpIndex]) },
       iv: number(c[ivIndexes[ivIndexes.length - 1]]) || undefined, bid: bidIndexes.length ? number(c[bidIndexes[bidIndexes.length - 1]]) || undefined : undefined, ask: askIndexes.length ? number(c[askIndexes[askIndexes.length - 1]]) || undefined : undefined, spot: 0
     });
     if (rows.length) raw.push({ strike, expiry, ce: ceLtp, pe: peLtp, rows });
