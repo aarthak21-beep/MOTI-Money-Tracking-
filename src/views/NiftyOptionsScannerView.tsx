@@ -1161,6 +1161,15 @@ export const NiftyOptionsScannerView: React.FC = () => {
                 ['Score ≥ 75', option.score >= 75]
               ].map(([label, passed]) => <span key={label as string} className={passed ? 'text-emerald-300' : 'text-rose-300'}>{passed ? '✓ PASS' : '✕ FAIL'} · {label}</span>)}
             </div>
+            <p className="mt-2 text-[10px] font-semibold text-amber-200">Trade block reason: {[
+              !option.hasPriorSnapshot && 'Prior-day snapshot missing',
+              (overallMarketDirection.bias === 'NEUTRAL' || overallMarketDirection.bias === 'WAIT' || option.bias !== overallMarketDirection.bias) && 'Market direction mismatch',
+              !option.volumeConfirmed && 'Volume below median',
+              !option.spreadValid && 'Spread unavailable / above 2%',
+              !option.ivValid && 'IV outside 5–50%',
+              !(option.signal === 'LONG BUILDUP' || option.signal === 'SHORT COVERING') && 'Momentum not aligned',
+              option.score < 75 && 'Score below 75'
+            ].filter(Boolean).join(' · ') || 'No filter block on this candidate'}</p>
             <p className="mt-2 text-[10px] text-slate-400">Price change: {option.priceChangePct.toFixed(2)}% · OI change: {option.oiChangePct.toFixed(2)}% · Volume: {fmt(option.volumeDelta)} / median {fmt(option.medianVolume)}</p>
             <p className="mt-1 text-[10px] text-slate-400">Price + OI: {option.signal} · Spread: {option.spreadPct === null ? 'Unavailable' : option.spreadPct.toFixed(2) + '%'} · IV: {option.iv.toFixed(1)}%</p>
           </div></div>; })}
