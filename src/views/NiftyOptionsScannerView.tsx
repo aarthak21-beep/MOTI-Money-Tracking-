@@ -1147,7 +1147,23 @@ export const NiftyOptionsScannerView: React.FC = () => {
           <div className="flex items-center justify-between gap-2"><span className="text-xs font-bold text-violet-200">#{index + 1} · {option.type}</span><span className={'text-[10px] font-black ' + (option.strength === 'STRONG' ? 'text-emerald-300' : option.strength === 'MEDIUM' ? 'text-sky-300' : 'text-amber-200')}>Price/OI strength {option.strength} · {option.strengthScore}/100</span><span className="text-[10px] font-bold text-slate-300">{stage}</span></div>
           <p className="mt-2 text-[11px] font-bold text-cyan-200">Expiry {option.expiry} · {option.bias}</p><p className="mt-1 text-xl font-black text-white">{fmt(option.strike)} {option.type}</p><p className="mt-1 text-xs text-slate-400">Radar rank score <b className="text-violet-200">{option.score}/100</b> · LTP ₹{fmt(option.ltp)}</p><p className="mt-1 text-[11px] font-bold">Decision: <span className={option.decision === 'BUY' ? 'text-emerald-300' : option.decision === 'AVOID' ? 'text-rose-300' : 'text-amber-200'}>{option.decision}</span> · {option.intradayCompared ? 'Previous CSV snapshot comparison' : 'Prior CSV snapshot required'}</p><p className="mt-1 text-[10px] text-slate-400">Spread: {option.spreadPct === null ? 'Unavailable' : option.spreadPct.toFixed(2) + '%'} · IV: {option.iv ? option.iv.toFixed(1) + '%' : 'Unavailable'}</p>
           <div className="mt-3 grid grid-cols-2 gap-2 text-xs"><div><span className="text-slate-500">Entry reference</span><p className="font-bold text-white">₹{fmt(option.ltp)}</p></div><div><span className="text-slate-500">ATM पासून अंतर</span><p className="font-bold text-white">{fmt(option.distance)}%</p></div></div>
-          <p className="mt-3 border-t border-slate-700 pt-2 text-[10px] text-slate-400">Price + OI: {option.signal} · Volume {option.volumeConfirmed ? 'CONFIRMED' : 'NOT CONFIRMED'} · Spread {option.spreadValid ? 'PASS' : 'CHECK'} · IV {option.ivValid ? 'PASS' : 'CHECK'}</p></div>; })}
+          <div className="mt-3 border-t border-slate-700 pt-3">
+            <p className="text-[10px] font-bold text-slate-300">FILTER-BY-FILTER CHECK</p>
+            <div className="mt-2 grid grid-cols-2 gap-2 text-[10px]">
+              {[
+                ['CSV source', option.source === 'CSV IMPORT'],
+                ['Prior-day match', option.hasPriorSnapshot],
+                ['Market direction', overallMarketDirection.bias !== 'NEUTRAL' && overallMarketDirection.bias !== 'WAIT' && option.bias === overallMarketDirection.bias],
+                ['Volume ≥ median', option.volumeConfirmed],
+                ['Spread ≤ 2%', option.spreadValid],
+                ['IV 5–50%', option.ivValid],
+                ['Aligned momentum', option.signal === 'LONG BUILDUP' || option.signal === 'SHORT COVERING'],
+                ['Score ≥ 75', option.score >= 75]
+              ].map(([label, passed]) => <span key={label as string} className={passed ? 'text-emerald-300' : 'text-rose-300'}>{passed ? '✓ PASS' : '✕ FAIL'} · {label}</span>)}
+            </div>
+            <p className="mt-2 text-[10px] text-slate-400">Price change: {option.priceChangePct.toFixed(2)}% · OI change: {option.oiChangePct.toFixed(2)}% · Volume: {fmt(option.volumeDelta)} / median {fmt(option.medianVolume)}</p>
+            <p className="mt-1 text-[10px] text-slate-400">Price + OI: {option.signal} · Spread: {option.spreadPct === null ? 'Unavailable' : option.spreadPct.toFixed(2) + '%'} · IV: {option.iv.toFixed(1)}%</p>
+          </div></div>; })}
       </div>}
       <p className="mt-3 text-[10px] text-amber-200/80">हे heuristic decision-support आहे; BUY label म्हणजे खात्रीशीर signal नाही. Market price, spread, IV आणि spot confirmation तपासा. Paper trading शिवाय live order place होत नाही.</p>
     </section>
