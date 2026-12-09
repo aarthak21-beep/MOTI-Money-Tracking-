@@ -1161,7 +1161,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
                 ['IV 5–50%', option.ivValid],
                 ['Aligned momentum', option.signal === 'LONG BUILDUP' || option.signal === 'SHORT COVERING'],
                 ['Score ≥ 75', option.score >= 75]
-              ].map(([label, passed]) => <span key={label as string} className={passed ? 'text-emerald-300' : 'text-rose-300'}>{passed ? '✓ PASS' : '✕ FAIL'} · {label}</span>)}
+              ].map(([label, passed]) => <span key={label as string} className={passed ? 'text-emerald-300' : 'text-rose-300'}>{label === 'Spread ≤ 2%' && option.spreadPct === null ? '⚠ DATA MISSING' : passed ? '✓ PASS' : '✕ FAIL'} · {label}</span>)}
             </div>
             <p className="mt-2 text-[10px] font-semibold text-amber-200">Trade block reason: {[
               option.source !== 'CSV IMPORT' && 'CSV source unavailable',
