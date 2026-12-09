@@ -393,8 +393,10 @@ export const NiftyOptionsScannerView: React.FC = () => {
           const thresholdsMet = Math.abs(priceChangePct) >= 0.25 && Math.abs(oiChangePct) >= 1;
           const strength = !hasPriorSnapshot ? 'UNCONFIRMED' : signal === 'NO CLEAR CHANGE' ? 'NO CLEAR CHANGE' : !thresholdsMet ? 'WEAK' : strengthScore >= 75 && volumeConfirmed ? 'STRONG' : strengthScore >= 50 ? 'MEDIUM' : 'WEAK';
           const alignedMomentum = signal === 'LONG BUILDUP' || signal === 'SHORT COVERING';
-          const csvDataAvailable = option.source === 'CSV IMPORT' && hasPriorSnapshot;
-          const decision = !csvDataAvailable || !hasPriorSnapshot || bias === 'WAIT' || !volumeConfirmed || !spreadValid || !ivValid || !alignedMomentum || score < 75 ? ((spreadPct !== null && spreadPct > 3) || (option.iv && option.iv > 60) ? 'AVOID' : 'WAIT') : 'BUY';
+          const csvSourceValid = option.source === 'CSV IMPORT';
+          const marketDirectionAligned = overallMarketDirection.bias !== 'NEUTRAL' && overallMarketDirection.bias !== 'WAIT' && bias === overallMarketDirection.bias;
+          const csvDataAvailable = csvSourceValid && hasPriorSnapshot;
+          const decision = !csvDataAvailable || bias === 'WAIT' || !marketDirectionAligned || !volumeConfirmed || !spreadValid || !ivValid || !alignedMomentum || score < 75 ? ((spreadPct !== null && spreadPct > 3) || ivPercent > 60 ? 'AVOID' : 'WAIT') : 'BUY';
           return { ...option, iv: ivPercent, bias, score, distance, signal, hasPriorSnapshot, priceChangePct, oiChangePct, medianVolume, volumeDelta, volumeConfirmed, strength, strengthScore, spreadPct, spreadValid, ivValid, decision, intradayCompared: Boolean(old) };
         }).sort((a, b) => b.score - a.score).slice(0, 3).map(option => ({ ...option, expiry }));
       });
@@ -1162,6 +1164,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
               ].map(([label, passed]) => <span key={label as string} className={passed ? 'text-emerald-300' : 'text-rose-300'}>{passed ? '✓ PASS' : '✕ FAIL'} · {label}</span>)}
             </div>
             <p className="mt-2 text-[10px] font-semibold text-amber-200">Trade block reason: {[
+              option.source !== 'CSV IMPORT' && 'CSV source unavailable',
               !option.hasPriorSnapshot && 'Prior-day snapshot missing',
               (overallMarketDirection.bias === 'NEUTRAL' || overallMarketDirection.bias === 'WAIT' || option.bias !== overallMarketDirection.bias) && 'Market direction mismatch',
               !option.volumeConfirmed && 'Volume below median',
