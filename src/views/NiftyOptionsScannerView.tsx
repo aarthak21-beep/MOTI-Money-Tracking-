@@ -644,8 +644,10 @@ export const NiftyOptionsScannerView: React.FC = () => {
     try {
       const suppliedSpot = Number(manualSpot.replace(/[,₹\s]/g, ''));
       if (manualSpot.trim() && (!Number.isFinite(suppliedSpot) || suppliedSpot <= 0)) throw new Error('NIFTY Spot योग्य आकड्यात भरा.');
-      const parsedRows = parseCsv(await file.text(), file.name, suppliedSpot);
+      const fileText = await file.text();
+      const parsedRows = parseCsv(fileText, file.name, suppliedSpot);
       if (!parsedRows.length) throw new Error('वाचता येणाऱ्या NIFTY option rows सापडल्या नाहीत.');
+      setUploadStatus(`${parsedRows.length.toLocaleString('en-IN')} CSV rows वाचल्या · D1 जुना data तपासत आहे...`);
       const csvTimestamp = new Date().toISOString();
       const parsedAll = parsedRows.map(r => ({ ...r, ...(suppliedSpot > 0 ? { spot: suppliedSpot } : {}), source: 'CSV IMPORT' as const, sourceUpdatedAt: csvTimestamp }));
       const contractKey = (row: OptionRow) => `${row.expiry}|${row.strike}|${row.type}`;
@@ -657,8 +659,23 @@ export const NiftyOptionsScannerView: React.FC = () => {
       const eligibleParsed = parsed.filter(row => isEligiblePositionalExpiry(row.expiry));
       if (!eligibleParsed.length) throw new Error('या CSV मध्ये positional scanner साठी eligible expiry नाही. Expiry किमान 7 दिवस पुढे असावी.');
 
-      const cloudRows = await loadScannerData<OptionRow[]>('nifty-options');
-      const existingRows = (cloudRows || rows).filter(row => row.source === 'CSV IMPORT' && isEligiblePositionalExpiry(row.expiry));
+      // One D1 history read supplies both current contracts and daily snapshots.
+      const cloudHistory = normalizeDailySnapshots(await loadNiftyOptionsHistory<DailySnapshot>());
+      const latestByExpiry = new Map<string, DailySnapshot>();
+      for (const snapshot of cloudHistory) {
+        if (snapshot.source !== 'CSV IMPORT') continue;
+        const expiry = String(snapshot.expiry || snapshot.rows?.[0]?.expiry || '');
+        if (!expiry) continue;
+        const previous = latestByExpiry.get(expiry);
+        if (!previous || snapshot.date > previous.date) latestByExpiry.set(expiry, { ...snapshot, expiry });
+      }
+      const cloudRows = Array.from(latestByExpiry.values()).flatMap(snapshot => snapshot.rows.map(row => ({
+        ...row, expiry: String(row.expiry || snapshot.expiry || ''), spot: Number(snapshot.spot || 0),
+        spotSource: snapshot.spotSource || row.spotSource || 'OLD DATA', source: 'CSV IMPORT' as const,
+        sourceUpdatedAt: snapshot.updatedAt || new Date(snapshot.date + 'T15:40:00+05:30').toISOString(),
+        mixedSnapshot: Boolean(snapshot.mixedUploads)
+      } as OptionRow)));
+      const existingRows = (cloudRows.length ? cloudRows : rows).filter(row => row.source === 'CSV IMPORT' && isEligiblePositionalExpiry(row.expiry));
       // SAFE MERGE: update matching contracts, preserve contracts omitted from a partial CSV.
       const mergedByContract = new Map<string, OptionRow>();
       for (const row of existingRows) mergedByContract.set(contractKey(row), row);
@@ -687,8 +704,9 @@ export const NiftyOptionsScannerView: React.FC = () => {
       const unmatchedCount = missingCeCount + missingPeCount;
       const now = new Date();
       const snapshotDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
-      const cloudHistory = await loadNiftyOptionsHistory<DailySnapshot>();
       const uploadedExpiries = Array.from(new Set(eligibleParsed.map(row => row.expiry)));
+      const updatedSnapshots: DailySnapshot[] = [];
+      setUploadStatus(`D1 मध्ये ${uploadedExpiries.length} expiry save करत आहे...`);
       // Save one expiry at a time. Merge same-day contracts so partial files cannot erase
       // previously uploaded strikes; keep each expiry's own Spot value.
       for (const expiry of uploadedExpiries) {
@@ -709,15 +727,20 @@ export const NiftyOptionsScannerView: React.FC = () => {
         const expirySpotSource = eligibleParsed.find(row => row.expiry === expiry)?.spotSource || sameDaySnapshot?.spotSource || eligibleParsed[0]?.spotSource || 'OLD DATA';
         const uploadedKeys = new Set(eligibleParsed.filter(row => row.expiry === expiry).map(row => `${row.strike}|${row.type}`));
         const mixedUploads = Array.from(expiryRows.keys()).some(key => !uploadedKeys.has(key));
-        await saveNiftyOptionsSnapshot({
+        const snapshot: DailySnapshot = {
           date: snapshotDate, expiry, spot: expirySpot, spotSource: expirySpotSource, source: 'CSV IMPORT', updatedAt: csvTimestamp, mixedUploads,
           rows: Array.from(expiryRows.values())
-        } satisfies DailySnapshot);
+        };
+        setUploadStatus(`D1 मध्ये save करत आहे · ${uploadedExpiries.indexOf(expiry) + 1}/${uploadedExpiries.length} expiry`);
+        await saveNiftyOptionsSnapshot(snapshot);
+        updatedSnapshots.push(snapshot);
       }
       setRows(mergedRows);
       window.dispatchEvent(new Event('moti-nifty-options-updated'));
-      const nextHistory = [...await loadNiftyOptionsHistory<DailySnapshot>()]
-        .sort((a, b) => a.date.localeCompare(b.date) || String(a.expiry || '').localeCompare(String(b.expiry || '')));
+      const updatedKeys = new Set(updatedSnapshots.map(snapshot => `${snapshot.date}|${snapshot.expiry}`));
+      const nextHistory = [...cloudHistory.filter(snapshot => !updatedKeys.has(`${snapshot.date}|${snapshot.expiry || snapshot.rows?.[0]?.expiry || ''}`)), ...updatedSnapshots]
+        .sort((a, b) => a.date.localeCompare(b.date) || String(a.expiry || '').localeCompare(String(b.expiry || '')))
+        .slice(-300);
       setHistory(nextHistory);
       localStorage.setItem(HISTORY_KEY, JSON.stringify(nextHistory));
       localStorage.setItem(STORAGE_KEY, JSON.stringify(mergedRows));
