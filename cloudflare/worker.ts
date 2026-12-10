@@ -1331,6 +1331,9 @@ export default {
 
 
     if (url.pathname === '/api/tradex/portfolio') {
+      const authorizedUserId = await authorizeFinovaUser(request, env);
+      if (!authorizedUserId) return response({ error: 'Sign in with an approved MOTI Finova account to continue.' }, 401, origin);
+      if (!env.MOTI_DB) return response({ error: 'Cloud database is unavailable.' }, 503, origin);
       try {
         await env.MOTI_DB.prepare(`CREATE TABLE IF NOT EXISTS moti_tradex_portfolios (user_id TEXT PRIMARY KEY, portfolio_json TEXT NOT NULL, updated_at TEXT NOT NULL)`).run();
         if (request.method === 'GET') {
