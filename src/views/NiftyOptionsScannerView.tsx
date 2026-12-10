@@ -739,8 +739,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
       window.dispatchEvent(new Event('moti-nifty-options-updated'));
       const updatedKeys = new Set(updatedSnapshots.map(snapshot => `${snapshot.date}|${snapshot.expiry}`));
       const nextHistory = [...cloudHistory.filter(snapshot => !updatedKeys.has(`${snapshot.date}|${snapshot.expiry || snapshot.rows?.[0]?.expiry || ''}`)), ...updatedSnapshots]
-        .sort((a, b) => a.date.localeCompare(b.date) || String(a.expiry || '').localeCompare(String(b.expiry || '')))
-        .slice(-300);
+        .sort((a, b) => a.date.localeCompare(b.date) || String(a.expiry || '').localeCompare(String(b.expiry || '')));
       setHistory(nextHistory);
       localStorage.setItem(HISTORY_KEY, JSON.stringify(nextHistory));
       localStorage.setItem(STORAGE_KEY, JSON.stringify(mergedRows));
