@@ -23,11 +23,11 @@ const csvTemplate = () => {
 const fmt = (v: number) => v.toLocaleString('en-IN', { maximumFractionDigits: 2 });
 export const NiftyOptionsScannerView: React.FC = () => {
   const [rows, setRows] = useState<OptionRow[]>(() => {
-    try { return JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]') as OptionRow[]; } catch { return []; }
+    try { const saved: unknown = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]'); return Array.isArray(saved) ? saved as OptionRow[] : []; } catch { return []; }
   });
   const [message, setMessage] = useState('');
   const [manualSpot, setManualSpot] = useState('');
-  const [history, setHistory] = useState<DailySnapshot[]>(() => { try { return JSON.parse(localStorage.getItem(HISTORY_KEY) || '[]') as DailySnapshot[]; } catch { return []; } });
+  const [history, setHistory] = useState<DailySnapshot[]>(() => { try { const saved: unknown = JSON.parse(localStorage.getItem(HISTORY_KEY) || '[]'); return Array.isArray(saved) ? saved as DailySnapshot[] : []; } catch { return []; } });
   const [todayKey, setTodayKey] = useState(localDateKey);
   useEffect(() => {
     let active = true;
