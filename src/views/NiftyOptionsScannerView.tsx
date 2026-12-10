@@ -347,70 +347,6 @@ export const NiftyOptionsScannerView: React.FC = () => {
     const type = summary.bias === 'BULLISH' ? 'CE' : 'PE';
     return rangeRows.filter(r => r.type === type).sort((a, b) => b.changeOi - a.changeOi).slice(0, 5);
   }, [chain, rangeRows, summary]);
-  const proRadar = useMemo(() => {
-    // This panel is explicitly Selected Expiry: never mix contracts from other expiries.
-    return expiries.filter(expiry => expiry === selectedExpiry).flatMap(expiry => {
-      const expiryRows = analyticsRows.filter(r => r.expiry === expiry);
-      const spot = expiryRows[0]?.spot || 0;
-      if (!expiryRows.length || !spot || selectedExpirySource.spotSource === 'ESTIMATED' || hasMixedCsvSnapshots(expiryRows) || !hasMinimumPairedStrikeCoverage(expiryRows) || !expiryRows.every(r => !r.dataQuality || (r.dataQuality.oi && r.dataQuality.changeOi))) return [];
-      const expiryChain = expiryRows;
-      const ceRows = expiryChain.filter(r => r.type === 'CE');
-      const peRows = expiryChain.filter(r => r.type === 'PE');
-      const ceOi = ceRows.reduce((sum, r) => sum + r.oi, 0);
-      const peOi = peRows.reduce((sum, r) => sum + r.oi, 0);
-      const ceChg = ceRows.reduce((sum, r) => sum + r.changeOi, 0);
-      const peChg = peRows.reduce((sum, r) => sum + r.changeOi, 0);
-      const pcr = ceOi ? peOi / ceOi : 0;
-      const bias = pcr >= 1.1 && peChg > ceChg ? 'BULLISH' : pcr <= 0.9 && ceChg > peChg ? 'BEARISH' : 'WAIT';
-      const expiryRangeRows = expiryChain.filter(r => r.strike >= spot - 600 && r.strike <= spot + 600);
-      const intradayByContract = new Map(previousCsvRows.filter(r => r.expiry === expiry).map(r => [`${r.strike}-${r.type}`, r]));
-      const types: ('CE' | 'PE')[] = bias === 'BULLISH' ? ['CE'] : bias === 'BEARISH' ? ['PE'] : ['CE', 'PE'];
-      return types.flatMap(type => {
-        const eligibleOptions = expiryRangeRows.filter(r => r.type === type && r.ltp > 0 && r.ltp * lotSize <= 10000);
-        const incrementalVolumes = eligibleOptions.map(r => r.volume).filter(v => v > 0);
-        const maxVolume = Math.max(1, ...incrementalVolumes);
-        const supportiveOi = type === 'CE' ? peChg > 0 && ceChg <= 0 : ceChg > 0 && peChg <= 0;
-        return eligibleOptions.map(option => {
-          const distance = Math.abs(option.strike - spot) / spot * 100;
-          const nearAtmScore = Math.max(0, 10 - distance * 8);
-          const pcrScore = type === 'CE' ? (pcr >= 1.2 ? 15 : pcr >= 1.05 ? 10 : 0) : (pcr <= 0.8 ? 15 : pcr <= 0.95 ? 10 : 0);
-          const oiScore = supportiveOi ? 20 : 0;
-          const old = intradayByContract.get(`${option.strike}-${option.type}`);
-          const volumeDelta = option.volume;
-          const volumeScore = Math.min(15, volumeDelta / maxVolume * 15);
-          const priceUp = Boolean(old && option.ltp > old.ltp);
-          const oiUp = Boolean(old && option.oi > old.oi);
-          const priceDown = Boolean(old && option.ltp < old.ltp);
-          const oiDown = Boolean(old && option.oi < old.oi);
-          const signal = !old ? 'INSUFFICIENT HISTORY' : priceUp && oiUp ? 'LONG BUILDUP' : priceDown && oiUp ? 'SHORT BUILDUP' : priceUp && oiDown ? 'SHORT COVERING' : priceDown && oiDown ? 'LONG UNWINDING' : 'NO CLEAR CHANGE';
-          const priceChangePct = old && old.ltp > 0 ? (option.ltp - old.ltp) / old.ltp * 100 : 0;
-          const oiChangePct = old && old.oi > 0 ? (option.oi - old.oi) / old.oi * 100 : 0;
-          const mid = option.bid && option.ask ? (option.bid + option.ask) / 2 : 0;
-          const spreadPct = mid > 0 && option.ask! >= option.bid! ? ((option.ask! - option.bid!) / mid) * 100 : null;
-          const ivPercent = normalizeIvPercent(option.iv);
-          const ivValid = ivPercent >= 5 && ivPercent <= 50;
-          const spreadValid = spreadPct !== null && spreadPct <= 2;
-          const typeVolumes = expiryChain.filter(r => r.type === option.type).map(r => r.volume).filter(v => v > 0).sort((a, b) => a - b);
-          const medianVolume = typeVolumes.length ? typeVolumes[Math.floor(typeVolumes.length / 2)] : 0;
-          const volumeConfirmed = volumeDelta > 0 && medianVolume > 0 && volumeDelta >= medianVolume;
-          const momentumScore = signal === 'LONG BUILDUP' || signal === 'SHORT COVERING' ? 20 : 0;
-          const biasScore = bias === 'WAIT' ? 0 : 20;
-          const rawScore = Math.round(nearAtmScore + pcrScore + oiScore + volumeScore + momentumScore + biasScore);
-          const hasPriorSnapshot = Boolean(old);
-          const score = hasPriorSnapshot ? Math.min(100, rawScore) : Math.min(60, rawScore);
-          const strengthScore = Math.round(Math.min(35, Math.abs(priceChangePct) / 1 * 35) + Math.min(35, Math.abs(oiChangePct) / 5 * 35) + (medianVolume > 0 ? Math.min(30, volumeDelta / medianVolume * 30) : 0));
-          const thresholdsMet = Math.abs(priceChangePct) >= 0.25 && Math.abs(oiChangePct) >= 1;
-          const strength = !hasPriorSnapshot ? 'UNCONFIRMED' : signal === 'NO CLEAR CHANGE' ? 'NO CLEAR CHANGE' : !thresholdsMet ? 'WEAK' : strengthScore >= 75 && volumeConfirmed ? 'STRONG' : strengthScore >= 50 ? 'MEDIUM' : 'WEAK';
-          const alignedMomentum = signal === 'LONG BUILDUP' || signal === 'SHORT COVERING';
-          const csvSourceValid = option.source === 'CSV IMPORT';
-          const marketDirectionAligned = overallMarketDirection.bias !== 'NEUTRAL' && overallMarketDirection.bias !== 'WAIT' && bias === overallMarketDirection.bias;
-          const csvDataAvailable = csvSourceValid && hasPriorSnapshot;
-          const decision = !csvDataAvailable || bias === 'WAIT' || !marketDirectionAligned || !volumeConfirmed || !spreadValid || !ivValid || !alignedMomentum || score < 75 ? ((spreadPct !== null && spreadPct > 3) || ivPercent > 60 ? 'AVOID' : 'WAIT') : 'BUY';
-          return { ...option, iv: ivPercent, bias, score, distance, signal, hasPriorSnapshot, priceChangePct, oiChangePct, medianVolume, volumeDelta, volumeConfirmed, strength, strengthScore, spreadPct, spreadValid, ivValid, decision, intradayCompared: Boolean(old) };
-        }).sort((a, b) => b.score - a.score).slice(0, 3).map(option => ({ ...option, expiry }));
-      });
-    });
-  }, [expiries, selectedExpiry, analyticsRows, lotSize, previousCsvRows, selectedExpirySource.spotSource]);
   const allExpiryAnalytics = useMemo(() => expiries.map(expiry => {
     const expiryRows = analyticsRows.filter(r => r.expiry === expiry);
     const spot = expiryRows[0]?.spot || 0;
@@ -481,6 +417,71 @@ export const NiftyOptionsScannerView: React.FC = () => {
       neutral: marketPulseExpiries.filter(x => x.bias === 'NEUTRAL').length,
       expiryCount: marketPulseExpiries.length, comparableSnapshots, pulseTimeSpreadMs, pulseSpotSpread };
   }, [marketPulseExpiries]);
+
+  const proRadar = useMemo(() => {
+    // This panel is explicitly Selected Expiry: never mix contracts from other expiries.
+    return expiries.filter(expiry => expiry === selectedExpiry).flatMap(expiry => {
+      const expiryRows = analyticsRows.filter(r => r.expiry === expiry);
+      const spot = expiryRows[0]?.spot || 0;
+      if (!expiryRows.length || !spot || selectedExpirySource.spotSource === 'ESTIMATED' || hasMixedCsvSnapshots(expiryRows) || !hasMinimumPairedStrikeCoverage(expiryRows) || !expiryRows.every(r => !r.dataQuality || (r.dataQuality.oi && r.dataQuality.changeOi))) return [];
+      const expiryChain = expiryRows;
+      const ceRows = expiryChain.filter(r => r.type === 'CE');
+      const peRows = expiryChain.filter(r => r.type === 'PE');
+      const ceOi = ceRows.reduce((sum, r) => sum + r.oi, 0);
+      const peOi = peRows.reduce((sum, r) => sum + r.oi, 0);
+      const ceChg = ceRows.reduce((sum, r) => sum + r.changeOi, 0);
+      const peChg = peRows.reduce((sum, r) => sum + r.changeOi, 0);
+      const pcr = ceOi ? peOi / ceOi : 0;
+      const bias = pcr >= 1.1 && peChg > ceChg ? 'BULLISH' : pcr <= 0.9 && ceChg > peChg ? 'BEARISH' : 'WAIT';
+      const expiryRangeRows = expiryChain.filter(r => r.strike >= spot - 600 && r.strike <= spot + 600);
+      const intradayByContract = new Map(previousCsvRows.filter(r => r.expiry === expiry).map(r => [`${r.strike}-${r.type}`, r]));
+      const types: ('CE' | 'PE')[] = bias === 'BULLISH' ? ['CE'] : bias === 'BEARISH' ? ['PE'] : ['CE', 'PE'];
+      return types.flatMap(type => {
+        const eligibleOptions = expiryRangeRows.filter(r => r.type === type && r.ltp > 0 && r.ltp * lotSize <= 10000);
+        const incrementalVolumes = eligibleOptions.map(r => r.volume).filter(v => v > 0);
+        const maxVolume = Math.max(1, ...incrementalVolumes);
+        const supportiveOi = type === 'CE' ? peChg > 0 && ceChg <= 0 : ceChg > 0 && peChg <= 0;
+        return eligibleOptions.map(option => {
+          const distance = Math.abs(option.strike - spot) / spot * 100;
+          const nearAtmScore = Math.max(0, 10 - distance * 8);
+          const pcrScore = type === 'CE' ? (pcr >= 1.2 ? 15 : pcr >= 1.05 ? 10 : 0) : (pcr <= 0.8 ? 15 : pcr <= 0.95 ? 10 : 0);
+          const oiScore = supportiveOi ? 20 : 0;
+          const old = intradayByContract.get(`${option.strike}-${option.type}`);
+          const volumeDelta = option.volume;
+          const volumeScore = Math.min(15, volumeDelta / maxVolume * 15);
+          const priceUp = Boolean(old && option.ltp > old.ltp);
+          const oiUp = Boolean(old && option.oi > old.oi);
+          const priceDown = Boolean(old && option.ltp < old.ltp);
+          const oiDown = Boolean(old && option.oi < old.oi);
+          const signal = !old ? 'INSUFFICIENT HISTORY' : priceUp && oiUp ? 'LONG BUILDUP' : priceDown && oiUp ? 'SHORT BUILDUP' : priceUp && oiDown ? 'SHORT COVERING' : priceDown && oiDown ? 'LONG UNWINDING' : 'NO CLEAR CHANGE';
+          const priceChangePct = old && old.ltp > 0 ? (option.ltp - old.ltp) / old.ltp * 100 : 0;
+          const oiChangePct = old && old.oi > 0 ? (option.oi - old.oi) / old.oi * 100 : 0;
+          const mid = option.bid && option.ask ? (option.bid + option.ask) / 2 : 0;
+          const spreadPct = mid > 0 && option.ask! >= option.bid! ? ((option.ask! - option.bid!) / mid) * 100 : null;
+          const ivPercent = normalizeIvPercent(option.iv);
+          const ivValid = ivPercent >= 5 && ivPercent <= 50;
+          const spreadValid = spreadPct !== null && spreadPct <= 2;
+          const typeVolumes = expiryChain.filter(r => r.type === option.type).map(r => r.volume).filter(v => v > 0).sort((a, b) => a - b);
+          const medianVolume = typeVolumes.length ? typeVolumes[Math.floor(typeVolumes.length / 2)] : 0;
+          const volumeConfirmed = volumeDelta > 0 && medianVolume > 0 && volumeDelta >= medianVolume;
+          const momentumScore = signal === 'LONG BUILDUP' || signal === 'SHORT COVERING' ? 20 : 0;
+          const biasScore = bias === 'WAIT' ? 0 : 20;
+          const rawScore = Math.round(nearAtmScore + pcrScore + oiScore + volumeScore + momentumScore + biasScore);
+          const hasPriorSnapshot = Boolean(old);
+          const score = hasPriorSnapshot ? Math.min(100, rawScore) : Math.min(60, rawScore);
+          const strengthScore = Math.round(Math.min(35, Math.abs(priceChangePct) / 1 * 35) + Math.min(35, Math.abs(oiChangePct) / 5 * 35) + (medianVolume > 0 ? Math.min(30, volumeDelta / medianVolume * 30) : 0));
+          const thresholdsMet = Math.abs(priceChangePct) >= 0.25 && Math.abs(oiChangePct) >= 1;
+          const strength = !hasPriorSnapshot ? 'UNCONFIRMED' : signal === 'NO CLEAR CHANGE' ? 'NO CLEAR CHANGE' : !thresholdsMet ? 'WEAK' : strengthScore >= 75 && volumeConfirmed ? 'STRONG' : strengthScore >= 50 ? 'MEDIUM' : 'WEAK';
+          const alignedMomentum = signal === 'LONG BUILDUP' || signal === 'SHORT COVERING';
+          const csvSourceValid = option.source === 'CSV IMPORT';
+          const marketDirectionAligned = overallMarketDirection.bias !== 'NEUTRAL' && overallMarketDirection.bias !== 'WAIT' && bias === overallMarketDirection.bias;
+          const csvDataAvailable = csvSourceValid && hasPriorSnapshot;
+          const decision = !csvDataAvailable || bias === 'WAIT' || !marketDirectionAligned || !volumeConfirmed || !spreadValid || !ivValid || !alignedMomentum || score < 75 ? ((spreadPct !== null && spreadPct > 3) || ivPercent > 60 ? 'AVOID' : 'WAIT') : 'BUY';
+          return { ...option, iv: ivPercent, bias, score, distance, signal, hasPriorSnapshot, priceChangePct, oiChangePct, medianVolume, volumeDelta, volumeConfirmed, strength, strengthScore, spreadPct, spreadValid, ivValid, decision, intradayCompared: Boolean(old) };
+        }).sort((a, b) => b.score - a.score).slice(0, 3).map(option => ({ ...option, expiry }));
+      });
+    });
+  }, [expiries, selectedExpiry, analyticsRows, lotSize, previousCsvRows, selectedExpirySource.spotSource]);
   const momentumAlerts = useMemo(() => {
     if (hasMixedCsvSnapshots(chain) || !hasMinimumPairedStrikeCoverage(chain)) return [];
     return (selectedExpiry ? [selectedExpiry] : []).flatMap(expiry => {
