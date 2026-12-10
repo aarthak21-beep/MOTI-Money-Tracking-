@@ -5,7 +5,7 @@ import {defineConfig} from 'vite';
 
 export default defineConfig(() => {
   return {
-    base: '/',
+    base: '/MOTI-Money-Tracking-/',
     plugins: [react(), tailwindcss()],
     resolve: {
       alias: {
