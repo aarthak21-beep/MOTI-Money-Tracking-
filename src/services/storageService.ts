@@ -46,6 +46,17 @@ export const DEFAULT_ACCOUNTS: AccountRecord[] = [];
 
 export const DEFAULT_BUDGETS: BudgetLimit[] = [];
 
+const readStoredArray = <T,>(key: string, fallback: T[] = []): T[] => {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return fallback;
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed as T[] : fallback;
+  } catch {
+    return fallback;
+  }
+};
+
 export class StorageService {
   // One-time clean slate for the demo workspace. Keep the user's profile and sync URL.
   static clearDemoDataOnce(userId = 'usr_default'): boolean {
@@ -68,7 +79,11 @@ export class StorageService {
   static getProfile(userId = 'usr_default'): UserProfile {
     try {
       const data = localStorage.getItem(this.getKey('profile', userId));
-      return data ? JSON.parse(data) : DEFAULT_PROFILE;
+      if (!data) return DEFAULT_PROFILE;
+      const parsed: unknown = JSON.parse(data);
+      return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+        ? { ...DEFAULT_PROFILE, ...(parsed as Partial<UserProfile>) }
+        : DEFAULT_PROFILE;
     } catch {
       return DEFAULT_PROFILE;
     }
@@ -80,12 +95,7 @@ export class StorageService {
 
   // Accounts
   static getAccounts(userId = 'usr_default'): AccountRecord[] {
-    try {
-      const data = localStorage.getItem(this.getKey('accounts', userId));
-      return data ? JSON.parse(data) : DEFAULT_ACCOUNTS;
-    } catch {
-      return DEFAULT_ACCOUNTS;
-    }
+    return readStoredArray<AccountRecord>(this.getKey('accounts', userId), DEFAULT_ACCOUNTS);
   }
 
   static saveAccounts(accounts: AccountRecord[], userId = 'usr_default'): void {
@@ -94,12 +104,7 @@ export class StorageService {
 
   // Stock Trades
   static getStockTrades(userId = 'usr_default'): StockTrade[] {
-    try {
-      const data = localStorage.getItem(this.getKey('stock_trades', userId));
-      return data ? JSON.parse(data) : [];
-    } catch {
-      return [];
-    }
+    return readStoredArray<StockTrade>(this.getKey('stock_trades', userId));
   }
 
   static saveStockTrades(trades: StockTrade[], userId = 'usr_default'): void {
@@ -108,12 +113,7 @@ export class StorageService {
 
   // Weekly Income
   static getWeeklyIncome(userId = 'usr_default'): WeeklyIncomeRecord[] {
-    try {
-      const data = localStorage.getItem(this.getKey('weekly_income', userId));
-      return data ? JSON.parse(data) : [];
-    } catch {
-      return [];
-    }
+    return readStoredArray<WeeklyIncomeRecord>(this.getKey('weekly_income', userId));
   }
 
   static saveWeeklyIncome(records: WeeklyIncomeRecord[], userId = 'usr_default'): void {
@@ -122,12 +122,7 @@ export class StorageService {
 
   // Daily Earnings
   static getDailyEarnings(userId = 'usr_default'): DailyEarningsRecord[] {
-    try {
-      const data = localStorage.getItem(this.getKey('daily_earnings', userId));
-      return data ? JSON.parse(data) : [];
-    } catch {
-      return [];
-    }
+    return readStoredArray<DailyEarningsRecord>(this.getKey('daily_earnings', userId));
   }
 
   static saveDailyEarnings(records: DailyEarningsRecord[], userId = 'usr_default'): void {
@@ -136,12 +131,7 @@ export class StorageService {
 
   // Business Invoices
   static getInvoices(userId = 'usr_default'): BusinessInvoice[] {
-    try {
-      const data = localStorage.getItem(this.getKey('invoices', userId));
-      return data ? JSON.parse(data) : [];
-    } catch {
-      return [];
-    }
+    return readStoredArray<BusinessInvoice>(this.getKey('invoices', userId));
   }
 
   static saveInvoices(invoices: BusinessInvoice[], userId = 'usr_default'): void {
@@ -150,12 +140,7 @@ export class StorageService {
 
   // Expenses
   static getExpenses(userId = 'usr_default'): ExpenseRecord[] {
-    try {
-      const data = localStorage.getItem(this.getKey('expenses', userId));
-      return data ? JSON.parse(data) : [];
-    } catch {
-      return [];
-    }
+    return readStoredArray<ExpenseRecord>(this.getKey('expenses', userId));
   }
 
   static saveExpenses(expenses: ExpenseRecord[], userId = 'usr_default'): void {
@@ -164,12 +149,7 @@ export class StorageService {
 
   // Budget Limits
   static getBudgets(userId = 'usr_default'): BudgetLimit[] {
-    try {
-      const data = localStorage.getItem(this.getKey('budgets', userId));
-      return data ? JSON.parse(data) : DEFAULT_BUDGETS;
-    } catch {
-      return DEFAULT_BUDGETS;
-    }
+    return readStoredArray<BudgetLimit>(this.getKey('budgets', userId), DEFAULT_BUDGETS);
   }
 
   static saveBudgets(budgets: BudgetLimit[], userId = 'usr_default'): void {
@@ -178,12 +158,7 @@ export class StorageService {
 
   // Savings Goals
   static getSavingsGoals(userId = 'usr_default'): SavingsGoal[] {
-    try {
-      const data = localStorage.getItem(this.getKey('savings_goals', userId));
-      return data ? JSON.parse(data) : [];
-    } catch {
-      return [];
-    }
+    return readStoredArray<SavingsGoal>(this.getKey('savings_goals', userId));
   }
 
   static saveSavingsGoals(goals: SavingsGoal[], userId = 'usr_default'): void {
@@ -192,12 +167,7 @@ export class StorageService {
 
   // Notifications
   static getNotifications(userId = 'usr_default'): AppNotification[] {
-    try {
-      const data = localStorage.getItem(this.getKey('notifications', userId));
-      return data ? JSON.parse(data) : [];
-    } catch {
-      return [];
-    }
+    return readStoredArray<AppNotification>(this.getKey('notifications', userId));
   }
 
   static saveNotifications(notifications: AppNotification[], userId = 'usr_default'): void {
