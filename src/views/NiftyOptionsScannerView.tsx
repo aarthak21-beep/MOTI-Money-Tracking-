@@ -21,13 +21,21 @@ const csvTemplate = () => {
   return `Expiry,Strike,OptionType,LTP,OI,ChangeOI,Volume,IV,BidPrice,AskPrice,UnderlyingValue\n${expiry},26000,CE,150,120000,15000,45000,14.2,149.5,150.5,25950\n${expiry},26000,PE,175,145000,22000,51000,14.8,174.5,175.5,25950`;
 };
 const fmt = (v: number) => v.toLocaleString('en-IN', { maximumFractionDigits: 2 });
+const normalizeDailySnapshots = (value: unknown): DailySnapshot[] => Array.isArray(value)
+  ? value.filter((snapshot): snapshot is DailySnapshot => Boolean(
+      snapshot && typeof snapshot === 'object' &&
+      typeof (snapshot as DailySnapshot).date === 'string' &&
+      Array.isArray((snapshot as DailySnapshot).rows)
+    ))
+  : [];
+
 export const NiftyOptionsScannerView: React.FC = () => {
   const [rows, setRows] = useState<OptionRow[]>(() => {
     try { const saved: unknown = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]'); return Array.isArray(saved) ? saved as OptionRow[] : []; } catch { return []; }
   });
   const [message, setMessage] = useState('');
   const [manualSpot, setManualSpot] = useState('');
-  const [history, setHistory] = useState<DailySnapshot[]>(() => { try { const saved: unknown = JSON.parse(localStorage.getItem(HISTORY_KEY) || '[]'); return Array.isArray(saved) ? saved as DailySnapshot[] : []; } catch { return []; } });
+  const [history, setHistory] = useState<DailySnapshot[]>(() => { try { const saved: unknown = JSON.parse(localStorage.getItem(HISTORY_KEY) || '[]'); return normalizeDailySnapshots(saved); } catch { return []; } });
   const [todayKey, setTodayKey] = useState(localDateKey);
   useEffect(() => {
     let active = true;
@@ -40,16 +48,17 @@ export const NiftyOptionsScannerView: React.FC = () => {
         localStorage.setItem(STORAGE_KEY, JSON.stringify(retainedRows));
       }
     }).catch(e => { if (active) setError(e instanceof Error ? e.message : 'Cloud data load failed.'); });
-    loadNiftyOptionsHistory<DailySnapshot>().then(async cloudHistory => {
+    loadNiftyOptionsHistory<DailySnapshot>().then(async loadedHistory => {
+      let cloudHistory = normalizeDailySnapshots(loadedHistory);
       if (!active) return;
       if (!cloudHistory.length) {
         let localHistory: DailySnapshot[] = [];
-        try { localHistory = JSON.parse(localStorage.getItem(HISTORY_KEY) || '[]') as DailySnapshot[]; } catch { localHistory = []; }
+        try { localHistory = normalizeDailySnapshots(JSON.parse(localStorage.getItem(HISTORY_KEY) || '[]')); } catch { localHistory = []; }
         for (const snapshot of localHistory.slice(-30)) {
           if (!active) return;
           await saveNiftyOptionsSnapshot(snapshot);
         }
-        if (localHistory.length) cloudHistory = await loadNiftyOptionsHistory<DailySnapshot>();
+        if (localHistory.length) cloudHistory = normalizeDailySnapshots(await loadNiftyOptionsHistory<DailySnapshot>());
       }
       if (active) {
         const next = [...cloudHistory].sort((a, b) => a.date.localeCompare(b.date)).slice(-30);
@@ -256,7 +265,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
     const atmPcrReady = ready && trustedSpot && atmCeOi > 0;
     return { maxPain: ready ? candidates[0]?.strike || 0 : 0, gap: ready && trustedSpot ? (candidates[0]?.strike || 0) - summary.spot : null, pairedStrikes: paired.length, atmPcr: atmPcrReady ? atmPeOi / atmCeOi : 0, atmPcrReady, trustedSpot, atmCeOi, atmPeOi, nearestStrikes: nearest.sort((a, b) => a - b), fresh, historical, oiValuesComplete, ready, updatedAt };
   }, [chain, summary.spot, summary.oiValuesComplete, selectedExpirySource.spotSource, todayKey]);
-  const expirySnapshots = useMemo(() => history.filter(h => h.source === 'CSV IMPORT' && (h.expiry === selectedExpiry || (!h.expiry && h.rows.some(r => r.expiry === selectedExpiry)))), [history, selectedExpiry]);
+  const expirySnapshots = useMemo(() => history.filter(h => h.source === 'CSV IMPORT' && (h.expiry === selectedExpiry || (!h.expiry && (h.rows || []).some(r => r.expiry === selectedExpiry)))), [history, selectedExpiry]);
   const latestSnapshot = expirySnapshots.slice().sort((a, b) => b.date.localeCompare(a.date))[0] || null;
   const previousSnapshot = latestSnapshot
     ? expirySnapshots.filter(h => h.date < latestSnapshot.date).sort((a, b) => b.date.localeCompare(a.date))[0] || null
@@ -283,7 +292,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
     });
   }, [history]);
   const activeExpirySet = useMemo(() => new Set(expiries), [expiries]);
-  const activeHistory = useMemo(() => history.filter(snapshot => snapshot.source === 'CSV IMPORT' && snapshot.rows.some(row => activeExpirySet.has(row.expiry))), [history, activeExpirySet]);
+  const activeHistory = useMemo(() => history.filter(snapshot => snapshot.source === 'CSV IMPORT' && (snapshot.rows || []).some(row => activeExpirySet.has(row.expiry))), [history, activeExpirySet]);
   const historyDays = useMemo(() => new Set(activeHistory.map(h => h.date)).size, [activeHistory]);
   const historySourceCounts = useMemo(() => ({ live: activeHistory.filter(h => h.source === 'FYERS LIVE' || h.source === 'FYERS EOD').length, csv: activeHistory.filter(h => h.source === 'CSV IMPORT').length, legacy: activeHistory.filter(h => !h.source).length }), [activeHistory]);
   const dailyComparisonRows = useMemo(
@@ -318,7 +327,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
     const confidence = volumeConfirmed ? 'DAY VOLUME AT/ABOVE MEDIAN' : 'DAY VOLUME BELOW MEDIAN';
     return { ...r, signal, signalType, oldLtp: old.ltp, oldOi: old.oi, priceChangePct, oiDeltaSinceSnapshot, oiChangePct, strength, strengthScore, volumeConfirmed, volumeDelta: r.volume, medianVolume, confidence };
   }), [chain, priorByContract]);
-  const pcrHistory = useMemo(() => [...history].filter(h => h.source === 'CSV IMPORT' && !h.mixedUploads).sort((a, b) => a.date.localeCompare(b.date)).map(h => { const expiryRows = h.rows.filter(r => r.expiry === selectedExpiry); const complete = expiryRows.length > 0 && hasMinimumPairedStrikeCoverage(expiryRows) && expiryRows.every(r => !r.dataQuality || (r.dataQuality.oi && r.dataQuality.changeOi)); const ce = expiryRows.filter(r => r.type === 'CE').reduce((s, r) => s + r.oi, 0); const pe = expiryRows.filter(r => r.type === 'PE').reduce((s, r) => s + r.oi, 0); return { date: h.date, pcr: complete && ce ? pe / ce : 0, spot: h.spot || 0, ceOi: ce, peOi: pe }; }).filter(x => x.pcr > 0).slice(-7), [history, selectedExpiry]);
+  const pcrHistory = useMemo(() => [...history].filter(h => h.source === 'CSV IMPORT' && !h.mixedUploads).sort((a, b) => a.date.localeCompare(b.date)).map(h => { const expiryRows = (h.rows || []).filter(r => r.expiry === selectedExpiry); const complete = expiryRows.length > 0 && hasMinimumPairedStrikeCoverage(expiryRows) && expiryRows.every(r => !r.dataQuality || (r.dataQuality.oi && r.dataQuality.changeOi)); const ce = expiryRows.filter(r => r.type === 'CE').reduce((s, r) => s + r.oi, 0); const pe = expiryRows.filter(r => r.type === 'PE').reduce((s, r) => s + r.oi, 0); return { date: h.date, pcr: complete && ce ? pe / ce : 0, spot: h.spot || 0, ceOi: ce, peOi: pe }; }).filter(x => x.pcr > 0).slice(-7), [history, selectedExpiry]);
   const pcrTrendSummary = useMemo(() => { const first = pcrHistory[0], last = pcrHistory[pcrHistory.length - 1]; if (!first || !last) return null; const delta = last.pcr - first.pcr; return { first, last, delta, direction: delta > 0.03 ? 'RISING' : delta < -0.03 ? 'FALLING' : 'STABLE', observations: pcrHistory.length }; }, [pcrHistory]);
   const strikeStats = useMemo(() => {
     const grouped = new Map<number, { strike: number; ceOi: number; peOi: number; ceChange: number; peChange: number; ceVol: number; peVol: number }>();
@@ -559,11 +568,11 @@ export const NiftyOptionsScannerView: React.FC = () => {
       }];
     }).sort((a, b) => Math.abs(b.oiDelta) - Math.abs(a.oiDelta));
     // Historical IV percentile and unusual-volume checks use only archived CSV snapshots.
-    const historicalSnapshots = history.filter(snapshot => snapshot.source === 'CSV IMPORT' && !snapshot.mixedUploads && snapshot.date < (expiryRows[0]?.sourceUpdatedAt ? new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(expiryRows[0].sourceUpdatedAt)) : todayKey) && snapshot.rows.some(row => row.expiry === expiry)).sort((a, b) => a.date.localeCompare(b.date)).slice(-20);
+    const historicalSnapshots = history.filter(snapshot => snapshot.source === 'CSV IMPORT' && !snapshot.mixedUploads && snapshot.date < (expiryRows[0]?.sourceUpdatedAt ? new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(expiryRows[0].sourceUpdatedAt)) : todayKey) && (snapshot.rows || []).some(row => row.expiry === expiry)).sort((a, b) => a.date.localeCompare(b.date)).slice(-20);
     const currentIvValues = expiryRows.map(row => normalizeIvPercent(row.iv)).filter(value => value >= 5 && value <= 100);
     const currentAvgIv = currentIvValues.length ? currentIvValues.reduce((sum, value) => sum + value, 0) / currentIvValues.length : 0;
     const historicalIvAverages = historicalSnapshots.map(snapshot => {
-      const values = snapshot.rows.filter(row => row.expiry === expiry).map(row => normalizeIvPercent(row.iv)).filter(value => value >= 5 && value <= 100);
+      const values = (snapshot.rows || []).filter(row => row.expiry === expiry).map(row => normalizeIvPercent(row.iv)).filter(value => value >= 5 && value <= 100);
       return values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : 0;
     }).filter(value => value > 0);
     const ivPercentile = historicalIvAverages.length >= 5 && currentAvgIv > 0
