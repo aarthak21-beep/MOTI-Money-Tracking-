@@ -23,9 +23,9 @@ const expiryDateISO = (value: string) => {
 
 export const MotiTradexView: React.FC = () => {
   const [holdings, setHoldings] = useState<Holding[]>(() => {
-    try { return JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]') as Holding[]; } catch { return []; }
+    try { const saved: unknown = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]'); return Array.isArray(saved) ? saved as Holding[] : []; } catch { return []; }
   });
-  const [options, setOptions] = useState<OptionTrade[]>(() => { try { return JSON.parse(localStorage.getItem(OPTIONS_KEY) || '[]') as OptionTrade[]; } catch { return []; } });
+  const [options, setOptions] = useState<OptionTrade[]>(() => { try { const saved: unknown = JSON.parse(localStorage.getItem(OPTIONS_KEY) || '[]'); return Array.isArray(saved) ? saved as OptionTrade[] : []; } catch { return []; } });
   const optionsRef = useRef<OptionTrade[]>(options);
   useEffect(() => { optionsRef.current = options; }, [options]);
   const [index, setIndex] = useState<OptionTrade['index']>('NIFTY');
