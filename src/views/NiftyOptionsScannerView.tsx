@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { calculateMaxPainLevels, calculateDailyOiComparison } from '../utils/niftyOptionsAnalytics';
 import { parseCsv, type OptionRow } from '../utils/niftyOptionsParser';
 import { localDateKey, today, getExpiryBucket, isEligiblePositionalExpiry, hasMixedCsvSnapshots, estimateDailyTheta, CSV_SNAPSHOT_MIX_MAX_AGE_MS, expiryDaysAway, normalCdf } from '../utils/niftyOptionsCalculations';
@@ -160,14 +160,13 @@ export const NiftyOptionsScannerView: React.FC = () => {
       (snapshot.rows || []).map(row => row.expiry || snapshot.expiry || '')
     );
     const all = Array.from(new Set([
-      ...fyersExpiryDates,
       ...freshLiveRows.map(r => r.expiry),
       ...archivedRows.map(r => r.expiry),
       ...historyExpiryDates
     ].filter(isEligiblePositionalExpiry))).sort();
     // Keep every uploaded eligible expiry visible; do not hide later expiries in the same week bucket.
     return all;
-  }, [fyersExpiryDates, freshLiveRows, archivedRows, history, todayKey]);
+  }, [freshLiveRows, archivedRows, history, todayKey]);
   // Add projected Tuesday NIFTY weekly dates to the selector even before their contracts
   // appear in an uploaded CSV. These dates are selectable placeholders, never fabricated data.
   const selectorExpiries = useMemo(() => {
@@ -191,7 +190,6 @@ export const NiftyOptionsScannerView: React.FC = () => {
   const csvRows = useMemo(() => rows.filter(r => r.source === 'CSV IMPORT'), [rows]);
   const selectedLiveRows = useMemo(() => freshLiveRows.filter(r => r.expiry === selectedExpiry), [freshLiveRows, selectedExpiry]);
   const selectedCsvRows = useMemo(() => csvRows.filter(r => r.expiry === selectedExpiry), [csvRows, selectedExpiry]);
-  const selectedArchivedRows = useMemo(() => archivedRows.filter(r => r.expiry === selectedExpiry), [archivedRows, selectedExpiry]);
   // All current scanner calculations use manually uploaded CSV rows only.
   const chain = selectedCsvRows;
   const analyticsRows = useMemo(() => csvRows.filter(row => expiries.includes(row.expiry)), [csvRows, expiries]);
@@ -293,15 +291,10 @@ export const NiftyOptionsScannerView: React.FC = () => {
   }, [history]);
   const activeExpirySet = useMemo(() => new Set(expiries), [expiries]);
   const activeHistory = useMemo(() => history.filter(snapshot => snapshot.source === 'CSV IMPORT' && (snapshot.rows || []).some(row => activeExpirySet.has(row.expiry))), [history, activeExpirySet]);
-  const historyDays = useMemo(() => new Set(activeHistory.map(h => h.date)).size, [activeHistory]);
-  const historySourceCounts = useMemo(() => ({ live: activeHistory.filter(h => h.source === 'FYERS LIVE' || h.source === 'FYERS EOD').length, csv: activeHistory.filter(h => h.source === 'CSV IMPORT').length, legacy: activeHistory.filter(h => !h.source).length }), [activeHistory]);
   const dailyComparisonRows = useMemo(
     () => (comparisonSnapshot?.source === 'CSV IMPORT' ? comparisonSnapshot.rows : []).filter(r => r.expiry === selectedExpiry),
     [comparisonSnapshot, selectedExpiry]
   );
-  const priceOiComparisonLabel = comparisonSnapshot && dailyComparisonRows.length
-    ? `CSV EOD ${latestSnapshot?.date || '—'} vs ${comparisonSnapshot.date}`
-    : 'CSV DAY-WISE · मागील दिवसाचा CSV उपलब्ध नाही';
   const priorByContract = useMemo(() => new Map(dailyComparisonRows.map(r => [`${r.strike}-${r.type}`, r])), [dailyComparisonRows]);
   const priceOiSignals = useMemo(() => chain.map(r => {
     const old = r.source === 'CSV IMPORT' ? priorByContract.get(`${r.strike}-${r.type}`) : undefined;
@@ -861,41 +854,6 @@ export const NiftyOptionsScannerView: React.FC = () => {
     const vega=r.spot*pdf*Math.sqrt(t)/100;
     return {...r,delta,gamma,vega};
   }).filter(r=>r.delta!==null).sort((a,b)=>b.volume-a.volume).slice(0,30),[rangeRows, selectedExpirySource.spotSource]);
-  const vwapFresh = Boolean(futuresVwap && Date.now() - (futuresVwap.lastCandleAt + 60) * 1000 >= 0 && Date.now() - (futuresVwap.lastCandleAt + 60) * 1000 <= 180_000);
-  const vwapSpotFresh = selectedExpirySource.spotSource === 'FYERS LIVE' && Boolean(selectedExpirySource.updatedAt) && Date.now() - new Date(selectedExpirySource.updatedAt).getTime() >= 0 && Date.now() - new Date(selectedExpirySource.updatedAt).getTime() <= LIVE_DATA_MAX_AGE_MS;
-  const marketContext = useMemo(() => {
-    const now = liveFreshnessNow;
-    const chainTimes = chain.map(row => row.sourceUpdatedAt ? new Date(row.sourceUpdatedAt).getTime() : 0);
-    const chainFresh = selectedExpirySource.source === 'FYERS LIVE' && chain.length > 0 && chainTimes.every(ts => ts > 0 && now - ts >= 0 && now - ts <= LIVE_DATA_MAX_AGE_MS);
-    const spotFresh = chainFresh && selectedExpirySource.spotSource === 'FYERS LIVE' && summary.spot > 0;
-    const vixAge = indiaVix ? now - new Date(indiaVix.updatedAt).getTime() : Number.POSITIVE_INFINITY;
-    const vixFresh = vixAge >= 0 && vixAge <= LIVE_DATA_MAX_AGE_MS;
-    const buildupAge = futuresBuildup ? now - futuresBuildup.lastTradeAt * 1000 : Number.POSITIVE_INFINITY;
-    const buildupFresh = buildupAge >= 0 && buildupAge <= 180_000;
-    const vwapConfirmed = vwapFresh && vwapSpotFresh && spotFresh && Boolean(futuresVwap);
-    const votes: Array<{ name: string; side: 'BULLISH' | 'BEARISH'; detail: string }> = [];
-    if (chainFresh && maxPainAnalytics.ready && maxPainAnalytics.atmCeOi > 0) {
-      if (summary.bias === 'BULLISH') votes.push({ name: 'ATM PCR + Options OI', side: 'BULLISH', detail: 'PCR ' + maxPainAnalytics.atmPcr.toFixed(2) + ' · PE OI change तुलनेने जास्त' });
-      else if (summary.bias === 'BEARISH') votes.push({ name: 'ATM PCR + Options OI', side: 'BEARISH', detail: 'PCR ' + maxPainAnalytics.atmPcr.toFixed(2) + ' · CE OI change तुलनेने जास्त' });
-    }
-    if (buildupFresh && futuresBuildup) {
-      if (futuresBuildup.classification === 'LONG_BUILDUP' || futuresBuildup.classification === 'SHORT_COVERING') votes.push({ name: 'Futures daily OI buildup', side: 'BULLISH', detail: futuresBuildup.label + ' · daily OI basis' });
-      else if (futuresBuildup.classification === 'SHORT_BUILDUP' || futuresBuildup.classification === 'LONG_UNWINDING') votes.push({ name: 'Futures daily OI buildup', side: 'BEARISH', detail: futuresBuildup.label + ' · daily OI basis' });
-    }
-    if (vwapConfirmed && futuresVwap) {
-      if (summary.spot > futuresVwap.value) votes.push({ name: 'Spot vs Futures VWAP', side: 'BULLISH', detail: 'Spot VWAP च्या वर · cross-instrument basis लक्षात घ्या' });
-      else if (summary.spot < futuresVwap.value) votes.push({ name: 'Spot vs Futures VWAP', side: 'BEARISH', detail: 'Spot VWAP च्या खाली · cross-instrument basis लक्षात घ्या' });
-    }
-    const bullish = votes.filter(v => v.side === 'BULLISH').length;
-    const bearish = votes.filter(v => v.side === 'BEARISH').length;
-    const label = bullish > bearish ? 'BULLISH CONTEXT' : bearish > bullish ? 'BEARISH CONTEXT' : bullish + bearish > 0 ? 'MIXED' : 'NO CONFIRMATION';
-    return {
-      label, bullish, bearish, votes,
-      chainFresh, spotFresh, vwapConfirmed, buildupFresh, vixFresh,
-      maxPainText: maxPainAnalytics.ready ? '₹' + fmt(maxPainAnalytics.maxPain) + (maxPainAnalytics.gap === null ? ' · Spot gap unavailable' : ' · Spot पासून ' + (maxPainAnalytics.gap > 0 ? '+' : '') + fmt(maxPainAnalytics.gap) + ' pts') : 'Unavailable / stale',
-      vixText: vixFresh && indiaVix ? indiaVix.value.toFixed(2) + ' · volatility only' : 'Unavailable / stale'
-    };
-  }, [chain, selectedExpirySource, summary, maxPainAnalytics, indiaVix, futuresBuildup, vwapFresh, vwapSpotFresh, futuresVwap, liveFreshnessNow]);
   const exportStrategyCsv = () => {
     if (!strategyMetrics || !strategyLegs.length) return;
     const quote = (value: string | number) => '"' + String(value).replace(/"/g, '""') + '"';
