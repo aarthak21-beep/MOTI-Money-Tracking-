@@ -49,7 +49,7 @@ export const MotiTradexView: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [refreshKey, setRefreshKey] = useState(0);
-  const [expiry, setExpiry] = useState('');
+
 
   useEffect(() => {
     let active = true;
@@ -108,25 +108,9 @@ export const MotiTradexView: React.FC = () => {
 
   const latest = history[history.length - 1];
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
-  const validRows = (latest?.rows || []).filter(row => expiryDateISO(row.expiry || latest?.expiry || '') > today);
-  const expiries = Array.from(new Set(validRows.map(row => row.expiry || latest?.expiry || '').filter(Boolean))).sort();
-  const activeExpiry = expiries.includes(expiry) ? expiry : expiries[0] || '';
-  const chainRows = validRows.filter(row => (row.expiry || latest?.expiry || '') === activeExpiry).sort((a, b) => a.strike - b.strike || a.type.localeCompare(b.type));
+
 
   return <div className="space-y-5">
-    <section className="rounded-2xl border border-cyan-300/20 bg-[#0d1527] p-4 sm:p-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div><h2 className="text-sm font-bold text-white">NSE Option Chain · CSV Data</h2><p className="mt-1 text-xs text-slate-400">NIFTY Options Scanner मधून upload केलेल्या NSE CSV snapshots वर आधारित. Live market feed नाही.</p></div>
-        <button type="button" onClick={() => setRefreshKey(v => v + 1)} className="rounded-lg border border-cyan-300/30 px-3 py-2 text-xs font-semibold text-cyan-200">Refresh CSV</button>
-      </div>
-      {loading && <p className="mt-4 text-xs text-slate-400">CSV history load होत आहे…</p>}
-      {loadError && <p role="alert" className="mt-3 text-xs text-rose-300">{loadError}</p>}
-      {!loading && !loadError && !history.length && <p className="mt-4 text-xs text-amber-300">अजून CSV history नाही. NIFTY Options Scanner मध्ये NSE option-chain CSV upload करा.</p>}
-      {latest && <div className="mt-3 flex flex-wrap gap-4 text-xs text-slate-300"><span>Spot: <b className="text-white">{money(Number(latest.spot) || 0)}</b></span><span>CSV date: <b className="text-white">{latest.date}</b></span><span>Historical snapshots: <b className="text-white">{history.length}</b></span></div>}
-      {expiries.length > 0 && <div className="mt-4"><label className="mr-2 text-xs text-slate-400" htmlFor="tradex-expiry">Expiry</label><select id="tradex-expiry" value={activeExpiry} onChange={e => setExpiry(e.target.value)} className="rounded-lg border border-slate-700 bg-[#080f1b] p-2 text-xs text-white">{expiries.map(e => <option key={e} value={e}>{e}</option>)}</select></div>}
-      {chainRows.length > 0 && <div className="mt-4 overflow-x-auto"><table className="w-full min-w-[560px] text-right text-[11px]"><thead className="text-slate-400"><tr><th className="p-2 text-left">Type</th><th className="p-2">Strike</th><th className="p-2">LTP</th><th className="p-2">OI</th><th className="p-2">OI Change</th><th className="p-2">Volume</th><th className="p-2">IV</th></tr></thead><tbody>{chainRows.map((row, i) => <tr key={i} className="border-t border-slate-700/70 text-slate-200"><td className={`p-2 text-left font-bold ${row.type === 'CE' ? 'text-emerald-300' : 'text-rose-300'}`}>{row.type}</td><td className="p-2">{money(row.strike)}</td><td className="p-2">{money(row.ltp)}</td><td className="p-2">{money(row.oi)}</td><td className="p-2">{money(row.changeOi || 0)}</td><td className="p-2">{money(row.volume || 0)}</td><td className="p-2">{row.iv == null ? '—' : money(row.iv)}</td></tr>)}</tbody></table></div>}
-    </section>
-
     <section className="rounded-2xl border border-violet-300/25 bg-[#0d1527] p-4 sm:p-5">
       <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-sm font-bold text-white">MOTI ML Signal Dashboard</h2><p className="mt-1 text-xs text-slate-400">CSV history वर logistic-regression ML model train होते. पुढील उपलब्ध snapshot मध्ये option premium वर/खाली गेला का हे शिकते.</p></div><span className="rounded-full border border-violet-300/30 px-3 py-1 text-[10px] font-semibold text-violet-200">CSV-trained ML</span></div>
       <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3"><div className="rounded-xl bg-slate-800/70 p-3"><p className="text-[10px] text-slate-400">Training samples</p><p className="mt-1 text-lg font-bold text-white">{analysis.samples.length}</p></div><div className="rounded-xl bg-slate-800/70 p-3"><p className="text-[10px] text-slate-400">CSV dates</p><p className="mt-1 text-lg font-bold text-white">{analysis.dates}</p></div><div className="col-span-2 rounded-xl bg-slate-800/70 p-3 sm:col-span-1"><p className="text-[10px] text-slate-400">Holdout accuracy</p><p className="mt-1 text-lg font-bold text-white">{analysis.accuracy == null ? '—' : `${analysis.accuracy.toFixed(1)}%`}</p></div></div>
