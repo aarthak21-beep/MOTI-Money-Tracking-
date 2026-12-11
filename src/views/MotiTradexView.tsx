@@ -335,5 +335,54 @@ export const MotiTradexView: React.FC = () => {
       {optionChain && <p className="mt-2 text-[10px] text-slate-500">फक्त निवडलेल्या expiry चे Spot ±1,500 points मधील strikes दाखवले आहेत. Expired expiries लपवलेल्या आहेत. Snapshot upload वेळेचा आहे; live नाही.</p>}
     </section>
 
+    <section className="rounded-2xl border border-cyan-300/20 bg-[#0d1527] p-4 sm:p-5 space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h2 className="text-sm font-bold text-white">Options Paper Trading</h2>
+        <div className="flex gap-2">
+          <button type="button" onClick={exportPaperTrades} className="rounded-lg border border-slate-600 px-3 py-2 text-xs text-slate-200">Export CSV</button>
+          <button type="button" onClick={exportBackup} className="rounded-lg border border-slate-600 px-3 py-2 text-xs text-slate-200">Backup</button>
+        </div>
+      </div>
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        <div className="rounded-xl bg-slate-800/70 p-3"><p className="text-[10px] text-slate-400">Available Balance</p><p className="mt-1 text-sm font-bold text-white">₹{money(totals.available)}</p></div>
+        <div className="rounded-xl bg-slate-800/70 p-3"><p className="text-[10px] text-slate-400">Open Trades</p><p className="mt-1 text-sm font-bold text-white">{openTradeCount}</p></div>
+        <div className="rounded-xl bg-slate-800/70 p-3"><p className="text-[10px] text-slate-400">Realized P&L</p><p className={`mt-1 text-sm font-bold ${realizedPaperPnl >= 0 ? 'text-emerald-300' : 'text-rose-300'}`}>₹{money(realizedPaperPnl)}</p></div>
+        <div className="rounded-xl bg-slate-800/70 p-3"><p className="text-[10px] text-slate-400">Win Rate</p><p className="mt-1 text-sm font-bold text-white">{paperWinRate.toFixed(1)}%</p></div>
+      </div>
+      <form onSubmit={addOption} className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <select value={index} onChange={e => { const v = e.target.value as OptionTrade['index']; setIndex(v); if (!lotSize) setLotSize(String(v === 'NIFTY' ? INDEX_LOT_SIZES.NIFTY : v === 'BANKNIFTY' ? INDEX_LOT_SIZES.BANKNIFTY : 20)); }} className="rounded-lg border border-slate-700 bg-[#080f1b] p-2 text-xs text-white"><option value="NIFTY">NIFTY</option><option value="BANKNIFTY">BANKNIFTY</option><option value="SENSEX">SENSEX</option></select>
+        <select value={side} onChange={e => setSide(e.target.value as OptionTrade['side'])} className="rounded-lg border border-slate-700 bg-[#080f1b] p-2 text-xs text-white"><option value="CE">CALL (CE)</option><option value="PE">PUT (PE)</option></select>
+        <input type="number" min="1" value={strike} onChange={e => setStrike(e.target.value)} placeholder="Strike" required className="rounded-lg border border-slate-700 bg-[#080f1b] p-2 text-xs text-white"/>
+        <input type="date" value={expiry} onChange={e => setExpiry(e.target.value)} required className="rounded-lg border border-slate-700 bg-[#080f1b] p-2 text-xs text-white"/>
+        <input type="number" min="0.01" step="0.05" value={premium} onChange={e => setPremium(e.target.value)} placeholder="Buy premium" required className="rounded-lg border border-slate-700 bg-[#080f1b] p-2 text-xs text-white"/>
+        <input type="number" min="0" step="0.05" value={currentPremium} onChange={e => setCurrentPremium(e.target.value)} placeholder="Current premium" required className="rounded-lg border border-slate-700 bg-[#080f1b] p-2 text-xs text-white"/>
+        <input type="number" min="1" value={lots} onChange={e => setLots(e.target.value)} placeholder="Lots" required className="rounded-lg border border-slate-700 bg-[#080f1b] p-2 text-xs text-white"/>
+        <input type="number" min="1" value={lotSize} onChange={e => setLotSize(e.target.value)} placeholder="Lot size" required className="rounded-lg border border-slate-700 bg-[#080f1b] p-2 text-xs text-white"/>
+        <select value={strategy} onChange={e => setStrategy(e.target.value)} className="rounded-lg border border-slate-700 bg-[#080f1b] p-2 text-xs text-white"><option>Breakout</option><option>Trend Following</option><option>Reversal</option><option>Hedging</option><option>Other</option></select>
+        <input value={entryNote} onChange={e => setEntryNote(e.target.value)} placeholder="Trade note (optional)" className="col-span-2 rounded-lg border border-slate-700 bg-[#080f1b] p-2 text-xs text-white sm:col-span-2"/>
+        <button type="submit" disabled={!paperBuyAllowed} className="col-span-2 rounded-lg bg-cyan-300 px-3 py-2.5 text-xs font-bold text-slate-950 disabled:cursor-not-allowed disabled:opacity-40 sm:col-span-1">Add Paper Trade</button>
+      </form>
+      {(dailyLossLimitReached || openTradeLimitReached || !draftOptionAffordable && premium && lotSize) && <p className="text-xs text-amber-300">{dailyLossLimitReached ? 'Daily loss limit reached.' : openTradeLimitReached ? 'Maximum open trades limit reached.' : 'Trade cost available balance पेक्षा जास्त आहे.'}</p>}
+      <div className="flex flex-wrap items-center gap-2">
+        <select value={tradeFilter} onChange={e => setTradeFilter(e.target.value as typeof tradeFilter)} className="rounded-lg border border-slate-700 bg-[#080f1b] p-2 text-xs text-white"><option value="ALL">All trades</option><option value="OPEN">Open</option><option value="CLOSED">Closed</option></select>
+        <select value={tradeIndexFilter} onChange={e => setTradeIndexFilter(e.target.value as typeof tradeIndexFilter)} className="rounded-lg border border-slate-700 bg-[#080f1b] p-2 text-xs text-white"><option value="ALL">All indices</option><option value="NIFTY">NIFTY</option><option value="SENSEX">SENSEX</option></select>
+        <input value={tradeSearch} onChange={e => setTradeSearch(e.target.value)} placeholder="Search trades" className="min-w-0 flex-1 rounded-lg border border-slate-700 bg-[#080f1b] p-2 text-xs text-white"/>
+      </div>
+      {filteredOptions.length === 0 ? <p className="py-6 text-center text-xs text-slate-400">अजून paper trades नाहीत.</p> : <div className="space-y-2">
+        {filteredOptions.map(trade => {
+          const qty = trade.lots * trade.lotSize;
+          const pnl = ((trade.status === 'CLOSED' ? (trade.exitPremium ?? trade.currentPremium) : trade.currentPremium) - trade.premium) * qty;
+          return <div key={trade.id} className="rounded-xl border border-slate-700/70 p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div><p className="text-xs font-bold text-white">{trade.index} {trade.strike} {trade.side} · {trade.expiry}</p><p className="mt-1 text-[10px] text-slate-400">{trade.strategy || 'Paper trade'} · {trade.lots} lot × {trade.lotSize}</p></div>
+              <p className={`text-sm font-bold ${pnl >= 0 ? 'text-emerald-300' : 'text-rose-300'}`}>{pnl < 0 ? '-' : ''}₹{money(Math.abs(pnl))}</p>
+            </div>
+            <div className="mt-2 flex flex-wrap items-center gap-3 text-[10px] text-slate-400"><span>Buy ₹{money(trade.premium)}</span><label>Current ₹<input aria-label="Current premium" type="number" min="0" step="0.05" disabled={trade.status === 'CLOSED'} value={trade.currentPremium} onChange={e => setOptions(old => old.map(o => o.id === trade.id ? { ...o, currentPremium: Math.max(0, Number(e.target.value) || 0) } : o))} className="ml-1 w-20 rounded border border-slate-700 bg-[#080f1b] px-2 py-1 text-white"/></label><span>{trade.status === 'CLOSED' ? 'CLOSED' : 'OPEN'}</span></div>
+            {trade.status !== 'CLOSED' && <button type="button" onClick={() => closeOption(trade.id)} className="mt-2 rounded-lg border border-rose-400/40 px-3 py-1.5 text-[10px] font-semibold text-rose-300">Close Trade</button>}
+          </div>;
+        })}
+      </div>}
+    </section>
+
   </div>;
 };
