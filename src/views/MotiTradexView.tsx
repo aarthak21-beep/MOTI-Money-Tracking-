@@ -35,7 +35,7 @@ export const MotiTradexView: React.FC = () => {
   const [premium, setPremium] = useState('');
   const [currentPremium, setCurrentPremium] = useState('');
   const [lots, setLots] = useState('1');
-  const [lotSize, setLotSize] = useState('');
+  const [lotSize, setLotSize] = useState(String(INDEX_LOT_SIZES.NIFTY));
   const [strategy, setStrategy] = useState('Breakout');
   const [entryNote, setEntryNote] = useState('');
   const [scenarioSpot, setScenarioSpot] = useState('');
