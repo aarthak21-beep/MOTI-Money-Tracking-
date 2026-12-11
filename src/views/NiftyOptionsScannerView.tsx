@@ -939,13 +939,13 @@ export const NiftyOptionsScannerView: React.FC = () => {
     <div className="rounded-2xl border border-cyan-300/20 bg-gradient-to-br from-[#10243b] via-[#0d1928] to-[#0d1527] p-5 sm:p-7">
       <div className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-[0.2em] text-cyan-300"><Activity className="h-4 w-4" /> MOTI · Separate Options Module</div>
       <h1 className="mt-3 text-2xl font-black text-white sm:text-3xl">NIFTY Options Positional Scanner</h1>
-      <p className="mt-2 max-w-3xl text-sm text-slate-300">Positional Scanner · या आठवड्याची expiry वगळली आहे. पुढील 1, 2, 3 किंवा 4 आठवड्यांतील expiry स्वतंत्रपणे निवडा; त्यापुढील expiry 5+ Weeks मध्ये दिसेल. OI हे positioning data आहे; ते एकटे buy signal नाही.</p>
+      <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-200">वापरण्यासाठी फक्त 2 गोष्टी करा: <strong>1. Expiry निवडा. 2. NSE Option Chain CSV फाईल निवडा.</strong> फाईल निवडताच upload सुरू होईल. निकाल खाली दिसतील. हा EOD data आहे, live market data नाही.</p>
       <div className="mt-5 overflow-visible rounded-2xl border border-cyan-300/30 bg-gradient-to-br from-[#102c43] via-[#0c1b2e] to-[#10182b] p-4 shadow-[0_16px_50px_rgba(0,0,0,0.25)] sm:p-5">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <div className="flex items-center gap-2 text-[10px] font-black uppercase tracking-[0.2em] text-cyan-300"><CalendarClock className="h-4 w-4" /> Expiry Control Center</div>
-            <h2 className="mt-1 text-lg font-black text-white sm:text-xl">Expiry Selection</h2>
-            <p className="mt-1 text-[11px] text-slate-300">या आठवड्याची expiry वगळली आहे · expiry बदलल्यावर सर्व analytics त्या expiry नुसार update होतील.</p>
+            <h2 className="mt-1 text-lg font-black text-white sm:text-xl">1. कोणती Expiry पाहायची?</h2>
+            <p className="mt-1 text-[11px] text-slate-300">हवी ती expiry निवडा. खालील निकाल त्याच expiry साठी दिसतील.</p>
           </div>
           <div className="rounded-xl border border-cyan-300/20 bg-cyan-300/10 px-3 py-2 text-right">
             <p className="text-[9px] font-bold uppercase tracking-wider text-cyan-200">Selected expiry</p>
@@ -954,7 +954,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
           </div>
         </div>
         <div className="relative z-30 mt-4 max-w-sm">
-          <span className="mb-1.5 block text-[10px] font-bold uppercase tracking-wider text-slate-400">Expiry week</span>
+          <span className="mb-1.5 block text-[10px] font-bold text-slate-300">Expiry चा आठवडा</span>
           <button type="button" aria-label="Choose expiry week" aria-expanded={expiryMenuOpen} onClick={() => setExpiryMenuOpen(open => !open)} className="flex w-full items-center justify-between rounded-xl border border-cyan-300/50 bg-[#071321] px-3 py-3 text-left text-sm font-bold text-white shadow-lg outline-none hover:border-cyan-200 focus:border-cyan-200 focus:ring-2 focus:ring-cyan-300/30">
             <span>{([{ id: 'next', label: 'Next Week' }, { id: 'two-weeks', label: '2 Weeks Ahead' }, { id: 'three-weeks', label: '3 Weeks Ahead' }, { id: 'four-weeks', label: '4 Weeks Ahead' }, { id: 'five-plus', label: '5+ Weeks Ahead' }] as const).find(g => g.id === expiryGroup)?.label}</span>
             <span aria-hidden="true" className="ml-3 text-cyan-200">▾</span>
@@ -965,7 +965,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
         </div>
         <div className="mt-3 grid gap-3 sm:grid-cols-[minmax(220px,0.8fr)_1.2fr]">
           <label className="block">
-            <span className="mb-1.5 block text-[10px] font-bold uppercase tracking-wider text-slate-400">Choose exact expiry</span>
+            <span className="mb-1.5 block text-[10px] font-bold text-slate-300">Expiry तारीख</span>
             <select value={selectedExpiry} onChange={e => setExpiryChoice(e.target.value)} className="w-full rounded-xl border border-cyan-300/30 bg-[#071321] px-3 py-3 text-sm font-bold text-white outline-none focus:border-cyan-200 focus:ring-2 focus:ring-cyan-300/20">
               {groupExpiries.length ? groupExpiries.map(e => <option key={e} value={e}>{e}{expiries.includes(e) ? '' : ' · PROJECTED / CSV PENDING'}</option>) : <option value="">या गटात expiry उपलब्ध नाही</option>}
             </select>
@@ -1008,14 +1008,14 @@ export const NiftyOptionsScannerView: React.FC = () => {
           <span className="text-slate-300">Live market data वापरले जात नाही. Scanner manually uploaded NSE Option Chain CSV वर चालतो.</span>
         </div>
         <div className="mt-3 rounded-lg border border-slate-700/80 p-3">
-          <p className="text-xs font-bold text-slate-300">Manual NSE Option Chain CSV Import</p>
-          <p className="mt-2 text-[10px] leading-5 text-slate-400">Live refresh उपलब्ध नाही. Market close नंतरचा पूर्ण NSE Option Chain CSV upload करा. निवडलेल्या expiry चे आधीचे CSV rows नवीन upload मधील समान contracts ने update होतील; इतर expiry rows जतन राहतील.</p>
+          <p className="text-sm font-black text-white">2. NSE Option Chain CSV फाईल निवडा</p>
+          <p className="mt-2 text-xs leading-5 text-slate-300">NSE वेबसाइटवरून NIFTY ची पूर्ण Option Chain CSV फाईल download करा आणि खाली निवडा. फाईल निवडताच ती save होईल. पुन्हा upload केल्यास जुना data update होईल. हा live data नाही.</p>
           <div className="mt-3 flex flex-wrap items-end gap-2">
-            <label className="flex flex-col gap-1 text-[10px] font-bold text-slate-300">NIFTY Spot (optional)
+            <label className="flex flex-col gap-1 text-[10px] font-bold text-slate-300">अतिरिक्त: NIFTY Spot (optional)
               <input type="number" min="1" step="0.05" value={manualSpot} onChange={e => setManualSpot(e.target.value)} placeholder="उदा. 25144.30" className="w-44 rounded-xl border border-slate-600 bg-[#080f1b] px-3 py-3 text-sm text-white placeholder:text-slate-500" />
             </label>
             <label className="relative inline-flex min-h-12 min-w-44 cursor-pointer items-center justify-center overflow-hidden rounded-xl border border-cyan-300/50 bg-cyan-300 px-5 py-3 text-sm font-black text-slate-950 active:bg-cyan-200">
-              <span aria-hidden="true">CSV फाइल निवडा</span>
+              <span aria-hidden="true">{loading ? "अपलोड सुरू आहे..." : selectedCsvFile ? "दुसरी CSV फाईल निवडा" : "NSE CSV फाईल निवडा"}</span>
               <input
                 type="file"
                 accept=".csv,text/csv"
@@ -1031,8 +1031,8 @@ export const NiftyOptionsScannerView: React.FC = () => {
                 className="nifty-csv-picker-input"
               />
             </label>
-            <button onClick={downloadTemplate} className="inline-flex items-center gap-2 rounded-xl border border-slate-600 px-4 py-3 text-xs font-bold text-slate-200 hover:bg-white/5"><Download className="h-4 w-4" /> CSV Template</button>
-            <button onClick={downloadSelectedExpiryCsv} disabled={!chain.length} className="inline-flex items-center gap-2 rounded-xl border border-cyan-300/30 px-4 py-3 text-xs font-bold text-cyan-100 hover:bg-cyan-300/10 disabled:cursor-not-allowed disabled:opacity-40"><Download className="h-4 w-4" /> Export Selected Expiry</button>
+            
+            
           </div>
           {uploadStatus && <p role="status" aria-live="polite" className="mt-3 break-words rounded-lg border border-cyan-300/20 bg-cyan-300/5 p-3 text-xs text-cyan-100">{uploadStatus}</p>}
           {csvValidation && <div className="mt-3 rounded-xl border border-cyan-300/20 bg-[#080f1b] p-3 text-xs text-slate-200">
@@ -1056,7 +1056,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
             <p className="mt-2 text-[10px] text-slate-500">Partial CSV असल्यास आधीचे न आलेले contracts जतन केले आहेत. Snapshot CSV upload वेळेचा आहे; live data नाही.</p>
           </div>}
           {error && <p role="alert" className="mt-2 break-words rounded-lg border border-rose-400/20 bg-rose-400/5 p-3 text-xs text-rose-200">{error}</p>}
-          <p className="mt-2 text-[10px] text-slate-500">NSE Option Chain CSV मधून NIFTY 50 Underlying Value मिळेल. हा EOD data आहे, LIVE नाही.</p>
+          <details className="mt-3 text-xs text-slate-400"><summary className="cursor-pointer font-semibold">अधिक पर्याय (गरज असल्यास)</summary><div className="mt-2 flex flex-wrap gap-2"><button onClick={downloadTemplate} className="inline-flex items-center gap-2 rounded-xl border border-slate-600 px-3 py-2 text-xs font-bold text-slate-200 hover:bg-white/5"><Download className="h-4 w-4" /> नमुना CSV</button><button onClick={downloadSelectedExpiryCsv} disabled={!chain.length} className="inline-flex items-center gap-2 rounded-xl border border-cyan-300/30 px-3 py-2 text-xs font-bold text-cyan-100 hover:bg-cyan-300/10 disabled:cursor-not-allowed disabled:opacity-40"><Download className="h-4 w-4" /> निवडलेला data export</button></div><p className="mt-2">NIFTY Spot स्वतः भरणे आवश्यक नाही. CSV मधून Spot मिळाला नाही तरच भरा.</p></details>
         </div>
       </div>
     </div>
@@ -1064,7 +1064,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
 
     <section className="rounded-2xl border border-cyan-300/20 bg-[#0d1527] p-4 sm:p-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>    <section className="rounded-2xl border border-amber-300/20 bg-[#0d1527] p-4 sm:p-5">
+        <div>    <details className="rounded-2xl border border-amber-300/20 bg-[#0d1527] p-4 sm:p-5"><summary className="cursor-pointer text-sm font-bold text-amber-200">तांत्रिक तपासणी (फक्त गरज असल्यास)</summary><div className="mt-3">
       <div className="flex flex-wrap items-center justify-between gap-2"><div><p className="text-[10px] font-bold uppercase tracking-wider text-amber-300">CSV integrity · Selected expiry</p><h2 className="mt-1 text-base font-black text-white">Data Quality & Missing Strikes Monitor</h2></div><span className={`rounded-lg px-3 py-2 text-[10px] font-black ${csvDataQuality.negativeValues || csvDataQuality.duplicates || csvDataQuality.spotSpread > 0.05 ? 'bg-rose-300/15 text-rose-200' : csvDataQuality.missingCe.length || csvDataQuality.missingPe.length || csvDataQuality.zeroOi || csvDataQuality.zeroLtp ? 'bg-amber-300/15 text-amber-200' : chain.length ? 'bg-emerald-300/15 text-emerald-200' : 'bg-slate-500/20 text-slate-300'}`}>{csvDataQuality.negativeValues || csvDataQuality.duplicates || csvDataQuality.spotSpread > 0.05 ? 'CHECK DATA' : csvDataQuality.missingCe.length || csvDataQuality.missingPe.length || csvDataQuality.zeroOi || csvDataQuality.zeroLtp || csvDataQuality.missingOi || csvDataQuality.missingChangeOi || csvDataQuality.missingVolume ? 'REVIEW CSV' : chain.length ? 'STRUCTURE OK' : 'NO CSV DATA'}</span></div>
       {!chain.length ? <p className="mt-3 text-xs text-amber-200">निवडलेल्या expiry साठी CSV data उपलब्ध नाही.</p> : <>
         <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
