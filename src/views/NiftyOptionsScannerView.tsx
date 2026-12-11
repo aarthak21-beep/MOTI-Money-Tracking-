@@ -166,7 +166,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
   }, [chain]);
   const selectedExpirySource = useMemo(() => ({
     source: chain[0]?.source || 'LEGACY / UNKNOWN',
-    updatedAt: chain.map(r => r.sourceUpdatedAt || '').filter(Boolean).sort().at(-1) || '',
+    updatedAt: chain.map(r => r.sourceUpdatedAt || '').filter(Boolean).sort().slice(-1)[0] || '',
     spotSource: chain[0]?.spotSource || 'CSV IMPORT'
   }), [chain]);
   const summary = useMemo(() => {
