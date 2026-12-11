@@ -4,9 +4,8 @@ import { parseCsv, type OptionRow } from '../utils/niftyOptionsParser';
 import { localDateKey, today, getExpiryBucket, isEligiblePositionalExpiry, hasMixedCsvSnapshots, estimateDailyTheta, CSV_SNAPSHOT_MIX_MAX_AGE_MS, expiryDaysAway, normalCdf } from '../utils/niftyOptionsCalculations';
 import { number } from '../utils/niftyOptionsCsv';
 import { loadScannerData, deleteNiftyOptionsHistory, loadNiftyOptionsHistory, saveNiftyOptionsSnapshot } from '../services/cloudScannerStorage';
-import { Activity, Upload, Download, AlertTriangle, CalendarClock } from 'lucide-react';
+import { Activity, Download, CalendarClock } from 'lucide-react';
 import { hasCompleteOiValues, hasCompleteOiAndChangeValues, hasMinimumPairedStrikeCoverage, normalizeIvPercent, selectCompleteMarketPulseExpiries } from '../utils/niftyOptionsDataQuality';
-
 
 const STORAGE_KEY = 'moti_nifty_options_chain_v1';
 const HISTORY_KEY = 'moti_nifty_options_history_v1';
