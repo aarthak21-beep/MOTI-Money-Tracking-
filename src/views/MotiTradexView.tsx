@@ -103,7 +103,7 @@ export const MotiTradexView: React.FC = () => {
   const [paperPrefillNote, setPaperPrefillNote] = useState('');
   const [tradeFilter, setTradeFilter] = useState<'ALL' | 'OPEN' | 'CLOSED'>('ALL');
   const [tradeSearch, setTradeSearch] = useState('');
-  const [tradeIndexFilter, setTradeIndexFilter] = useState<'ALL' | 'NIFTY' | 'SENSEX'>('ALL');
+  const [tradeIndexFilter, setTradeIndexFilter] = useState<'ALL' | 'NIFTY' | 'BANKNIFTY' | 'SENSEX'>('ALL');
   const [dailyLossLimit, setDailyLossLimit] = useState(() => localStorage.getItem('moti_tradex_daily_loss_limit') || '5000');
   const [maxOpenTrades, setMaxOpenTrades] = useState(() => localStorage.getItem('moti_tradex_max_open_trades') || '5');
   const backupInputRef = useRef<HTMLInputElement>(null);
@@ -161,7 +161,7 @@ export const MotiTradexView: React.FC = () => {
     return () => window.clearTimeout(timer);
   }, [portfolioCloudReady, holdings, options, dailyLossLimit, maxOpenTrades]);
 
-  const filteredOptions = options.filter(o => (tradeFilter === 'ALL' || (tradeFilter === 'CLOSED' ? o.status === 'CLOSED' : o.status !== 'CLOSED')) && (o.index !== 'BANKNIFTY' && (tradeIndexFilter === 'ALL' || o.index === tradeIndexFilter)) && (!tradeSearch.trim() || `${o.index} ${o.side} ${o.strike} ${o.expiry}`.toLowerCase().includes(tradeSearch.trim().toLowerCase())));
+  const filteredOptions = options.filter(o => (tradeFilter === 'ALL' || (tradeFilter === 'CLOSED' ? o.status === 'CLOSED' : o.status !== 'CLOSED')) && (tradeIndexFilter === 'ALL' || o.index === tradeIndexFilter) && (!tradeSearch.trim() || `${o.index} ${o.side} ${o.strike} ${o.expiry}`.toLowerCase().includes(tradeSearch.trim().toLowerCase())));
   const closedPaperTrades = options.filter(o => o.status === 'CLOSED');
   const closedTradePnls = closedPaperTrades.map(o => ((o.exitPremium ?? o.currentPremium) - o.premium) * o.lots * o.lotSize);
   const winningPaperTrades = closedTradePnls.filter(pnl => pnl > 0).length;
@@ -365,7 +365,7 @@ export const MotiTradexView: React.FC = () => {
       {(dailyLossLimitReached || openTradeLimitReached || !draftOptionAffordable && premium && lotSize) && <p className="text-xs text-amber-300">{dailyLossLimitReached ? 'Daily loss limit reached.' : openTradeLimitReached ? 'Maximum open trades limit reached.' : 'Trade cost available balance पेक्षा जास्त आहे.'}</p>}
       <div className="flex flex-wrap items-center gap-2">
         <select value={tradeFilter} onChange={e => setTradeFilter(e.target.value as typeof tradeFilter)} className="rounded-lg border border-slate-700 bg-[#080f1b] p-2 text-xs text-white"><option value="ALL">All trades</option><option value="OPEN">Open</option><option value="CLOSED">Closed</option></select>
-        <select value={tradeIndexFilter} onChange={e => setTradeIndexFilter(e.target.value as typeof tradeIndexFilter)} className="rounded-lg border border-slate-700 bg-[#080f1b] p-2 text-xs text-white"><option value="ALL">All indices</option><option value="NIFTY">NIFTY</option><option value="SENSEX">SENSEX</option></select>
+        <select value={tradeIndexFilter} onChange={e => setTradeIndexFilter(e.target.value as typeof tradeIndexFilter)} className="rounded-lg border border-slate-700 bg-[#080f1b] p-2 text-xs text-white"><option value="ALL">All indices</option><option value="NIFTY">NIFTY</option><option value="BANKNIFTY">BANKNIFTY</option><option value="SENSEX">SENSEX</option></select>
         <input value={tradeSearch} onChange={e => setTradeSearch(e.target.value)} placeholder="Search trades" className="min-w-0 flex-1 rounded-lg border border-slate-700 bg-[#080f1b] p-2 text-xs text-white"/>
       </div>
       {filteredOptions.length === 0 ? <p className="py-6 text-center text-xs text-slate-400">अजून paper trades नाहीत.</p> : <div className="space-y-2">
