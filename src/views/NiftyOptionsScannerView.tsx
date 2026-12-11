@@ -10,7 +10,6 @@ import { hasCompleteOiValues, hasCompleteOiAndChangeValues, hasMinimumPairedStri
 
 const STORAGE_KEY = 'moti_nifty_options_chain_v1';
 const HISTORY_KEY = 'moti_nifty_options_history_v1';
-const LIVE_DATA_MAX_AGE_MS = 3 * 60 * 1000; // Live scanner refreshes every minute; reject data older than three minutes.
 type DailySnapshot = { date: string; expiry?: string; spot: number; spotSource?: OptionRow['spotSource']; updatedAt?: string | null; mixedUploads?: boolean; source?: 'FYERS LIVE' | 'FYERS EOD' | 'CSV IMPORT'; rows: Array<{ expiry: string; strike: number; type: 'CE' | 'PE'; ltp: number; oi: number; changeOi?: number; volume?: number; spotSource?: OptionRow['spotSource']; dataQuality?: { oi: boolean; changeOi: boolean; volume: boolean; ltp?: boolean }; iv?: number; bid?: number; ask?: number }> };
 
 const csvTemplate = () => {
@@ -95,44 +94,6 @@ export const NiftyOptionsScannerView: React.FC = () => {
   const [strategyType, setStrategyType] = useState<'BULL_CALL_SPREAD' | 'BEAR_PUT_SPREAD' | 'IRON_CONDOR'>('BULL_CALL_SPREAD');
   const [strategyWidth, setStrategyWidth] = useState(100);
 
-  const [connectionStatus, setConnectionStatus] = useState('FYERS connection status तपासत आहे…');
-  const [liveStatus, setLiveStatus] = useState('LIVE REFRESH अजून झालेला नाही · FYERS refresh ची वाट पाहत आहे…');
-  const [manualRefreshing, setManualRefreshing] = useState(false);
-  const manualLiveRefreshRef = useRef<(() => void) | null>(null);
-  const [fyersExpiryDates, setFyersExpiryDates] = useState<string[]>([]);
-  const [liveDiagnostics, setLiveDiagnostics] = useState<Record<string, string>>({ chain: 'Waiting for refresh', quote: 'Waiting for refresh', vwap: 'Waiting for refresh', buildup: 'Waiting for refresh' });
-  const [marketQuotes] = useState<any>(null);
-  const [marketQuoteError, setMarketQuoteError] = useState('');
-  const [marketQuoteBusy, setMarketQuoteBusy] = useState(false);
-  const [indiaVix, setIndiaVix] = useState<{ value: number; updatedAt: string } | null>(null);
-  const [futuresVwap, setFuturesVwap] = useState<{ value: number; symbol: string; updatedAt: string; lastCandleAt: number } | null>(null);
-  const [futuresBuildup, setFuturesBuildup] = useState<{ symbol: string; ltp: number; priceChange: number; priceChangePct: number; oi: number; previousOi: number; oiChange: number; oiChangePct: number; classification: string; label: string; lastTradeAt: number } | null>(null);
-
-  // FYERS live market-data integration is intentionally disabled.
-  useEffect(() => {
-    setConnectionStatus('CSV EOD MODE');
-    setLiveStatus('CSV ONLY · Manual EOD uploads · No live market requests.');
-    setLiveDiagnostics({
-      chain: 'CSV ONLY · NSE Option Chain upload',
-      quote: 'CSV ONLY · Underlying value from uploaded chain',
-      vwap: 'NOT USED · no live VWAP',
-      buildup: 'DAY-WISE CSV · compare consecutive trading days'
-    });
-    manualLiveRefreshRef.current = null;
-  }, []);
-
-  const [liveFreshnessNow, setLiveFreshnessNow] = useState(() => Date.now());
-  useEffect(() => {
-    const timer = window.setInterval(() => setLiveFreshnessNow(Date.now()), 30_000);
-    return () => window.clearInterval(timer);
-  }, []);
-  // Live FYERS fetching is disabled. Any legacy FYERS rows are not refreshed here;
-  // only manually uploaded CSV rows are eligible for current scanner analytics.
-  const freshLiveRows = useMemo(() => rows.filter(r => {
-    if (r.source !== 'FYERS LIVE' || !r.sourceUpdatedAt) return false;
-    const age = liveFreshnessNow - new Date(r.sourceUpdatedAt).getTime();
-    return Number.isFinite(age) && age >= 0 && age <= LIVE_DATA_MAX_AGE_MS;
-  }), [rows, liveFreshnessNow]);
   // Keep archived EOD rows separate; they may inform expiry choices but never populate the live chain.
   const archivedRows = useMemo(() => {
     const latestByExpiry = new Map<string, DailySnapshot>();
@@ -160,13 +121,12 @@ export const NiftyOptionsScannerView: React.FC = () => {
       (snapshot.rows || []).map(row => row.expiry || snapshot.expiry || '')
     );
     const all = Array.from(new Set([
-      ...freshLiveRows.map(r => r.expiry),
       ...archivedRows.map(r => r.expiry),
       ...historyExpiryDates
     ].filter(isEligiblePositionalExpiry))).sort();
     // Keep every uploaded eligible expiry visible; do not hide later expiries in the same week bucket.
     return all;
-  }, [freshLiveRows, archivedRows, history, todayKey]);
+  }, [archivedRows, history]);
   // Add projected Tuesday NIFTY weekly dates to the selector even before their contracts
   // appear in an uploaded CSV. These dates are selectable placeholders, never fabricated data.
   const selectorExpiries = useMemo(() => {
@@ -188,7 +148,6 @@ export const NiftyOptionsScannerView: React.FC = () => {
   }, [selectorExpiries, expiryGroup, todayKey]);
   const selectedExpiry = groupExpiries.includes(expiryChoice) ? expiryChoice : groupExpiries[0] || '';
   const csvRows = useMemo(() => rows.filter(r => r.source === 'CSV IMPORT'), [rows]);
-  const selectedLiveRows = useMemo(() => freshLiveRows.filter(r => r.expiry === selectedExpiry), [freshLiveRows, selectedExpiry]);
   const selectedCsvRows = useMemo(() => csvRows.filter(r => r.expiry === selectedExpiry), [csvRows, selectedExpiry]);
   // All current scanner calculations use manually uploaded CSV rows only.
   const chain = selectedCsvRows;
@@ -205,15 +164,11 @@ export const NiftyOptionsScannerView: React.FC = () => {
     });
     return Array.from(grouped.values()).filter(x => x.changeOi > 0).sort((a, b) => b.changeOi - a.changeOi).slice(0, 20);
   }, [chain]);
-  const selectedExpirySource = useMemo(() => {
-    const timestamps = chain.map(r => r.sourceUpdatedAt || '').filter(Boolean).sort();
-    const source = chain[0]?.source;
-    const updatedAt = timestamps[timestamps.length - 1] || '';
-    const ageMs = updatedAt ? liveFreshnessNow - new Date(updatedAt).getTime() : Number.POSITIVE_INFINITY;
-    const storedSpotSource = chain[0]?.spotSource;
-    const spotSource = source === 'HISTORICAL SNAPSHOT' ? 'OLD DATA' : source === 'CSV IMPORT' ? storedSpotSource || 'CSV IMPORT' : ageMs > LIVE_DATA_MAX_AGE_MS ? 'OLD DATA' : storedSpotSource || (source === 'FYERS LIVE' ? 'FYERS LIVE' : 'OLD DATA');
-    return { source: source || 'LEGACY / UNKNOWN', updatedAt, spotSource };
-  }, [chain, liveFreshnessNow]);
+  const selectedExpirySource = useMemo(() => ({
+    source: chain[0]?.source || 'LEGACY / UNKNOWN',
+    updatedAt: chain.map(r => r.sourceUpdatedAt || '').filter(Boolean).sort().at(-1) || '',
+    spotSource: chain[0]?.spotSource || 'CSV IMPORT'
+  }), [chain]);
   const summary = useMemo(() => {
     const ce = chain.filter(r => r.type === 'CE');
     const pe = chain.filter(r => r.type === 'PE');
@@ -950,7 +905,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
       <div className="mt-3 rounded-xl border border-cyan-300/20 bg-[#080f1b] px-3 py-2 text-[11px] text-cyan-100">
         <div className="flex flex-wrap items-center justify-between gap-2"><span className="font-bold">CSV ONLY MODE · NO LIVE REQUESTS</span><span className="text-[10px] text-slate-300">Scanner कोणतेही live quotes किंवा live option-chain refresh करत नाही.</span></div>
         <p className="mt-1 text-[10px] text-slate-500">खालील analytics फक्त uploaded NSE CSV / saved EOD data उपलब्ध असेल तेव्हाच चालतील. Data नसल्यास WAIT / UNAVAILABLE दाखवले जाईल; जुना data live म्हणून दाखवला जाणार नाही.</p>
-        <p className={`mt-1 text-[10px] font-bold ${selectedLiveRows.length ? 'text-emerald-300' : selectedCsvRows.length ? 'text-cyan-200' : chain.length ? 'text-cyan-200' : 'text-amber-200'}`}>{selectedLiveRows.length ? `CSV ONLY` : selectedCsvRows.length ? `CSV ANALYSIS ACTIVE · ${selectedCsvRows.length} NSE CSV rows · uploaded EOD data, not live` : chain.length ? `LAST SAVED EOD DATA · ${chain.length} rows · ${selectedExpirySource.updatedAt ? new Date(selectedExpirySource.updatedAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) : 'timestamp unavailable'} · historical context only` : 'NO CSV CHAIN · NSE Option Chain CSV upload करा.'}</p>
+        <p className={`mt-1 text-[10px] font-bold ${selectedCsvRows.length ? 'text-cyan-200' : 'text-amber-200'}`}>{selectedCsvRows.length ? `CSV ANALYSIS ACTIVE · ${selectedCsvRows.length} NSE CSV rows · uploaded EOD data, not live` : 'NO CSV CHAIN · NSE Option Chain CSV upload करा.'}</p>
         <div className="mt-2 grid gap-1 border-t border-slate-700 pt-2 sm:grid-cols-2">
           <p className="text-[10px] leading-4 text-slate-300">Option Chain: manually uploaded NSE CSV</p>
           <p className="text-[10px] leading-4 text-slate-300">Spot: uploaded chain underlying value</p>
