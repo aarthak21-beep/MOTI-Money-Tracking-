@@ -289,8 +289,6 @@ export const NiftyOptionsScannerView: React.FC = () => {
       return (previous?.rows || []).filter(row => row.ltp > 0 && (!row.dataQuality || (row.dataQuality.oi && row.dataQuality.changeOi)));
     });
   }, [history]);
-  const activeExpirySet = useMemo(() => new Set(expiries), [expiries]);
-  const activeHistory = useMemo(() => history.filter(snapshot => snapshot.source === 'CSV IMPORT' && (snapshot.rows || []).some(row => activeExpirySet.has(row.expiry))), [history, activeExpirySet]);
   const dailyComparisonRows = useMemo(
     () => (comparisonSnapshot?.source === 'CSV IMPORT' ? comparisonSnapshot.rows : []).filter(r => r.expiry === selectedExpiry),
     [comparisonSnapshot, selectedExpiry]
