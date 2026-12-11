@@ -302,18 +302,6 @@ export const MotiTradexView: React.FC = () => {
   ];
 
   return <div className="space-y-5">
-    <section className="rounded-2xl border border-cyan-300/20 bg-gradient-to-br from-[#10243b] via-[#0d1928] to-[#0d1527] p-5 sm:p-7">
-      <div className="text-[10px] font-bold uppercase tracking-[0.2em] text-cyan-300">MOTI · TRADEX</div>
-      <h1 className="mt-2 text-2xl font-black text-white sm:text-3xl">MOTI TRADEX Portfolio</h1>
-      <p className="mt-2 text-sm text-slate-300">Starting capital ₹1,00,000 · NIFTY Options Scanner मधील shared CSV data आणि portfolio tracking.</p>
-    </section>
-    <section className="rounded-xl border border-emerald-300/20 bg-emerald-300/5 px-4 py-3"><p className="text-xs text-emerald-200">{portfolioCloudStatus}</p></section>
-    <section className="rounded-xl border border-amber-300/20 bg-amber-300/5 px-4 py-3">
-      <p className="text-xs font-semibold text-amber-200">NSE CSV IMPORT MODE · Live market feed नाही. Option Chain साठी NSE वरून CSV download करून upload करा.</p>
-    </section>
-    <section className="rounded-xl border border-amber-300/20 bg-amber-300/5 px-4 py-3">
-      <p className="text-xs font-semibold text-amber-200">NSE CSV SHARED DATA · NIFTY Options Scanner मध्ये upload केलेला CSV इथे आपोआप दिसतो. वेगळा upload नाही; live market feed नाही.</p>
-    </section>
     <section className="rounded-2xl border border-cyan-300/20 bg-[#0d1527] p-4 sm:p-5">
       <div><h2 className="text-sm font-bold text-white">NSE Option Chain · Shared Scanner Data</h2>
         <p className="mt-1 text-xs text-slate-400">NIFTY Options Scanner मधील CSV upload मधून हा data घेतला जातो. नवीन CSV तिथे upload केल्यावर इथे Refresh shared CSV करा.</p></div>
