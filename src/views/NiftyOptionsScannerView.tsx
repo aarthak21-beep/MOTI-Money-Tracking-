@@ -473,7 +473,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
     const ceChange = expiryAnalytics.ceChange;
     const peChange = expiryAnalytics.peChange;
     const bias = expiryAnalytics.bias;
-    const candidates = expiryRows.filter(row => row.strike >= spot - 600 && row.strike <= spot + 600 && row.ltp > 0 && row.ltp * lotSize <= 10000);
+    const candidates = expiryRows.filter(row => row.strike >= spot - atmRangePoints && row.strike <= spot + atmRangePoints && row.ltp > 0 && row.ltp * lotSize <= 10000);
     const volumes = candidates.map(row => row.volume).filter(value => value > 0);
     const maxVolume = Math.max(1, ...volumes);
     const ranked = candidates.map(option => {
@@ -572,7 +572,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
     else if (!qualified.length) reason = 'Volume, spread, IV, price + OI momentum आणि score चे सर्व निकष पूर्ण नाहीत.';
     else if (!best) reason = 'या expiry चा signal overall market direction शी जुळत नाही.';
     return { expiry, verdict: best ? 'TRADE' as const : 'NO TRADE' as const, best, reason, bias, pcr: expiryAnalytics.pcr, ceOi, peOi, ceChange, peChange, support: expiryAnalytics.support?.strike, resistance: expiryAnalytics.resistance?.strike, momentum: expiryAnalytics.buildup, momentumRows, candidateCount: qualified.length, maxPainStrike, currentAvgIv, ivPercentile, historicalIvDays: historicalIvAverages.length, unusualVolumeCount, volumeHistoryDays: historicalSnapshots.length };
-  }), [allExpiryAnalytics, analyticsRows, previousCsvRows, lotSize, overallMarketDirection, history, todayKey]);
+  }), [allExpiryAnalytics, analyticsRows, previousCsvRows, lotSize, atmRangePoints, overallMarketDirection, history, todayKey]);
   const selectedExpiryAnalytics = allExpiryAnalytics.find(x => x.expiry === selectedExpiry);
   // Final verdict combines market-wide pulse, selected-expiry OI/PCR, prior-day
   // contract momentum, volume, spread, IV and data integrity. CSV only.
