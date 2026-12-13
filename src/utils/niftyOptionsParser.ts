@@ -15,7 +15,21 @@ const estimateSpot = (samples: Array<{ strike: number; ce: number; pe: number }>
 const parseNseOptionChain = (text: string, filename: string, fallbackSpot = 0): OptionRow[] => {
   const lines = csvLines(text);
   if (lines.length < 3) throw new Error('NSE Option Chain CSV मध्ये पुरेशा rows नाहीत.');
-  const headers = splitCsvLine(lines[1]).map(normalize);
+  // MotiQuant-style NSE exports may contain one or more title / metadata rows.
+  // Detect the actual header row instead of assuming it is always physical row 2.
+  let headerLineIndex = -1;
+  let bestHeaderScore = -1;
+  for (let i = 0; i < Math.min(lines.length, 25); i++) {
+    const candidate = splitCsvLine(lines[i]).map(normalize);
+    const hasStrike = candidate.some(h => ['strike', 'strikeprice', 'strikepr'].includes(h));
+    const hasOptionFields = candidate.some(h => ['oi', 'openinterest'].includes(h))
+      && candidate.some(h => ['ltp', 'lastprice', 'lasttradedprice'].includes(h));
+    if (!hasStrike || !hasOptionFields) continue;
+    const score = candidate.filter(h => ['oi', 'openinterest', 'ltp', 'lastprice', 'volume', 'iv', 'chnginoi', 'changeinoi'].includes(h)).length;
+    if (score > bestHeaderScore) { bestHeaderScore = score; headerLineIndex = i; }
+  }
+  if (headerLineIndex < 0) headerLineIndex = 1;
+  const headers = splitCsvLine(lines[headerLineIndex]).map(normalize);
   const strikeIndex = headers.indexOf('strike');
   const expiryIndex = headers.findIndex(h => h === 'expirydate' || h === 'expiry');
   const selectedStrike = strikeFromFilename(filename);
@@ -41,7 +55,7 @@ const parseNseOptionChain = (text: string, filename: string, fallbackSpot = 0): 
   }
   const defaultExpiry = expiryFromFilename(filename);
   const raw: Array<{ strike: number; expiry: string; ce: number; pe: number; rows: OptionRow[] }> = [];
-  for (const line of lines.slice(2)) {
+  for (const line of lines.slice(headerLineIndex + 1)) {
     const c = splitCsvLine(line);
     const strike = fullChain ? number(c[strikeIndex]) : selectedStrike;
     const expiry = fullChain
@@ -74,41 +88,55 @@ const parseNseOptionChain = (text: string, filename: string, fallbackSpot = 0): 
   const spotSource = fallbackSpot > 0 ? 'MANUAL INPUT' : 'ESTIMATED';
   return raw.flatMap(x => x.rows.map(r => ({ ...r, spot, spotSource })));
 };
-const parseCsv = (text: string, filename = '', fallbackSpot = 0): OptionRow[] => {
+export type CsvColumnMapping = Partial<Record<'expiry' | 'strike' | 'type' | 'ltp' | 'oi' | 'changeOi' | 'volume' | 'spot' | 'iv' | 'bid' | 'ask', string>>;
+
+const parseCsv = (text: string, filename = '', fallbackSpot = 0, mapping: CsvColumnMapping = {}): OptionRow[] => {
   const lines = csvLines(text);
   if (lines.length < 2) throw new Error('CSV मध्ये option rows नाहीत.');
-  const headers = splitCsvLine(lines[0]).map(normalize);
-  const find = (...keys: string[]) => headers.findIndex(h => keys.includes(h));
-  const expiry = find('expiry', 'expirydate', 'expdate');
-  const strike = find('strike', 'strikeprice', 'strikepr');
-  const type = find('optiontype', 'type', 'cepe', 'instrumenttype', 'right');
-  const ltp = find('ltp', 'lastprice', 'lasttradedprice', 'close');
-  const oi = find('oi', 'openinterest', 'openint');
-  const coi = find('changeoi', 'changeinopeninterest', 'chginoi');
-  const volume = find('volume', 'totaltradedvolume', 'tradedvolume', 'vol');
-  const iv = find('iv', 'impliedvolatility');
-  const bid = find('bidprice', 'bid');
-  const ask = find('askprice', 'ask');
-  const spot = find('underlyingvalue', 'underlying', 'spot', 'underlyingprice', 'indexvalue');
-  if ([expiry, strike, type, ltp, oi, coi, volume, spot].some(i => i < 0)) return parseNseOptionChain(text, filename, fallbackSpot);
-  const parsed = lines.slice(1).flatMap(line => {
-    const c = splitCsvLine(line);
-    const exp = parseDate(c[expiry] || '');
-    const rawType = (c[type] || '').trim().toUpperCase();
+  let headerLineIndex = -1;
+  const mappedRequired = (['expiry', 'strike', 'type', 'ltp', 'oi', 'changeOi', 'volume'] as const)
+    .map(key => mapping[key] ? normalize(mapping[key]!) : '').filter(Boolean);
+  for (let i = 0; i < Math.min(lines.length, 25); i++) {
+    const candidate = splitCsvLine(lines[i]).map(normalize);
+    const mappedHeaderMatch = mappedRequired.length > 0 && mappedRequired.every(header => candidate.includes(header));
+    const hasStrike = candidate.some(h => ['strike', 'strikeprice', 'strikepr'].includes(h));
+    const hasType = candidate.some(h => ['optiontype', 'type', 'cepe', 'instrumenttype', 'right'].includes(h));
+    const hasPriceOrOi = candidate.some(h => ['ltp', 'lastprice', 'lasttradedprice', 'oi', 'openinterest', 'openint'].includes(h));
+    if (mappedHeaderMatch || (hasStrike && hasType && hasPriceOrOi)) { headerLineIndex = i; break; }
+  }
+  if (headerLineIndex < 0) headerLineIndex = 0;
+  const headers = splitCsvLine(lines[headerLineIndex]).map(normalize);
+  const find = (field: keyof CsvColumnMapping, ...keys: string[]) => mapping[field] ? headers.indexOf(normalize(mapping[field]!)) : headers.findIndex(h => keys.includes(h));
+  const expiry = find('expiry', 'expiry', 'expirydate', 'expdate');
+  const strike = find('strike', 'strike', 'strikeprice', 'strikepr');
+  const type = find('type', 'optiontype', 'type', 'cepe', 'instrumenttype', 'right');
+  const ltp = find('ltp', 'ltp', 'lastprice', 'lasttradedprice', 'close');
+  const oi = find('oi', 'oi', 'openinterest', 'openint');
+  const coi = find('changeOi', 'changeoi', 'changeinopeninterest', 'chginoi');
+  const volume = find('volume', 'volume', 'totaltradedvolume', 'tradedvolume', 'vol');
+  const iv = find('iv', 'iv', 'impliedvolatility');
+  const bid = find('bid', 'bidprice', 'bid');
+  const ask = find('ask', 'askprice', 'ask');
+  const spot = find('spot', 'underlyingvalue', 'underlyingprice', 'spot', 'indexvalue', 'underlying');
+  if ([expiry, strike, type, ltp, oi, coi, volume].some(i => i < 0) || (spot < 0 && !(fallbackSpot > 0))) return parseNseOptionChain(text, filename, fallbackSpot);
+  const parsed = lines.slice(headerLineIndex + 1).flatMap(line => {
+    const cells = splitCsvLine(line);
+    const exp = parseDate(cells[expiry] || '');
+    const rawType = (cells[type] || '').trim().toUpperCase();
     const optType = rawType.includes('CE') || rawType === 'CALL' ? 'CE' : rawType.includes('PE') || rawType === 'PUT' ? 'PE' : '';
     const row: OptionRow = {
-      expiry: exp, strike: number(c[strike]), type: optType as 'CE' | 'PE',
-      ltp: number(c[ltp]), oi: number(c[oi]), changeOi: number(c[coi]),
-      volume: number(c[volume]), dataQuality: { oi: hasNumericCell(c[oi]) && number(c[oi]) >= 0, changeOi: hasNumericCell(c[coi]), volume: hasNumericCell(c[volume]) && number(c[volume]) >= 0, ltp: hasNumericCell(c[ltp]) }, iv: iv >= 0 ? number(c[iv]) : undefined,
-      bid: bid >= 0 ? number(c[bid]) || undefined : undefined, ask: ask >= 0 ? number(c[ask]) || undefined : undefined,
-      spot: number(c[spot]) || fallbackSpot,
-      spotSource: number(c[spot]) > 0 ? 'CSV IMPORT' : fallbackSpot > 0 ? 'MANUAL INPUT' : undefined
+      expiry: exp, strike: number(cells[strike]), type: optType as 'CE' | 'PE',
+      ltp: number(cells[ltp]), oi: number(cells[oi]), changeOi: number(cells[coi]), volume: number(cells[volume]),
+      dataQuality: { oi: hasNumericCell(cells[oi]) && number(cells[oi]) >= 0, changeOi: hasNumericCell(cells[coi]), volume: hasNumericCell(cells[volume]) && number(cells[volume]) >= 0, ltp: hasNumericCell(cells[ltp]) },
+      iv: iv >= 0 ? number(cells[iv]) : undefined, bid: bid >= 0 ? number(cells[bid]) || undefined : undefined, ask: ask >= 0 ? number(cells[ask]) || undefined : undefined,
+      spot: (spot >= 0 ? number(cells[spot]) : 0) || fallbackSpot,
+      spotSource: (spot >= 0 ? number(cells[spot]) : 0) > 0 ? 'CSV IMPORT' : fallbackSpot > 0 ? 'MANUAL INPUT' : undefined
     };
-    const hasContractData = [oi, coi, volume, iv, ltp].some(index => index >= 0 && hasNumericCell(c[index]));
-    return exp && optType && row.strike > 0 && row.spot > 0 && hasContractData ? [row] : [];
+    const hasContractData = [oi, coi, volume, iv, ltp].some(index => index >= 0 && hasNumericCell(cells[index]));
+    const validNumbers = row.oi >= 0 && row.volume >= 0 && row.ltp >= 0 && (row.bid === undefined || row.bid >= 0) && (row.ask === undefined || row.ask >= 0);
+    return exp && optType && row.strike > 0 && row.spot > 0 && validNumbers && hasContractData ? [row] : [];
   });
-  if (!parsed.length) throw new Error('CSV मधून वैध CE/PE rows मिळाले नाहीत. Expiry, Strike, OptionType, LTP, OI, ChangeOI, Volume आणि Spot तपासा.');
+  if (!parsed.length) throw new Error('CSV मधून वैध NIFTY 50 CE/PE rows मिळाले नाहीत. Expiry, Strike, OptionType, OI, ChangeOI, Volume आणि CSV Spot किंवा Manual Spot तपासा');
   return parsed;
 };
-
 export { parseCsv, parseNseOptionChain };

@@ -63,7 +63,7 @@ export function calculateDailyOiComparison(
   const keyOf = (row: DailyOiSnapshotRow) => `${row.strike}|${row.type}`;
   const isUsable = (row: DailyOiSnapshotRow) =>
     row.expiry === selectedExpiry && row.ltp > 0
-    && (!row.dataQuality || (row.dataQuality.oi && row.dataQuality.changeOi));
+    && row.dataQuality?.oi === true && row.dataQuality?.changeOi === true;
   const previousByContract = new Map(
     previousSnapshot.rows.filter(isUsable).map(row => [keyOf(row), row])
   );

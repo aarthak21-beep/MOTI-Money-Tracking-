@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { calculateMaxPainLevels, calculateDailyOiComparison } from '../utils/niftyOptionsAnalytics';
-import { parseCsv, type OptionRow } from '../utils/niftyOptionsParser';
+import { parseCsv, type OptionRow, type CsvColumnMapping } from '../utils/niftyOptionsParser';
 import { localDateKey, today, getExpiryBucket, isEligiblePositionalExpiry, hasMixedCsvSnapshots, estimateDailyTheta, CSV_SNAPSHOT_MIX_MAX_AGE_MS, expiryDaysAway, normalCdf } from '../utils/niftyOptionsCalculations';
 import { number } from '../utils/niftyOptionsCsv';
 import { loadScannerData, deleteNiftyOptionsHistory, loadNiftyOptionsHistory, saveNiftyOptionsSnapshot } from '../services/cloudScannerStorage';
@@ -33,6 +33,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
   });
   const [message, setMessage] = useState('');
   const [manualSpot, setManualSpot] = useState('');
+  const [csvColumnMapping, setCsvColumnMapping] = useState<CsvColumnMapping>({});
   const [history, setHistory] = useState<DailySnapshot[]>(() => { try { const saved: unknown = JSON.parse(localStorage.getItem(HISTORY_KEY) || '[]'); return normalizeDailySnapshots(saved); } catch { return []; } });
   const [todayKey, setTodayKey] = useState(localDateKey);
   useEffect(() => {
@@ -155,7 +156,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
     // Keep this leaderboard in lockstep with the expiry selected in Expiry Control Center.
     // Never combine OI/volume across different expiries or historical upload dates.
     const grouped = new Map<string, { expiry: string; strike: number; type: 'CE' | 'PE'; oi: number; changeOi: number; volume: number; spot: number; source?: string; updatedAt?: string }>();
-    chain.forEach(row => {
+    chain.filter(row => row.dataQuality?.oi === true && row.dataQuality?.changeOi === true).forEach(row => {
       const key = row.expiry + '|' + row.strike + '|' + row.type;
       const item = grouped.get(key) || { expiry: row.expiry, strike: row.strike, type: row.type, oi: 0, changeOi: 0, volume: 0, spot: row.spot, source: row.source, updatedAt: row.sourceUpdatedAt };
       item.oi += row.oi; item.changeOi += row.changeOi || 0; item.volume += row.volume || 0;
@@ -240,7 +241,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
     return Array.from(byExpiry.values()).flatMap(snapshots => {
       const ordered = snapshots.sort((a, b) => a.date.localeCompare(b.date));
       const previous = ordered.length > 1 ? ordered[ordered.length - 2] : null;
-      return (previous?.rows || []).filter(row => row.ltp > 0 && (!row.dataQuality || (row.dataQuality.oi && row.dataQuality.changeOi)));
+      return (previous?.rows || []).filter(row => row.ltp > 0 && (row.dataQuality?.oi === true && row.dataQuality?.changeOi === true));
     });
   }, [history]);
   const dailyComparisonRows = useMemo(
@@ -250,7 +251,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
   const priorByContract = useMemo(() => new Map(dailyComparisonRows.map(r => [`${r.strike}-${r.type}`, r])), [dailyComparisonRows]);
   const priceOiSignals = useMemo(() => chain.map(r => {
     const old = r.source === 'CSV IMPORT' ? priorByContract.get(`${r.strike}-${r.type}`) : undefined;
-    if (hasMixedCsvSnapshots(chain) || !hasMinimumPairedStrikeCoverage(chain) || !hasMinimumPairedStrikeCoverage(dailyComparisonRows) || !(r.ltp > 0) || !old || !(old.ltp > 0) || !(old.oi >= 0)) {
+    if (!selectedExpiryDailyComparison || hasMixedCsvSnapshots(chain) || !hasMinimumPairedStrikeCoverage(chain) || !hasMinimumPairedStrikeCoverage(dailyComparisonRows) || !(r.ltp > 0) || !old || !(old.ltp > 0) || !(old.oi >= 0)) {
       return { ...r, signal: 'INSUFFICIENT HISTORY', signalType: 'neutral', oldLtp: undefined as number | undefined, oldOi: undefined as number | undefined, priceChangePct: undefined as number | undefined, oiDeltaSinceSnapshot: undefined as number | undefined, oiChangePct: undefined as number | undefined, strength: 'UNCONFIRMED', strengthScore: 0, volumeConfirmed: false, volumeDelta: 0, medianVolume: 0, confidence: 'PRIOR DAY CSV REQUIRED' };
     }
     const priceUp = r.ltp > old.ltp; const priceDown = r.ltp < old.ltp;
@@ -271,8 +272,8 @@ export const NiftyOptionsScannerView: React.FC = () => {
     const strength = signal === 'NO CLEAR CHANGE' ? 'NO CLEAR CHANGE' : !thresholdsMet ? 'WEAK' : strengthScore >= 75 && volumeConfirmed ? 'STRONG' : strengthScore >= 50 ? 'MEDIUM' : 'WEAK';
     const confidence = volumeConfirmed ? 'DAY VOLUME AT/ABOVE MEDIAN' : 'DAY VOLUME BELOW MEDIAN';
     return { ...r, signal, signalType, oldLtp: old.ltp, oldOi: old.oi, priceChangePct, oiDeltaSinceSnapshot, oiChangePct, strength, strengthScore, volumeConfirmed, volumeDelta: r.volume, medianVolume, confidence };
-  }), [chain, priorByContract]);
-  const pcrHistory = useMemo(() => [...history].filter(h => h.source === 'CSV IMPORT' && !h.mixedUploads).sort((a, b) => a.date.localeCompare(b.date)).map(h => { const expiryRows = (h.rows || []).filter(r => r.expiry === selectedExpiry); const complete = expiryRows.length > 0 && hasMinimumPairedStrikeCoverage(expiryRows) && expiryRows.every(r => !r.dataQuality || (r.dataQuality.oi && r.dataQuality.changeOi)); const ce = expiryRows.filter(r => r.type === 'CE').reduce((s, r) => s + r.oi, 0); const pe = expiryRows.filter(r => r.type === 'PE').reduce((s, r) => s + r.oi, 0); return { date: h.date, pcr: complete && ce ? pe / ce : 0, spot: h.spot || 0, ceOi: ce, peOi: pe }; }).filter(x => x.pcr > 0).slice(-7), [history, selectedExpiry]);
+  }), [chain, priorByContract, selectedExpiryDailyComparison]);
+  const pcrHistory = useMemo(() => [...history].filter(h => h.source === 'CSV IMPORT' && !h.mixedUploads).sort((a, b) => a.date.localeCompare(b.date)).map(h => { const expiryRows = (h.rows || []).filter(r => r.expiry === selectedExpiry); const complete = expiryRows.length > 0 && hasMinimumPairedStrikeCoverage(expiryRows) && expiryRows.every(r => r.dataQuality?.oi === true && r.dataQuality?.changeOi === true); const ce = expiryRows.filter(r => r.type === 'CE').reduce((s, r) => s + r.oi, 0); const pe = expiryRows.filter(r => r.type === 'PE').reduce((s, r) => s + r.oi, 0); return { date: h.date, pcr: complete && ce ? pe / ce : 0, spot: h.spot || 0, ceOi: ce, peOi: pe }; }).filter(x => x.pcr > 0).slice(-7), [history, selectedExpiry]);
   const pcrTrendSummary = useMemo(() => { const first = pcrHistory[0], last = pcrHistory[pcrHistory.length - 1]; if (!first || !last) return null; const delta = last.pcr - first.pcr; return { first, last, delta, direction: delta > 0.03 ? 'RISING' : delta < -0.03 ? 'FALLING' : 'STABLE', observations: pcrHistory.length }; }, [pcrHistory]);
   const strikeStats = useMemo(() => {
     const grouped = new Map<number, { strike: number; ceOi: number; peOi: number; ceChange: number; peChange: number; ceVol: number; peVol: number }>();
@@ -309,13 +310,13 @@ export const NiftyOptionsScannerView: React.FC = () => {
     const grouped = new Map<number,{strike:number;ceOi:number;peOi:number;ceChange:number;peChange:number;hasCeChange:boolean;hasPeChange:boolean}>();
     expiryRows.filter(r=>r.strike>=spot-600&&r.strike<=spot+600).forEach(r=>{
       const x=grouped.get(r.strike)||{strike:r.strike,ceOi:0,peOi:0,ceChange:0,peChange:0,hasCeChange:false,hasPeChange:false};
-      if(r.type==='CE'){x.ceOi+=r.oi;if(!r.dataQuality||r.dataQuality.changeOi){x.ceChange+=r.changeOi;x.hasCeChange=true;}}
-      else{x.peOi+=r.oi;if(!r.dataQuality||r.dataQuality.changeOi){x.peChange+=r.changeOi;x.hasPeChange=true;}}
+      if(r.type==='CE'){x.ceOi+=r.oi;if(r.dataQuality?.changeOi === true){x.ceChange+=r.changeOi;x.hasCeChange=true;}}
+      else{x.peOi+=r.oi;if(r.dataQuality?.changeOi === true){x.peChange+=r.changeOi;x.hasPeChange=true;}}
       grouped.set(r.strike,x);
     });
     const strikes=Array.from(grouped.values()), resistance=oiValuesComplete && expiryRows[0]?.spotSource !== 'ESTIMATED'?strikes.slice().sort((a,b)=>b.ceOi-a.ceOi)[0]:undefined, support=oiValuesComplete && expiryRows[0]?.spotSource !== 'ESTIMATED'?strikes.slice().sort((a,b)=>b.peOi-a.peOi)[0]:undefined;
     const previousRows=previousCsvRows.filter(r=>r.expiry===expiry);
-    const oldMap=new Map(previousRows.filter(r => r.ltp > 0 && (!r.dataQuality || (r.dataQuality.oi && r.dataQuality.changeOi))).map(r=>[`${r.strike}-${r.type}`,r]));
+    const oldMap=new Map(previousRows.filter(r => r.ltp > 0 && (r.dataQuality?.oi === true && r.dataQuality?.changeOi === true)).map(r=>[`${r.strike}-${r.type}`,r]));
     const buildup={long:0,short:0,covering:0,unwinding:0};
     if(previousRows.length && !mixedSnapshot && hasMinimumPairedStrikeCoverage(expiryRows) && hasMinimumPairedStrikeCoverage(previousRows))expiryRows.forEach(r=>{const old=oldMap.get(`${r.strike}-${r.type}`);if(!old || !(r.ltp > 0) || !(old.ltp > 0))return;const up=r.ltp>old.ltp,down=r.ltp<old.ltp,oiUp=r.oi>old.oi,oiDown=r.oi<old.oi;if(up&&oiUp)buildup.long++;else if(down&&oiUp)buildup.short++;else if(up&&oiDown)buildup.covering++;else if(down&&oiDown)buildup.unwinding++;});
     const previousCoverageComplete = hasMinimumPairedStrikeCoverage(previousRows);
@@ -368,7 +369,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
     return expiries.filter(expiry => expiry === selectedExpiry).flatMap(expiry => {
       const expiryRows = analyticsRows.filter(r => r.expiry === expiry);
       const spot = expiryRows[0]?.spot || 0;
-      if (!expiryRows.length || !spot || selectedExpirySource.spotSource === 'ESTIMATED' || hasMixedCsvSnapshots(expiryRows) || !hasMinimumPairedStrikeCoverage(expiryRows) || !expiryRows.every(r => !r.dataQuality || (r.dataQuality.oi && r.dataQuality.changeOi))) return [];
+      if (!expiryRows.length || !spot || selectedExpirySource.spotSource === 'ESTIMATED' || hasMixedCsvSnapshots(expiryRows) || !hasMinimumPairedStrikeCoverage(expiryRows) || !expiryRows.every(r => r.dataQuality?.oi === true && r.dataQuality?.changeOi === true)) return [];
       const expiryChain = expiryRows;
       const ceRows = expiryChain.filter(r => r.type === 'CE');
       const peRows = expiryChain.filter(r => r.type === 'PE');
@@ -432,8 +433,8 @@ export const NiftyOptionsScannerView: React.FC = () => {
     return (selectedExpiry ? [selectedExpiry] : []).flatMap(expiry => {
       const priorExpiryRows = previousCsvRows.filter(r => r.expiry === expiry);
       if (!hasMinimumPairedStrikeCoverage(priorExpiryRows)) return [];
-      const oldMap = new Map(priorExpiryRows.filter(r => r.ltp > 0 && (!r.dataQuality || (r.dataQuality.oi && r.dataQuality.changeOi))).map(r => [`${r.strike}-${r.type}`, r]));
-      return analyticsRows.filter(r => r.expiry === expiry && r.ltp > 0 && (!r.dataQuality || (r.dataQuality.oi && r.dataQuality.changeOi))).flatMap(r => {
+      const oldMap = new Map(priorExpiryRows.filter(r => r.ltp > 0 && (r.dataQuality?.oi === true && r.dataQuality?.changeOi === true)).map(r => [`${r.strike}-${r.type}`, r]));
+      return analyticsRows.filter(r => r.expiry === expiry && r.ltp > 0 && (r.dataQuality?.oi === true && r.dataQuality?.changeOi === true)).flatMap(r => {
         const old = oldMap.get(`${r.strike}-${r.type}`);
         if (!old) return [];
         const priceUp = r.ltp > old.ltp, priceDown = r.ltp < old.ltp;
@@ -459,7 +460,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
     const mixedSnapshot = hasMixedCsvSnapshots(expiryRows);
     const priorRows = previousCsvRows.filter(row => row.expiry === expiry);
     const priorComplete = hasMinimumPairedStrikeCoverage(priorRows);
-    const priorMap = new Map(priorRows.filter(row => row.ltp > 0 && (!row.dataQuality || (row.dataQuality.oi && row.dataQuality.changeOi))).map(row => [`${row.strike}-${row.type}`, row]));
+    const priorMap = new Map(priorRows.filter(row => row.ltp > 0 && (row.dataQuality?.oi === true && row.dataQuality?.changeOi === true)).map(row => [`${row.strike}-${row.type}`, row]));
     const ceOi = expiryRows.filter(row => row.type === 'CE').reduce((sum, row) => sum + row.oi, 0);
     const peOi = expiryRows.filter(row => row.type === 'PE').reduce((sum, row) => sum + row.oi, 0);
     const ceChange = expiryAnalytics.ceChange;
@@ -590,7 +591,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
       const suppliedSpot = Number(manualSpot.replace(/[,₹\s]/g, ''));
       if (manualSpot.trim() && (!Number.isFinite(suppliedSpot) || suppliedSpot <= 0)) throw new Error('NIFTY Spot योग्य आकड्यात भरा.');
       const fileText = await file.text();
-      const parsedRows = parseCsv(fileText, file.name, suppliedSpot);
+      const parsedRows = parseCsv(fileText, file.name, suppliedSpot, csvColumnMapping);
       if (!parsedRows.length) throw new Error('वाचता येणाऱ्या NIFTY option rows सापडल्या नाहीत.');
       setUploadStatus(`${parsedRows.length.toLocaleString('en-IN')} CSV rows वाचल्या · D1 जुना data तपासत आहे...`);
       const csvTimestamp = new Date().toISOString();
@@ -601,11 +602,59 @@ export const NiftyOptionsScannerView: React.FC = () => {
       const duplicateCount = parsedAll.length - parsedByContract.size;
       const parsed = Array.from(parsedByContract.values());
       const expiredCount = parsed.filter(row => !isEligiblePositionalExpiry(row.expiry)).length;
-      const eligibleParsed = parsed.filter(row => isEligiblePositionalExpiry(row.expiry));
+      let eligibleParsed = parsed.filter(row => isEligiblePositionalExpiry(row.expiry));
       if (!eligibleParsed.length) throw new Error('या CSV मध्ये positional scanner साठी eligible expiry नाही. Expiry किमान 7 दिवस पुढे असावी.');
 
       // One D1 history read supplies both current contracts and daily snapshots.
       const cloudHistory = normalizeDailySnapshots(await loadNiftyOptionsHistory<DailySnapshot>());
+      const previewPairs = new Map<string, { ce: boolean; pe: boolean }>();
+      for (const row of eligibleParsed) {
+        const key = row.expiry + '|' + row.strike;
+        const pair = previewPairs.get(key) || { ce: false, pe: false };
+        if (row.type === 'CE') pair.ce = true; else pair.pe = true;
+        previewPairs.set(key, pair);
+      }
+      const previewSummary = [
+        'CSV Import Preview',
+        'File: ' + file.name,
+        'Valid contracts: ' + eligibleParsed.length,
+        'Expiry dates: ' + Array.from(new Set(eligibleParsed.map(row => row.expiry))).sort().join(', '),
+        'CE / PE contracts: ' + eligibleParsed.filter(row => row.type === 'CE').length + ' / ' + eligibleParsed.filter(row => row.type === 'PE').length,
+        'Paired strikes: ' + Array.from(previewPairs.values()).filter(pair => pair.ce && pair.pe).length,
+        'Unpaired CE / PE: ' + Array.from(previewPairs.values()).filter(pair => !pair.ce).length + ' / ' + Array.from(previewPairs.values()).filter(pair => !pair.pe).length,
+        'Duplicate rows inside file: ' + duplicateCount,
+        'Expired / ineligible rows skipped: ' + expiredCount,
+        'Proceed with this CSV?'
+      ].join('\n');
+      if (!window.confirm(previewSummary)) {
+        setUploadStatus('Import preview cancelled. कोणताही data save केलेला नाही.');
+        return;
+      }
+      const indiaDateForDuplicates = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+      const existingTodayKeys = new Set(cloudHistory
+        .filter(snapshot => snapshot.date === indiaDateForDuplicates && snapshot.source === 'CSV IMPORT')
+        .flatMap(snapshot => (snapshot.rows || []).map(row => (row.expiry || snapshot.expiry || '') + '|' + row.strike + '|' + row.type)));
+      const existingMatches = eligibleParsed.filter(row => existingTodayKeys.has(row.expiry + '|' + row.strike + '|' + row.type)).length;
+      if (existingMatches) {
+        const policy = window.prompt(
+          existingMatches + ' contracts already exist for today. Type SKIP to keep existing values, REPLACE to use this CSV, or CANCEL to stop.',
+          'REPLACE'
+        );
+        const normalizedPolicy = (policy || '').trim().toUpperCase();
+        if (normalizedPolicy === 'CANCEL' || !normalizedPolicy) {
+          setUploadStatus('Duplicate handling cancelled. कोणताही data save केलेला नाही.');
+          return;
+        }
+        if (normalizedPolicy === 'SKIP') {
+          eligibleParsed = eligibleParsed.filter(row => !existingTodayKeys.has(row.expiry + '|' + row.strike + '|' + row.type));
+          if (!eligibleParsed.length) {
+            setUploadStatus('सर्व contracts आधीच आजच्या history मध्ये आहेत; SKIP मुळे नवीन data save झाला नाही.');
+            return;
+          }
+        } else if (normalizedPolicy !== 'REPLACE') {
+          throw new Error('Duplicate choice चुकीचा आहे. SKIP, REPLACE किंवा CANCEL टाइप करा.');
+        }
+      }
       const latestByExpiry = new Map<string, DailySnapshot>();
       for (const snapshot of cloudHistory) {
         if (snapshot.source !== 'CSV IMPORT') continue;
@@ -839,6 +888,51 @@ export const NiftyOptionsScannerView: React.FC = () => {
     URL.revokeObjectURL(url);
   };
 
+  const exportScannerBackup = () => {
+    const payload = {
+      format: 'moti-nifty-options-backup',
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      snapshots: history
+    };
+    const url = URL.createObjectURL(new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'moti-nifty-options-backup-' + localDateKey() + '.json';
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const restoreScannerBackup = async (file?: File) => {
+    if (!file) return;
+    setLoading(true);
+    setError('');
+    try {
+      const parsed: unknown = JSON.parse(await file.text());
+      if (!parsed || typeof parsed !== 'object' || (parsed as { format?: string }).format !== 'moti-nifty-options-backup' || !Array.isArray((parsed as { snapshots?: unknown }).snapshots)) {
+        throw new Error('हा MOTI NIFTY backup JSON नाही.');
+      }
+      const imported = normalizeDailySnapshots((parsed as { snapshots: unknown[] }).snapshots);
+      if (!imported.length) throw new Error('Backup मध्ये valid option-chain history नाही.');
+      const byKey = new Map<string, DailySnapshot>();
+      for (const snapshot of [...history, ...imported]) {
+        const expiry = String(snapshot.expiry || snapshot.rows?.[0]?.expiry || '');
+        if (!snapshot.date || !expiry || !snapshot.rows.length) continue;
+        byKey.set(snapshot.date + '|' + expiry, { ...snapshot, expiry, source: 'CSV IMPORT' });
+      }
+      const merged = Array.from(byKey.values()).sort((a, b) => a.date.localeCompare(b.date) || String(a.expiry).localeCompare(String(b.expiry)));
+      for (const snapshot of imported) await saveNiftyOptionsSnapshot(snapshot);
+      setHistory(merged);
+      localStorage.setItem(HISTORY_KEY, JSON.stringify(merged));
+      setMessage(imported.length + ' backup snapshots restore केले.');
+      window.dispatchEvent(new Event('moti-nifty-options-updated'));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Backup restore अयशस्वी.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const clearData = () => {
     if (window.confirm('Saved NIFTY option-chain data delete करायचा?')) {
       void (async () => { try { await deleteNiftyOptionsHistory(); setRows([]); setHistory([]); localStorage.removeItem(STORAGE_KEY); localStorage.removeItem(HISTORY_KEY); setMessage('Option-chain data clear केला.'); } catch (e) { setError(e instanceof Error ? e.message : 'Cloud delete failed.'); } })();
@@ -966,7 +1060,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
             <p className="mt-2 text-[10px] text-slate-500">Partial CSV असल्यास आधीचे न आलेले contracts जतन केले आहेत. Snapshot CSV upload वेळेचा आहे; live data नाही.</p>
           </div>}
           {error && <p role="alert" className="mt-2 break-words rounded-lg border border-rose-400/20 bg-rose-400/5 p-3 text-xs text-rose-200">{error}</p>}
-          <details className="mt-3 text-xs text-slate-400"><summary className="cursor-pointer font-semibold">अधिक पर्याय (गरज असल्यास)</summary><div className="mt-2 flex flex-wrap gap-2"><button onClick={downloadTemplate} className="inline-flex items-center gap-2 rounded-xl border border-slate-600 px-3 py-2 text-xs font-bold text-slate-200 hover:bg-white/5"><Download className="h-4 w-4" /> नमुना CSV</button><button onClick={downloadSelectedExpiryCsv} disabled={!chain.length} className="inline-flex items-center gap-2 rounded-xl border border-cyan-300/30 px-3 py-2 text-xs font-bold text-cyan-100 hover:bg-cyan-300/10 disabled:cursor-not-allowed disabled:opacity-40"><Download className="h-4 w-4" /> निवडलेला data export</button></div><p className="mt-2">NIFTY Spot स्वतः भरणे आवश्यक नाही. CSV मधून Spot मिळाला नाही तरच भरा.</p></details>
+          <details className="mt-3 text-xs text-slate-400"><summary className="cursor-pointer font-semibold">अधिक पर्याय · CSV Column Mapping</summary><div className="mt-2 rounded-lg border border-slate-700 p-3"><p className="mb-2 leading-5">CSV header नावे वेगळी असल्यास column नाव येथे लिहा. रिकामे ठेवल्यास auto-detection वापरले जाईल. Standard NSE duplicate CE/PE headers साठी mapping रिकामे ठेवा.</p><div className="grid grid-cols-1 gap-2 sm:grid-cols-2">{([{key:'expiry',label:'Expiry',hint:'Expiry Date'},{key:'strike',label:'Strike',hint:'Strike Price'},{key:'type',label:'Option Type',hint:'Option Type'},{key:'ltp',label:'LTP',hint:'Last Price'},{key:'oi',label:'OI',hint:'Open Interest'},{key:'changeOi',label:'Change OI',hint:'Change in OI'},{key:'volume',label:'Volume',hint:'Volume'},{key:'spot',label:'Spot (optional)',hint:'Underlying Value'},{key:'iv',label:'IV (optional)',hint:'Implied Volatility'},{key:'bid',label:'Bid (optional)',hint:'Bid Price'},{key:'ask',label:'Ask (optional)',hint:'Ask Price'}] as const).map(field => <label key={field.key} className="flex flex-col gap-1"><span className="text-[10px] font-semibold text-slate-300">{field.label}</span><input value={csvColumnMapping[field.key] || ''} onChange={e => setCsvColumnMapping(current => ({...current,[field.key]:e.target.value || undefined}))} placeholder={field.hint} className="rounded-lg border border-slate-600 bg-[#080f1b] px-2 py-2 text-xs text-white placeholder:text-slate-600"/></label>)}</div><button type="button" onClick={() => setCsvColumnMapping({})} className="mt-2 rounded-lg border border-slate-600 px-3 py-2 text-[10px] font-bold text-slate-200">Reset auto-detection</button></div><div className="mt-2 flex flex-wrap gap-2"><button onClick={downloadTemplate} className="inline-flex items-center gap-2 rounded-xl border border-slate-600 px-3 py-2 text-xs font-bold text-slate-200 hover:bg-white/5"><Download className="h-4 w-4" /> नमुना CSV</button><button onClick={downloadSelectedExpiryCsv} disabled={!chain.length} className="inline-flex items-center gap-2 rounded-xl border border-cyan-300/30 px-3 py-2 text-xs font-bold text-cyan-100 hover:bg-cyan-300/10 disabled:cursor-not-allowed disabled:opacity-40"><Download className="h-4 w-4" /> निवडलेला data export</button></div><p className="mt-2">NIFTY Spot स्वतः भरणे आवश्यक नाही. CSV मधून Spot मिळाला नाही तरच भरा.</p></details>
         </div>
       </div>
     </div>
@@ -1227,6 +1321,28 @@ export const NiftyOptionsScannerView: React.FC = () => {
 
 
     
+
+    <section className="rounded-2xl border border-slate-700/70 bg-[#0d1527] p-4 sm:p-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div><h2 className="text-sm font-bold text-white">Upload History & Data Backup</h2><p className="mt-1 text-[11px] text-slate-400">CSV uploads ची expiry-wise history; backup JSON मध्ये export / restore करता येईल.</p></div>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" onClick={exportScannerBackup} disabled={!history.length || loading} className="rounded-lg border border-cyan-300/40 px-3 py-2 text-xs font-bold text-cyan-200 disabled:opacity-40">Download Backup JSON</button>
+          <label className="cursor-pointer rounded-lg border border-violet-300/40 px-3 py-2 text-xs font-bold text-violet-200 hover:bg-violet-300/10">Restore Backup<input type="file" accept=".json,application/json" className="hidden" disabled={loading} onChange={e => { void restoreScannerBackup(e.target.files?.[0]); e.currentTarget.value = ''; }} /></label>
+        </div>
+      </div>
+      <div className="mt-3 overflow-x-auto">
+        <table className="w-full min-w-[520px] text-left text-xs">
+          <thead className="text-[10px] uppercase text-slate-400"><tr><th className="p-2">Trade date</th><th className="p-2">Expiry</th><th className="p-2">Contracts</th><th className="p-2">Spot</th><th className="p-2">Snapshot quality</th></tr></thead>
+          <tbody className="divide-y divide-slate-700/70">
+            {[...history].sort((a,b) => b.date.localeCompare(a.date) || String(a.expiry || '').localeCompare(String(b.expiry || ''))).map((snapshot, index) => <tr key={snapshot.date + '-' + snapshot.expiry + '-' + index}>
+              <td className="p-2 text-slate-200">{snapshot.date}</td><td className="p-2 text-slate-200">{snapshot.expiry || snapshot.rows?.[0]?.expiry || '—'}</td><td className="p-2 text-slate-200">{fmt(snapshot.rows.length)}</td><td className="p-2 text-slate-200">{snapshot.spot > 0 ? '₹' + fmt(snapshot.spot) : '—'}</td><td className="p-2"><span className={snapshot.mixedUploads ? 'text-amber-200' : 'text-emerald-200'}>{snapshot.mixedUploads ? 'Mixed / partial upload' : 'Saved snapshot'}</span></td>
+            </tr>)}
+            {!history.length && <tr><td colSpan={5} className="p-3 text-slate-500">अजून upload history उपलब्ध नाही.</td></tr>}
+          </tbody>
+        </table>
+      </div>
+      <p className="mt-2 text-[10px] text-slate-500">Restore करताना existing history delete होत नाही; date + expiry नुसार snapshots merge होतात. हा backup फक्त NIFTY option-chain snapshots साठी आहे.</p>
+    </section>
 
     <div className="flex items-center justify-between text-[10px] text-slate-500"><span><CalendarClock className="mr-1 inline h-3 w-3" /> CSV EOD chain · Daily snapshots archived in D1 for NIFTY SNAPSHOT</span><button onClick={clearData} className="underline hover:text-white">Clear option data</button></div>
   </div>;
