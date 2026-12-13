@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { calculateMaxPainLevels, calculateDailyOiComparison } from '../utils/niftyOptionsAnalytics';
-import { parseCsv, type OptionRow } from '../utils/niftyOptionsParser';
+import { parseCsv, type OptionRow, type CsvColumnMapping } from '../utils/niftyOptionsParser';
 import { localDateKey, today, getExpiryBucket, isEligiblePositionalExpiry, hasMixedCsvSnapshots, estimateDailyTheta, CSV_SNAPSHOT_MIX_MAX_AGE_MS, expiryDaysAway, normalCdf } from '../utils/niftyOptionsCalculations';
 import { number } from '../utils/niftyOptionsCsv';
 import { loadScannerData, deleteNiftyOptionsHistory, loadNiftyOptionsHistory, saveNiftyOptionsSnapshot } from '../services/cloudScannerStorage';
@@ -33,6 +33,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
   });
   const [message, setMessage] = useState('');
   const [manualSpot, setManualSpot] = useState('');
+  const [csvColumnMapping, setCsvColumnMapping] = useState<CsvColumnMapping>({});
   const [history, setHistory] = useState<DailySnapshot[]>(() => { try { const saved: unknown = JSON.parse(localStorage.getItem(HISTORY_KEY) || '[]'); return normalizeDailySnapshots(saved); } catch { return []; } });
   const [todayKey, setTodayKey] = useState(localDateKey);
   useEffect(() => {
@@ -590,7 +591,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
       const suppliedSpot = Number(manualSpot.replace(/[,₹\s]/g, ''));
       if (manualSpot.trim() && (!Number.isFinite(suppliedSpot) || suppliedSpot <= 0)) throw new Error('NIFTY Spot योग्य आकड्यात भरा.');
       const fileText = await file.text();
-      const parsedRows = parseCsv(fileText, file.name, suppliedSpot);
+      const parsedRows = parseCsv(fileText, file.name, suppliedSpot, csvColumnMapping);
       if (!parsedRows.length) throw new Error('वाचता येणाऱ्या NIFTY option rows सापडल्या नाहीत.');
       setUploadStatus(`${parsedRows.length.toLocaleString('en-IN')} CSV rows वाचल्या · D1 जुना data तपासत आहे...`);
       const csvTimestamp = new Date().toISOString();
@@ -1059,7 +1060,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
             <p className="mt-2 text-[10px] text-slate-500">Partial CSV असल्यास आधीचे न आलेले contracts जतन केले आहेत. Snapshot CSV upload वेळेचा आहे; live data नाही.</p>
           </div>}
           {error && <p role="alert" className="mt-2 break-words rounded-lg border border-rose-400/20 bg-rose-400/5 p-3 text-xs text-rose-200">{error}</p>}
-          <details className="mt-3 text-xs text-slate-400"><summary className="cursor-pointer font-semibold">अधिक पर्याय (गरज असल्यास)</summary><div className="mt-2 flex flex-wrap gap-2"><button onClick={downloadTemplate} className="inline-flex items-center gap-2 rounded-xl border border-slate-600 px-3 py-2 text-xs font-bold text-slate-200 hover:bg-white/5"><Download className="h-4 w-4" /> नमुना CSV</button><button onClick={downloadSelectedExpiryCsv} disabled={!chain.length} className="inline-flex items-center gap-2 rounded-xl border border-cyan-300/30 px-3 py-2 text-xs font-bold text-cyan-100 hover:bg-cyan-300/10 disabled:cursor-not-allowed disabled:opacity-40"><Download className="h-4 w-4" /> निवडलेला data export</button></div><p className="mt-2">NIFTY Spot स्वतः भरणे आवश्यक नाही. CSV मधून Spot मिळाला नाही तरच भरा.</p></details>
+          <details className="mt-3 text-xs text-slate-400"><summary className="cursor-pointer font-semibold">अधिक पर्याय · CSV Column Mapping</summary><div className="mt-2 rounded-lg border border-slate-700 p-3"><p className="mb-2 leading-5">CSV header नावे वेगळी असल्यास column नाव येथे लिहा. रिकामे ठेवल्यास auto-detection वापरले जाईल. Standard NSE duplicate CE/PE headers साठी mapping रिकामे ठेवा.</p><div className="grid grid-cols-1 gap-2 sm:grid-cols-2">{([{key:'expiry',label:'Expiry',hint:'Expiry Date'},{key:'strike',label:'Strike',hint:'Strike Price'},{key:'type',label:'Option Type',hint:'Option Type'},{key:'ltp',label:'LTP',hint:'Last Price'},{key:'oi',label:'OI',hint:'Open Interest'},{key:'changeOi',label:'Change OI',hint:'Change in OI'},{key:'volume',label:'Volume',hint:'Volume'},{key:'spot',label:'Spot (optional)',hint:'Underlying Value'},{key:'iv',label:'IV (optional)',hint:'Implied Volatility'},{key:'bid',label:'Bid (optional)',hint:'Bid Price'},{key:'ask',label:'Ask (optional)',hint:'Ask Price'}] as const).map(field => <label key={field.key} className="flex flex-col gap-1"><span className="text-[10px] font-semibold text-slate-300">{field.label}</span><input value={csvColumnMapping[field.key] || ''} onChange={e => setCsvColumnMapping(current => ({...current,[field.key]:e.target.value || undefined}))} placeholder={field.hint} className="rounded-lg border border-slate-600 bg-[#080f1b] px-2 py-2 text-xs text-white placeholder:text-slate-600"/></label>)}</div><button type="button" onClick={() => setCsvColumnMapping({})} className="mt-2 rounded-lg border border-slate-600 px-3 py-2 text-[10px] font-bold text-slate-200">Reset auto-detection</button></div><div className="mt-2 flex flex-wrap gap-2"><button onClick={downloadTemplate} className="inline-flex items-center gap-2 rounded-xl border border-slate-600 px-3 py-2 text-xs font-bold text-slate-200 hover:bg-white/5"><Download className="h-4 w-4" /> नमुना CSV</button><button onClick={downloadSelectedExpiryCsv} disabled={!chain.length} className="inline-flex items-center gap-2 rounded-xl border border-cyan-300/30 px-3 py-2 text-xs font-bold text-cyan-100 hover:bg-cyan-300/10 disabled:cursor-not-allowed disabled:opacity-40"><Download className="h-4 w-4" /> निवडलेला data export</button></div><p className="mt-2">NIFTY Spot स्वतः भरणे आवश्यक नाही. CSV मधून Spot मिळाला नाही तरच भरा.</p></details>
         </div>
       </div>
     </div>
