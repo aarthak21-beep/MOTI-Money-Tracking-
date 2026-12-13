@@ -34,6 +34,10 @@ export const NiftyOptionsScannerView: React.FC = () => {
   const [message, setMessage] = useState('');
   const [manualSpot, setManualSpot] = useState('');
   const [csvColumnMapping, setCsvColumnMapping] = useState<CsvColumnMapping>({});
+  const [defaultDuplicatePolicy, setDefaultDuplicatePolicy] = useState<'ask' | 'skip' | 'replace'>(() => {
+    const saved = localStorage.getItem('moti_nifty_default_duplicate_policy');
+    return saved === 'skip' || saved === 'replace' ? saved : 'ask';
+  });
   const [history, setHistory] = useState<DailySnapshot[]>(() => { try { const saved: unknown = JSON.parse(localStorage.getItem(HISTORY_KEY) || '[]'); return normalizeDailySnapshots(saved); } catch { return []; } });
   const [todayKey, setTodayKey] = useState(localDateKey);
   useEffect(() => {
@@ -636,10 +640,12 @@ export const NiftyOptionsScannerView: React.FC = () => {
         .flatMap(snapshot => (snapshot.rows || []).map(row => (row.expiry || snapshot.expiry || '') + '|' + row.strike + '|' + row.type)));
       const existingMatches = eligibleParsed.filter(row => existingTodayKeys.has(row.expiry + '|' + row.strike + '|' + row.type)).length;
       if (existingMatches) {
-        const policy = window.prompt(
-          existingMatches + ' contracts already exist for today. Type SKIP to keep existing values, REPLACE to use this CSV, or CANCEL to stop.',
-          'REPLACE'
-        );
+        const policy = defaultDuplicatePolicy === 'ask'
+          ? window.prompt(
+              existingMatches + ' contracts already exist for today. Type SKIP to keep existing values, REPLACE to use this CSV, or CANCEL to stop.',
+              'REPLACE'
+            )
+          : defaultDuplicatePolicy.toUpperCase();
         const normalizedPolicy = (policy || '').trim().toUpperCase();
         if (normalizedPolicy === 'CANCEL' || !normalizedPolicy) {
           setUploadStatus('Duplicate handling cancelled. कोणताही data save केलेला नाही.');
@@ -1367,6 +1373,22 @@ export const NiftyOptionsScannerView: React.FC = () => {
 
 
     
+
+    <section className="rounded-2xl border border-slate-700/70 bg-[#0d1527] p-4 sm:p-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div><h2 className="text-sm font-bold text-white">NIFTY Scanner Preferences</h2><p className="mt-1 text-[11px] text-slate-400">CSV duplicate contracts साठी default वर्तन निवडा. ही preference या browser मध्ये जतन होते.</p></div>
+        <div className="flex flex-wrap items-center gap-2">
+          <label htmlName="duplicate-policy" className="text-xs text-slate-300">Duplicate handling</label>
+          <select id="duplicate-policy" value={defaultDuplicatePolicy} onChange={e => {
+            const next = e.target.value as 'ask' | 'skip' | 'replace';
+            setDefaultDuplicatePolicy(next);
+            localStorage.setItem('moti_nifty_default_duplicate_policy', next);
+          }} className="rounded-lg border border-slate-600 bg-[#080f1b] px-3 py-2 text-xs text-white">
+            <option value="ask">Ask every time</option><option value="skip">Always skip existing</option><option value="replace">Always replace existing</option>
+          </select>
+        </div>
+      </div>
+    </section>
 
     <section className="rounded-2xl border border-slate-700/70 bg-[#0d1527] p-4 sm:p-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
