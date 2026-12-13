@@ -88,7 +88,7 @@ const parseNseOptionChain = (text: string, filename: string, fallbackSpot = 0): 
   const spotSource = fallbackSpot > 0 ? 'MANUAL INPUT' : 'ESTIMATED';
   return raw.flatMap(x => x.rows.map(r => ({ ...r, spot, spotSource })));
 };
-const parseCsv = (text: string, filename = '', fallbackSpot = 0): OptionRow[] => {
+export type CsvColumnMapping = Partial<Record<'expiry' | 'strike' | 'type' | 'ltp' | 'oi' | 'changeOi' | 'volume' | 'spot' | 'iv' | 'bid' | 'ask', string>>;\n\nconst parseCsv = (text: string, filename = '', fallbackSpot = 0, mapping: CsvColumnMapping = {}): OptionRow[] => {
   const lines = csvLines(text);
   if (lines.length < 2) throw new Error('CSV मध्ये option rows नाहीत.');
   // Auto-detect a header row within the first 25 lines (NSE exports often
