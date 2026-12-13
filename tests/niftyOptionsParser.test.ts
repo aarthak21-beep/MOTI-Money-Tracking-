@@ -38,3 +38,15 @@ test('detects option headers after title and metadata rows', () => {
   assert.equal(rows.length, 1);
   assert.equal(rows[0].strike, 26000);
 });
+
+test('supports explicit column mapping for non-standard CSV headers', () => {
+  const csv = 'Expiry Date,Strike Price,Right,Last Traded Price,Open Interest,OI Delta,Traded Qty,Index Spot\\n2026-12-29,26000,CE,120,100000,-5000,25000,25950';
+  const rows = parseCsv(csv, 'custom.csv', 0, {
+    expiry: 'Expiry Date', strike: 'Strike Price', type: 'Right', ltp: 'Last Traded Price',
+    oi: 'Open Interest', changeOi: 'OI Delta', volume: 'Traded Qty', spot: 'Index Spot'
+  });
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].strike, 26000);
+  assert.equal(rows[0].changeOi, -5000);
+  assert.equal(rows[0].spot, 25950);
+});
