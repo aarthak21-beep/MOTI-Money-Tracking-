@@ -624,7 +624,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
         'Duplicate rows inside file: ' + duplicateCount,
         'Expired / ineligible rows skipped: ' + expiredCount,
         'Proceed with this CSV?'
-      ].join('\\n');
+      ].join('\n');
       if (!window.confirm(previewSummary)) {
         setUploadStatus('Import preview cancelled. कोणताही data save केलेला नाही.');
         return;
