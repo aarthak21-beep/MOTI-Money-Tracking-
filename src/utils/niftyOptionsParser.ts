@@ -100,7 +100,7 @@ const parseCsv = (text: string, filename = '', fallbackSpot = 0): OptionRow[] =>
     const exp = parseDate(c[expiry] || '');
     const rawIndexName = indexColumn >= 0 ? c[indexColumn] : spot >= 0 && !hasNumericCell(c[spot]) ? c[spot] : '';
     const indexName = String(rawIndexName || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
-    if (indexName && !(indexName === 'NIFTY' || indexName === 'NIFTY50' || indexName.startsWith('NIFTY'))) return [];
+    if (indexName && !(indexName === 'NIFTY' || indexName === 'NIFTY50' || (indexName.startsWith('NIFTY') && !indexName.includes('BANK')))) return [];
     const rawType = (c[type] || '').trim().toUpperCase();
     const optType = rawType.includes('CE') || rawType === 'CALL' ? 'CE' : rawType.includes('PE') || rawType === 'PUT' ? 'PE' : '';
     const row: OptionRow = {
