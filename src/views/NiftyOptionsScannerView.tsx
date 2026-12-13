@@ -772,6 +772,30 @@ export const NiftyOptionsScannerView: React.FC = () => {
     URL.revokeObjectURL(url);
   };
 
+  const exportAllHistoryCsv = () => {
+    if (!history.length) return;
+    const headers = ['TradeDate','Expiry','Strike','OptionType','LTP','OI','ChangeOI','Volume','IV','BidPrice','AskPrice','Spot','SpotSource','SnapshotSource','MixedUploads'];
+    const records = history.flatMap(snapshot => (snapshot.rows || []).map(row => [
+      snapshot.date, row.expiry || snapshot.expiry || '', row.strike, row.type,
+      row.dataQuality?.ltp === false ? '' : row.ltp,
+      row.dataQuality?.oi === false ? '' : row.oi,
+      row.dataQuality?.changeOi === false ? '' : row.changeOi ?? '',
+      row.dataQuality?.volume === false ? '' : row.volume ?? '',
+      row.iv ?? '', row.bid ?? '', row.ask ?? '', snapshot.spot ?? '',
+      row.spotSource || snapshot.spotSource || '', snapshot.source || '', snapshot.mixedUploads ? 'YES' : 'NO'
+    ]));
+    const csv = [headers, ...records].map(line => line.map(value => {
+      const cell = String(value ?? '');
+      return /[",\\r\\n]/.test(cell) ? '"' + cell.replace(/"/g, '""') + '"' : cell;
+    }).join(',')).join('\\r\\n');
+    const url = URL.createObjectURL(new Blob(['\\uFEFF' + csv], { type: 'text/csv;charset=utf-8' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'moti-nifty-full-upload-history.csv';
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
   const downloadSelectedExpiryExcel = () => {
     if (!chain.length || !selectedExpiry) return;
     const escapeHtml = (value: unknown) => String(value ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -1348,7 +1372,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div><h2 className="text-sm font-bold text-white">Upload History & Data Backup</h2><p className="mt-1 text-[11px] text-slate-400">CSV uploads ची expiry-wise history; backup JSON मध्ये export / restore करता येईल.</p></div>
         <div className="flex flex-wrap gap-2">
-          <button type="button" onClick={exportScannerBackup} disabled={!history.length || loading} className="rounded-lg border border-cyan-300/40 px-3 py-2 text-xs font-bold text-cyan-200 disabled:opacity-40">Download Backup JSON</button>
+          <button type="button" onClick={exportScannerBackup} disabled={!history.length || loading} className="rounded-lg border border-cyan-300/40 px-3 py-2 text-xs font-bold text-cyan-200 disabled:opacity-40">Download Backup JSON</button><button type="button" onClick={exportAllHistoryCsv} disabled={!history.length || loading} className="rounded-lg border border-emerald-300/40 px-3 py-2 text-xs font-bold text-emerald-200 disabled:opacity-40">Export Full History CSV</button>
           <label className="cursor-pointer rounded-lg border border-violet-300/40 px-3 py-2 text-xs font-bold text-violet-200 hover:bg-violet-300/10">Restore Backup<input type="file" accept=".json,application/json" className="hidden" disabled={loading} onChange={e => { void restoreScannerBackup(e.target.files?.[0]); e.currentTarget.value = ''; }} /></label>
         </div>
       </div>
