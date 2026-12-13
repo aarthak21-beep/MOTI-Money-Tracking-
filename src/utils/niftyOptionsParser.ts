@@ -49,7 +49,7 @@ const parseNseOptionChain = (text: string, filename: string, fallbackSpot = 0): 
       ? (expiryIndex >= 0 ? (parseDate(c[expiryIndex] || '') || defaultExpiry) : defaultExpiry)
       : parseDate(c[expiryIndex] || '') || defaultExpiry;
     if (!(strike > 0) || !expiry) continue;
-    if (indexIndex >= 0) { const indexName = String(c[indexIndex] || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); if (indexName && !['NIFTY', 'NIFTY50'].includes(indexName)) continue; }
+    if (indexIndex >= 0) { const indexName = String(c[indexIndex] || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); if (indexName && !(indexName === 'NIFTY' || indexName === 'NIFTY50' || indexName.startsWith('NIFTY'))) continue; }
     const ceLtp = number(c[ceLtpIndex]);
     const peLtp = number(c[peLtpIndex]);
     const ceHasData = [oiIndexes[0], changeOiIndexes[0], volumeIndexes[0], ivIndexes[0], ceLtpIndex, bidIndexes[0], askIndexes[0]].some(index => index != null && index >= 0 && hasNumericCell(c[index]));
@@ -98,7 +98,7 @@ const parseCsv = (text: string, filename = '', fallbackSpot = 0): OptionRow[] =>
     const c = splitCsvLine(line);
     const exp = parseDate(c[expiry] || '');
     const indexName = indexColumn >= 0 ? String(c[indexColumn] || '').toUpperCase().replace(/[^A-Z0-9]/g, '') : '';
-    if (indexName && !['NIFTY', 'NIFTY50'].includes(indexName)) return [];
+    if (indexName && !(indexName === 'NIFTY' || indexName === 'NIFTY50' || indexName.startsWith('NIFTY'))) return [];
     const rawType = (c[type] || '').trim().toUpperCase();
     const optType = rawType.includes('CE') || rawType === 'CALL' ? 'CE' : rawType.includes('PE') || rawType === 'PUT' ? 'PE' : '';
     const row: OptionRow = {
