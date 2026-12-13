@@ -15,7 +15,21 @@ const estimateSpot = (samples: Array<{ strike: number; ce: number; pe: number }>
 const parseNseOptionChain = (text: string, filename: string, fallbackSpot = 0): OptionRow[] => {
   const lines = csvLines(text);
   if (lines.length < 3) throw new Error('NSE Option Chain CSV मध्ये पुरेशा rows नाहीत.');
-  const headers = splitCsvLine(lines[1]).map(normalize);
+  // MotiQuant-style NSE exports may contain one or more title / metadata rows.
+  // Detect the actual header row instead of assuming it is always physical row 2.
+  let headerLineIndex = -1;
+  let bestHeaderScore = -1;
+  for (let i = 0; i < Math.min(lines.length, 25); i++) {
+    const candidate = splitCsvLine(lines[i]).map(normalize);
+    const hasStrike = candidate.some(h => ['strike', 'strikeprice', 'strikepr'].includes(h));
+    const hasOptionFields = candidate.some(h => ['oi', 'openinterest'].includes(h))
+      && candidate.some(h => ['ltp', 'lastprice', 'lasttradedprice'].includes(h));
+    if (!hasStrike || !hasOptionFields) continue;
+    const score = candidate.filter(h => ['oi', 'openinterest', 'ltp', 'lastprice', 'volume', 'iv', 'chnginoi', 'changeinoi'].includes(h)).length;
+    if (score > bestHeaderScore) { bestHeaderScore = score; headerLineIndex = i; }
+  }
+  if (headerLineIndex < 0) headerLineIndex = 1;
+  const headers = splitCsvLine(lines[headerLineIndex]).map(normalize);
   const strikeIndex = headers.indexOf('strike');
   const expiryIndex = headers.findIndex(h => h === 'expirydate' || h === 'expiry');
   const selectedStrike = strikeFromFilename(filename);
@@ -41,7 +55,7 @@ const parseNseOptionChain = (text: string, filename: string, fallbackSpot = 0): 
   }
   const defaultExpiry = expiryFromFilename(filename);
   const raw: Array<{ strike: number; expiry: string; ce: number; pe: number; rows: OptionRow[] }> = [];
-  for (const line of lines.slice(2)) {
+  for (const line of lines.slice(headerLineIndex + 1)) {
     const c = splitCsvLine(line);
     const strike = fullChain ? number(c[strikeIndex]) : selectedStrike;
     const expiry = fullChain
@@ -77,7 +91,18 @@ const parseNseOptionChain = (text: string, filename: string, fallbackSpot = 0): 
 const parseCsv = (text: string, filename = '', fallbackSpot = 0): OptionRow[] => {
   const lines = csvLines(text);
   if (lines.length < 2) throw new Error('CSV मध्ये option rows नाहीत.');
-  const headers = splitCsvLine(lines[0]).map(normalize);
+  // Auto-detect a header row within the first 25 lines (NSE exports often
+  // prepend the index name, spot, or report title above the actual columns).
+  let headerLineIndex = -1;
+  for (let i = 0; i < Math.min(lines.length, 25); i++) {
+    const candidate = splitCsvLine(lines[i]).map(normalize);
+    const hasStrike = candidate.some(h => ['strike', 'strikeprice', 'strikepr'].includes(h));
+    const hasType = candidate.some(h => ['optiontype', 'type', 'cepe', 'instrumenttype', 'right'].includes(h));
+    const hasPriceOrOi = candidate.some(h => ['ltp', 'lastprice', 'lasttradedprice', 'oi', 'openinterest', 'openint'].includes(h));
+    if (hasStrike && hasType && hasPriceOrOi) { headerLineIndex = i; break; }
+  }
+  if (headerLineIndex < 0) headerLineIndex = 0;
+  const headers = splitCsvLine(lines[headerLineIndex]).map(normalize);
   const find = (...keys: string[]) => headers.findIndex(h => keys.includes(h));
   const expiry = find('expiry', 'expirydate', 'expdate');
   const strike = find('strike', 'strikeprice', 'strikepr');
@@ -91,7 +116,7 @@ const parseCsv = (text: string, filename = '', fallbackSpot = 0): OptionRow[] =>
   const ask = find('askprice', 'ask');
   const spot = find('underlyingvalue', 'underlyingprice', 'spot', 'indexvalue', 'underlying');
   if ([expiry, strike, type, ltp, oi, coi, volume].some(i => i < 0) || (spot < 0 && !(fallbackSpot > 0))) return parseNseOptionChain(text, filename, fallbackSpot);
-  const parsed = lines.slice(1).flatMap(line => {
+  const parsed = lines.slice(headerLineIndex + 1).flatMap(line => {
     const c = splitCsvLine(line);
     const exp = parseDate(c[expiry] || '');
     const rawType = (c[type] || '').trim().toUpperCase();
