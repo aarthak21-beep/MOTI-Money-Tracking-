@@ -49,7 +49,7 @@ const parseNseOptionChain = (text: string, filename: string, fallbackSpot = 0): 
       ? (expiryIndex >= 0 ? (parseDate(c[expiryIndex] || '') || defaultExpiry) : defaultExpiry)
       : parseDate(c[expiryIndex] || '') || defaultExpiry;
     if (!(strike > 0) || !expiry) continue;
-    if (indexIndex >= 0) { const indexName = String(c[indexIndex] || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); if (indexName && !(indexName === 'NIFTY' || indexName === 'NIFTY50' || indexName.startsWith('NIFTY'))) continue; }
+    if (indexIndex >= 0) { const indexName = String(c[indexIndex] || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); if (indexName && !(indexName === 'NIFTY' || indexName === 'NIFTY50' || (indexName.startsWith('NIFTY') && !indexName.includes('BANK')))) continue; }
     const ceLtp = number(c[ceLtpIndex]);
     const peLtp = number(c[peLtpIndex]);
     const ceHasData = [oiIndexes[0], changeOiIndexes[0], volumeIndexes[0], ivIndexes[0], ceLtpIndex, bidIndexes[0], askIndexes[0]].some(index => index != null && index >= 0 && hasNumericCell(c[index]));
@@ -77,6 +77,7 @@ const parseNseOptionChain = (text: string, filename: string, fallbackSpot = 0): 
   return raw.flatMap(x => x.rows.map(r => ({ ...r, spot, spotSource })));
 };
 const parseCsv = (text: string, filename = '', fallbackSpot = 0): OptionRow[] => {
+  if (/BANK[\\s_-]?NIFTY/i.test(filename)) throw new Error('हा BANKNIFTY CSV आहे. फक्त NIFTY 50 Option Chain CSV upload करा.');
   const lines = csvLines(text);
   if (lines.length < 2) throw new Error('CSV मध्ये option rows नाहीत.');
   const headers = splitCsvLine(lines[0]).map(normalize);
@@ -97,7 +98,8 @@ const parseCsv = (text: string, filename = '', fallbackSpot = 0): OptionRow[] =>
   const parsed = lines.slice(1).flatMap(line => {
     const c = splitCsvLine(line);
     const exp = parseDate(c[expiry] || '');
-    const indexName = indexColumn >= 0 ? String(c[indexColumn] || '').toUpperCase().replace(/[^A-Z0-9]/g, '') : '';
+    const rawIndexName = indexColumn >= 0 ? c[indexColumn] : spot >= 0 && !hasNumericCell(c[spot]) ? c[spot] : '';
+    const indexName = String(rawIndexName || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
     if (indexName && !(indexName === 'NIFTY' || indexName === 'NIFTY50' || indexName.startsWith('NIFTY'))) return [];
     const rawType = (c[type] || '').trim().toUpperCase();
     const optType = rawType.includes('CE') || rawType === 'CALL' ? 'CE' : rawType.includes('PE') || rawType === 'PUT' ? 'PE' : '';
