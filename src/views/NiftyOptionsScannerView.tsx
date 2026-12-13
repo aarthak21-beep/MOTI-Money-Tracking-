@@ -240,7 +240,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
     return Array.from(byExpiry.values()).flatMap(snapshots => {
       const ordered = snapshots.sort((a, b) => a.date.localeCompare(b.date));
       const previous = ordered.length > 1 ? ordered[ordered.length - 2] : null;
-      return (previous?.rows || []).filter(row => row.ltp > 0 && (!row.dataQuality || (row.dataQuality.oi && row.dataQuality.changeOi)));
+      return (previous?.rows || []).filter(row => row.ltp > 0 && (row.dataQuality?.oi === true && row.dataQuality?.changeOi === true));
     });
   }, [history]);
   const dailyComparisonRows = useMemo(
@@ -272,7 +272,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
     const confidence = volumeConfirmed ? 'DAY VOLUME AT/ABOVE MEDIAN' : 'DAY VOLUME BELOW MEDIAN';
     return { ...r, signal, signalType, oldLtp: old.ltp, oldOi: old.oi, priceChangePct, oiDeltaSinceSnapshot, oiChangePct, strength, strengthScore, volumeConfirmed, volumeDelta: r.volume, medianVolume, confidence };
   }), [chain, priorByContract]);
-  const pcrHistory = useMemo(() => [...history].filter(h => h.source === 'CSV IMPORT' && !h.mixedUploads).sort((a, b) => a.date.localeCompare(b.date)).map(h => { const expiryRows = (h.rows || []).filter(r => r.expiry === selectedExpiry); const complete = expiryRows.length > 0 && hasMinimumPairedStrikeCoverage(expiryRows) && expiryRows.every(r => !r.dataQuality || (r.dataQuality.oi && r.dataQuality.changeOi)); const ce = expiryRows.filter(r => r.type === 'CE').reduce((s, r) => s + r.oi, 0); const pe = expiryRows.filter(r => r.type === 'PE').reduce((s, r) => s + r.oi, 0); return { date: h.date, pcr: complete && ce ? pe / ce : 0, spot: h.spot || 0, ceOi: ce, peOi: pe }; }).filter(x => x.pcr > 0).slice(-7), [history, selectedExpiry]);
+  const pcrHistory = useMemo(() => [...history].filter(h => h.source === 'CSV IMPORT' && !h.mixedUploads).sort((a, b) => a.date.localeCompare(b.date)).map(h => { const expiryRows = (h.rows || []).filter(r => r.expiry === selectedExpiry); const complete = expiryRows.length > 0 && hasMinimumPairedStrikeCoverage(expiryRows) && expiryRows.every(r => r.dataQuality?.oi === true && r.dataQuality?.changeOi === true); const ce = expiryRows.filter(r => r.type === 'CE').reduce((s, r) => s + r.oi, 0); const pe = expiryRows.filter(r => r.type === 'PE').reduce((s, r) => s + r.oi, 0); return { date: h.date, pcr: complete && ce ? pe / ce : 0, spot: h.spot || 0, ceOi: ce, peOi: pe }; }).filter(x => x.pcr > 0).slice(-7), [history, selectedExpiry]);
   const pcrTrendSummary = useMemo(() => { const first = pcrHistory[0], last = pcrHistory[pcrHistory.length - 1]; if (!first || !last) return null; const delta = last.pcr - first.pcr; return { first, last, delta, direction: delta > 0.03 ? 'RISING' : delta < -0.03 ? 'FALLING' : 'STABLE', observations: pcrHistory.length }; }, [pcrHistory]);
   const strikeStats = useMemo(() => {
     const grouped = new Map<number, { strike: number; ceOi: number; peOi: number; ceChange: number; peChange: number; ceVol: number; peVol: number }>();
@@ -309,13 +309,13 @@ export const NiftyOptionsScannerView: React.FC = () => {
     const grouped = new Map<number,{strike:number;ceOi:number;peOi:number;ceChange:number;peChange:number;hasCeChange:boolean;hasPeChange:boolean}>();
     expiryRows.filter(r=>r.strike>=spot-600&&r.strike<=spot+600).forEach(r=>{
       const x=grouped.get(r.strike)||{strike:r.strike,ceOi:0,peOi:0,ceChange:0,peChange:0,hasCeChange:false,hasPeChange:false};
-      if(r.type==='CE'){x.ceOi+=r.oi;if(!r.dataQuality||r.dataQuality.changeOi){x.ceChange+=r.changeOi;x.hasCeChange=true;}}
-      else{x.peOi+=r.oi;if(!r.dataQuality||r.dataQuality.changeOi){x.peChange+=r.changeOi;x.hasPeChange=true;}}
+      if(r.type==='CE'){x.ceOi+=r.oi;if(r.dataQuality?.changeOi === true){x.ceChange+=r.changeOi;x.hasCeChange=true;}}
+      else{x.peOi+=r.oi;if(r.dataQuality?.changeOi === true){x.peChange+=r.changeOi;x.hasPeChange=true;}}
       grouped.set(r.strike,x);
     });
     const strikes=Array.from(grouped.values()), resistance=oiValuesComplete && expiryRows[0]?.spotSource !== 'ESTIMATED'?strikes.slice().sort((a,b)=>b.ceOi-a.ceOi)[0]:undefined, support=oiValuesComplete && expiryRows[0]?.spotSource !== 'ESTIMATED'?strikes.slice().sort((a,b)=>b.peOi-a.peOi)[0]:undefined;
     const previousRows=previousCsvRows.filter(r=>r.expiry===expiry);
-    const oldMap=new Map(previousRows.filter(r => r.ltp > 0 && (!r.dataQuality || (r.dataQuality.oi && r.dataQuality.changeOi))).map(r=>[`${r.strike}-${r.type}`,r]));
+    const oldMap=new Map(previousRows.filter(r => r.ltp > 0 && (r.dataQuality?.oi === true && r.dataQuality?.changeOi === true)).map(r=>[`${r.strike}-${r.type}`,r]));
     const buildup={long:0,short:0,covering:0,unwinding:0};
     if(previousRows.length && !mixedSnapshot && hasMinimumPairedStrikeCoverage(expiryRows) && hasMinimumPairedStrikeCoverage(previousRows))expiryRows.forEach(r=>{const old=oldMap.get(`${r.strike}-${r.type}`);if(!old || !(r.ltp > 0) || !(old.ltp > 0))return;const up=r.ltp>old.ltp,down=r.ltp<old.ltp,oiUp=r.oi>old.oi,oiDown=r.oi<old.oi;if(up&&oiUp)buildup.long++;else if(down&&oiUp)buildup.short++;else if(up&&oiDown)buildup.covering++;else if(down&&oiDown)buildup.unwinding++;});
     const previousCoverageComplete = hasMinimumPairedStrikeCoverage(previousRows);
@@ -368,7 +368,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
     return expiries.filter(expiry => expiry === selectedExpiry).flatMap(expiry => {
       const expiryRows = analyticsRows.filter(r => r.expiry === expiry);
       const spot = expiryRows[0]?.spot || 0;
-      if (!expiryRows.length || !spot || selectedExpirySource.spotSource === 'ESTIMATED' || hasMixedCsvSnapshots(expiryRows) || !hasMinimumPairedStrikeCoverage(expiryRows) || !expiryRows.every(r => !r.dataQuality || (r.dataQuality.oi && r.dataQuality.changeOi))) return [];
+      if (!expiryRows.length || !spot || selectedExpirySource.spotSource === 'ESTIMATED' || hasMixedCsvSnapshots(expiryRows) || !hasMinimumPairedStrikeCoverage(expiryRows) || !expiryRows.every(r => r.dataQuality?.oi === true && r.dataQuality?.changeOi === true)) return [];
       const expiryChain = expiryRows;
       const ceRows = expiryChain.filter(r => r.type === 'CE');
       const peRows = expiryChain.filter(r => r.type === 'PE');
@@ -432,8 +432,8 @@ export const NiftyOptionsScannerView: React.FC = () => {
     return (selectedExpiry ? [selectedExpiry] : []).flatMap(expiry => {
       const priorExpiryRows = previousCsvRows.filter(r => r.expiry === expiry);
       if (!hasMinimumPairedStrikeCoverage(priorExpiryRows)) return [];
-      const oldMap = new Map(priorExpiryRows.filter(r => r.ltp > 0 && (!r.dataQuality || (r.dataQuality.oi && r.dataQuality.changeOi))).map(r => [`${r.strike}-${r.type}`, r]));
-      return analyticsRows.filter(r => r.expiry === expiry && r.ltp > 0 && (!r.dataQuality || (r.dataQuality.oi && r.dataQuality.changeOi))).flatMap(r => {
+      const oldMap = new Map(priorExpiryRows.filter(r => r.ltp > 0 && (r.dataQuality?.oi === true && r.dataQuality?.changeOi === true)).map(r => [`${r.strike}-${r.type}`, r]));
+      return analyticsRows.filter(r => r.expiry === expiry && r.ltp > 0 && (r.dataQuality?.oi === true && r.dataQuality?.changeOi === true)).flatMap(r => {
         const old = oldMap.get(`${r.strike}-${r.type}`);
         if (!old) return [];
         const priceUp = r.ltp > old.ltp, priceDown = r.ltp < old.ltp;
@@ -459,7 +459,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
     const mixedSnapshot = hasMixedCsvSnapshots(expiryRows);
     const priorRows = previousCsvRows.filter(row => row.expiry === expiry);
     const priorComplete = hasMinimumPairedStrikeCoverage(priorRows);
-    const priorMap = new Map(priorRows.filter(row => row.ltp > 0 && (!row.dataQuality || (row.dataQuality.oi && row.dataQuality.changeOi))).map(row => [`${row.strike}-${row.type}`, row]));
+    const priorMap = new Map(priorRows.filter(row => row.ltp > 0 && (row.dataQuality?.oi === true && row.dataQuality?.changeOi === true)).map(row => [`${row.strike}-${row.type}`, row]));
     const ceOi = expiryRows.filter(row => row.type === 'CE').reduce((sum, row) => sum + row.oi, 0);
     const peOi = expiryRows.filter(row => row.type === 'PE').reduce((sum, row) => sum + row.oi, 0);
     const ceChange = expiryAnalytics.ceChange;
