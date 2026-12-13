@@ -39,6 +39,7 @@ const parseNseOptionChain = (text: string, filename: string, fallbackSpot = 0): 
   if (fullChain && (ceLtpIndex < 0 || peLtpIndex < 0 || oiIndexes.length < 2 || changeOiIndexes.length < 2 || volumeIndexes.length < 2 || ivIndexes.length < 2)) {
     throw new Error('NSE CSV मध्ये CE/PE LTP किंवा OI columns सापडले नाहीत. मूळ NSE Option Chain CSV पुन्हा डाउनलोड करा.');
   }
+  const indexIndex = headers.findIndex(h => ['symbol', 'tradingsymbol', 'underlyingsymbol', 'underlyingindex', 'index', 'indexname'].includes(h));
   const defaultExpiry = expiryFromFilename(filename);
   const raw: Array<{ strike: number; expiry: string; ce: number; pe: number; rows: OptionRow[] }> = [];
   for (const line of lines.slice(2)) {
@@ -48,6 +49,7 @@ const parseNseOptionChain = (text: string, filename: string, fallbackSpot = 0): 
       ? (expiryIndex >= 0 ? (parseDate(c[expiryIndex] || '') || defaultExpiry) : defaultExpiry)
       : parseDate(c[expiryIndex] || '') || defaultExpiry;
     if (!(strike > 0) || !expiry) continue;
+    if (indexIndex >= 0) { const indexName = String(c[indexIndex] || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); if (indexName && !['NIFTY', 'NIFTY50'].includes(indexName)) continue; }
     const ceLtp = number(c[ceLtpIndex]);
     const peLtp = number(c[peLtpIndex]);
     const ceHasData = [oiIndexes[0], changeOiIndexes[0], volumeIndexes[0], ivIndexes[0], ceLtpIndex, bidIndexes[0], askIndexes[0]].some(index => index != null && index >= 0 && hasNumericCell(c[index]));
@@ -89,11 +91,14 @@ const parseCsv = (text: string, filename = '', fallbackSpot = 0): OptionRow[] =>
   const iv = find('iv', 'impliedvolatility');
   const bid = find('bidprice', 'bid');
   const ask = find('askprice', 'ask');
-  const spot = find('underlyingvalue', 'underlying', 'spot', 'underlyingprice', 'indexvalue');
-  if ([expiry, strike, type, ltp, oi, coi, volume, spot].some(i => i < 0)) return parseNseOptionChain(text, filename, fallbackSpot);
+  const spot = find('underlyingvalue', 'underlyingprice', 'spot', 'indexvalue', 'underlying');
+  const indexColumn = find('symbol', 'tradingsymbol', 'underlyingsymbol', 'underlyingindex', 'index', 'indexname');
+  if ([expiry, strike, type, ltp, oi, coi, volume].some(i => i < 0) || (spot < 0 && !(fallbackSpot > 0))) return parseNseOptionChain(text, filename, fallbackSpot);
   const parsed = lines.slice(1).flatMap(line => {
     const c = splitCsvLine(line);
     const exp = parseDate(c[expiry] || '');
+    const indexName = indexColumn >= 0 ? String(c[indexColumn] || '').toUpperCase().replace(/[^A-Z0-9]/g, '') : '';
+    if (indexName && !['NIFTY', 'NIFTY50'].includes(indexName)) return [];
     const rawType = (c[type] || '').trim().toUpperCase();
     const optType = rawType.includes('CE') || rawType === 'CALL' ? 'CE' : rawType.includes('PE') || rawType === 'PUT' ? 'PE' : '';
     const row: OptionRow = {
@@ -101,13 +106,14 @@ const parseCsv = (text: string, filename = '', fallbackSpot = 0): OptionRow[] =>
       ltp: number(c[ltp]), oi: number(c[oi]), changeOi: number(c[coi]),
       volume: number(c[volume]), dataQuality: { oi: hasNumericCell(c[oi]) && number(c[oi]) >= 0, changeOi: hasNumericCell(c[coi]), volume: hasNumericCell(c[volume]) && number(c[volume]) >= 0, ltp: hasNumericCell(c[ltp]) }, iv: iv >= 0 ? number(c[iv]) : undefined,
       bid: bid >= 0 ? number(c[bid]) || undefined : undefined, ask: ask >= 0 ? number(c[ask]) || undefined : undefined,
-      spot: number(c[spot]) || fallbackSpot,
-      spotSource: number(c[spot]) > 0 ? 'CSV IMPORT' : fallbackSpot > 0 ? 'MANUAL INPUT' : undefined
+      spot: (spot >= 0 ? number(c[spot]) : 0) || fallbackSpot,
+      spotSource: (spot >= 0 ? number(c[spot]) : 0) > 0 ? 'CSV IMPORT' : fallbackSpot > 0 ? 'MANUAL INPUT' : undefined
     };
     const hasContractData = [oi, coi, volume, iv, ltp].some(index => index >= 0 && hasNumericCell(c[index]));
-    return exp && optType && row.strike > 0 && row.spot > 0 && hasContractData ? [row] : [];
+    const validNumbers = row.oi >= 0 && row.volume >= 0 && row.ltp >= 0 && (row.bid === undefined || row.bid >= 0) && (row.ask === undefined || row.ask >= 0);
+    return exp && optType && row.strike > 0 && row.spot > 0 && validNumbers && hasContractData ? [row] : [];
   });
-  if (!parsed.length) throw new Error('CSV मधून वैध CE/PE rows मिळाले नाहीत. Expiry, Strike, OptionType, LTP, OI, ChangeOI, Volume आणि Spot तपासा.');
+  if (!parsed.length) throw new Error('CSV मधून वैध NIFTY 50 CE/PE rows मिळाले नाहीत. Expiry, Strike, OptionType, OI, ChangeOI, Volume आणि CSV Spot किंवा Manual Spot तपासा; BANKNIFTY / इतर indices स्वीकारले जात नाहीत.');
   return parsed;
 };
 
