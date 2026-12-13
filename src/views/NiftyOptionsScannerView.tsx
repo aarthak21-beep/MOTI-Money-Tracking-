@@ -83,7 +83,10 @@ export const NiftyOptionsScannerView: React.FC = () => {
     return () => window.clearInterval(interval);
   }, [todayKey]);
   const [error, setError] = useState('');
-  const [lotSize, setLotSize] = useState(65);
+  const [lotSize, setLotSize] = useState<number>(() => {
+    const saved = Number(localStorage.getItem('moti_nifty_lot_size'));
+    return Number.isInteger(saved) && saved >= 1 && saved <= 1000 ? saved : 65;
+  });
   const [atmRangePoints, setAtmRangePoints] = useState<number>(() => {
     const saved = Number(localStorage.getItem('moti_nifty_atm_range_points'));
     return [300, 600, 900, 1200, 1500].includes(saved) ? saved : 600;
@@ -1379,7 +1382,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
 
     <section className="rounded-2xl border border-slate-700/70 bg-[#0d1527] p-4 sm:p-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div><h2 className="text-sm font-bold text-white">NIFTY Scanner Preferences</h2><p className="mt-1 text-[11px] text-slate-400">Scanner range आणि CSV duplicate handling निवडा. Preferences या browser मध्ये जतन होतात.</p></div>
+        <div><h2 className="text-sm font-bold text-white">NIFTY Scanner Preferences</h2><p className="mt-1 text-[11px] text-slate-400">Scanner range, lot size आणि CSV duplicate handling निवडा. Preferences या browser मध्ये जतन होतात.</p></div>
         <div className="flex flex-wrap items-center gap-2">
           <label htmlName="atm-range" className="text-xs text-slate-300">ATM range</label>
           <select id="atm-range" value={atmRangePoints} onChange={e => {
@@ -1390,6 +1393,13 @@ export const NiftyOptionsScannerView: React.FC = () => {
           }} className="rounded-lg border border-slate-600 bg-[#080f1b] px-3 py-2 text-xs text-white">
             {[300, 600, 900, 1200, 1500].map(value => <option key={value} value={value}>±{value} points</option>)}
           </select>
+          <label htmlName="lot-size" className="text-xs text-slate-300">Lot size</label>
+          <input id="lot-size" type="number" min="1" max="1000" step="1" value={lotSize} onChange={e => {
+            const next = Number(e.target.value);
+            if (!Number.isInteger(next) || next < 1 || next > 1000) return;
+            setLotSize(next);
+            localStorage.setItem('moti_nifty_lot_size', String(next));
+          }} className="w-24 rounded-lg border border-slate-600 bg-[#080f1b] px-3 py-2 text-xs text-white" />
           <label htmlName="duplicate-policy" className="text-xs text-slate-300">Duplicate handling</label>
           <select id="duplicate-policy" value={defaultDuplicatePolicy} onChange={e => {
             const next = e.target.value as 'ask' | 'skip' | 'replace';
