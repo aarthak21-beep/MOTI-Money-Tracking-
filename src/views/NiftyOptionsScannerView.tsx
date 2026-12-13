@@ -155,7 +155,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
     // Keep this leaderboard in lockstep with the expiry selected in Expiry Control Center.
     // Never combine OI/volume across different expiries or historical upload dates.
     const grouped = new Map<string, { expiry: string; strike: number; type: 'CE' | 'PE'; oi: number; changeOi: number; volume: number; spot: number; source?: string; updatedAt?: string }>();
-    chain.forEach(row => {
+    chain.filter(row => row.dataQuality?.oi === true && row.dataQuality?.changeOi === true).forEach(row => {
       const key = row.expiry + '|' + row.strike + '|' + row.type;
       const item = grouped.get(key) || { expiry: row.expiry, strike: row.strike, type: row.type, oi: 0, changeOi: 0, volume: 0, spot: row.spot, source: row.source, updatedAt: row.sourceUpdatedAt };
       item.oi += row.oi; item.changeOi += row.changeOi || 0; item.volume += row.volume || 0;
@@ -250,7 +250,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
   const priorByContract = useMemo(() => new Map(dailyComparisonRows.map(r => [`${r.strike}-${r.type}`, r])), [dailyComparisonRows]);
   const priceOiSignals = useMemo(() => chain.map(r => {
     const old = r.source === 'CSV IMPORT' ? priorByContract.get(`${r.strike}-${r.type}`) : undefined;
-    if (hasMixedCsvSnapshots(chain) || !hasMinimumPairedStrikeCoverage(chain) || !hasMinimumPairedStrikeCoverage(dailyComparisonRows) || !(r.ltp > 0) || !old || !(old.ltp > 0) || !(old.oi >= 0)) {
+    if (!selectedExpiryDailyComparison || hasMixedCsvSnapshots(chain) || !hasMinimumPairedStrikeCoverage(chain) || !hasMinimumPairedStrikeCoverage(dailyComparisonRows) || !(r.ltp > 0) || !old || !(old.ltp > 0) || !(old.oi >= 0)) {
       return { ...r, signal: 'INSUFFICIENT HISTORY', signalType: 'neutral', oldLtp: undefined as number | undefined, oldOi: undefined as number | undefined, priceChangePct: undefined as number | undefined, oiDeltaSinceSnapshot: undefined as number | undefined, oiChangePct: undefined as number | undefined, strength: 'UNCONFIRMED', strengthScore: 0, volumeConfirmed: false, volumeDelta: 0, medianVolume: 0, confidence: 'PRIOR DAY CSV REQUIRED' };
     }
     const priceUp = r.ltp > old.ltp; const priceDown = r.ltp < old.ltp;
@@ -271,7 +271,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
     const strength = signal === 'NO CLEAR CHANGE' ? 'NO CLEAR CHANGE' : !thresholdsMet ? 'WEAK' : strengthScore >= 75 && volumeConfirmed ? 'STRONG' : strengthScore >= 50 ? 'MEDIUM' : 'WEAK';
     const confidence = volumeConfirmed ? 'DAY VOLUME AT/ABOVE MEDIAN' : 'DAY VOLUME BELOW MEDIAN';
     return { ...r, signal, signalType, oldLtp: old.ltp, oldOi: old.oi, priceChangePct, oiDeltaSinceSnapshot, oiChangePct, strength, strengthScore, volumeConfirmed, volumeDelta: r.volume, medianVolume, confidence };
-  }), [chain, priorByContract]);
+  }), [chain, priorByContract, selectedExpiryDailyComparison]);
   const pcrHistory = useMemo(() => [...history].filter(h => h.source === 'CSV IMPORT' && !h.mixedUploads).sort((a, b) => a.date.localeCompare(b.date)).map(h => { const expiryRows = (h.rows || []).filter(r => r.expiry === selectedExpiry); const complete = expiryRows.length > 0 && hasMinimumPairedStrikeCoverage(expiryRows) && expiryRows.every(r => r.dataQuality?.oi === true && r.dataQuality?.changeOi === true); const ce = expiryRows.filter(r => r.type === 'CE').reduce((s, r) => s + r.oi, 0); const pe = expiryRows.filter(r => r.type === 'PE').reduce((s, r) => s + r.oi, 0); return { date: h.date, pcr: complete && ce ? pe / ce : 0, spot: h.spot || 0, ceOi: ce, peOi: pe }; }).filter(x => x.pcr > 0).slice(-7), [history, selectedExpiry]);
   const pcrTrendSummary = useMemo(() => { const first = pcrHistory[0], last = pcrHistory[pcrHistory.length - 1]; if (!first || !last) return null; const delta = last.pcr - first.pcr; return { first, last, delta, direction: delta > 0.03 ? 'RISING' : delta < -0.03 ? 'FALLING' : 'STABLE', observations: pcrHistory.length }; }, [pcrHistory]);
   const strikeStats = useMemo(() => {
