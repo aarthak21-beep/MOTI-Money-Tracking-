@@ -601,11 +601,59 @@ export const NiftyOptionsScannerView: React.FC = () => {
       const duplicateCount = parsedAll.length - parsedByContract.size;
       const parsed = Array.from(parsedByContract.values());
       const expiredCount = parsed.filter(row => !isEligiblePositionalExpiry(row.expiry)).length;
-      const eligibleParsed = parsed.filter(row => isEligiblePositionalExpiry(row.expiry));
+      let eligibleParsed = parsed.filter(row => isEligiblePositionalExpiry(row.expiry));
       if (!eligibleParsed.length) throw new Error('या CSV मध्ये positional scanner साठी eligible expiry नाही. Expiry किमान 7 दिवस पुढे असावी.');
 
       // One D1 history read supplies both current contracts and daily snapshots.
       const cloudHistory = normalizeDailySnapshots(await loadNiftyOptionsHistory<DailySnapshot>());
+      const previewPairs = new Map<string, { ce: boolean; pe: boolean }>();
+      for (const row of eligibleParsed) {
+        const key = row.expiry + '|' + row.strike;
+        const pair = previewPairs.get(key) || { ce: false, pe: false };
+        if (row.type === 'CE') pair.ce = true; else pair.pe = true;
+        previewPairs.set(key, pair);
+      }
+      const previewSummary = [
+        'CSV Import Preview',
+        'File: ' + file.name,
+        'Valid contracts: ' + eligibleParsed.length,
+        'Expiry dates: ' + Array.from(new Set(eligibleParsed.map(row => row.expiry))).sort().join(', '),
+        'CE / PE contracts: ' + eligibleParsed.filter(row => row.type === 'CE').length + ' / ' + eligibleParsed.filter(row => row.type === 'PE').length,
+        'Paired strikes: ' + Array.from(previewPairs.values()).filter(pair => pair.ce && pair.pe).length,
+        'Unpaired CE / PE: ' + Array.from(previewPairs.values()).filter(pair => !pair.ce).length + ' / ' + Array.from(previewPairs.values()).filter(pair => !pair.pe).length,
+        'Duplicate rows inside file: ' + duplicateCount,
+        'Expired / ineligible rows skipped: ' + expiredCount,
+        'Proceed with this CSV?'
+      ].join('\\n');
+      if (!window.confirm(previewSummary)) {
+        setUploadStatus('Import preview cancelled. कोणताही data save केलेला नाही.');
+        return;
+      }
+      const indiaDateForDuplicates = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+      const existingTodayKeys = new Set(cloudHistory
+        .filter(snapshot => snapshot.date === indiaDateForDuplicates && snapshot.source === 'CSV IMPORT')
+        .flatMap(snapshot => (snapshot.rows || []).map(row => (row.expiry || snapshot.expiry || '') + '|' + row.strike + '|' + row.type)));
+      const existingMatches = eligibleParsed.filter(row => existingTodayKeys.has(row.expiry + '|' + row.strike + '|' + row.type)).length;
+      if (existingMatches) {
+        const policy = window.prompt(
+          existingMatches + ' contracts already exist for today. Type SKIP to keep existing values, REPLACE to use this CSV, or CANCEL to stop.',
+          'REPLACE'
+        );
+        const normalizedPolicy = (policy || '').trim().toUpperCase();
+        if (normalizedPolicy === 'CANCEL' || !normalizedPolicy) {
+          setUploadStatus('Duplicate handling cancelled. कोणताही data save केलेला नाही.');
+          return;
+        }
+        if (normalizedPolicy === 'SKIP') {
+          eligibleParsed = eligibleParsed.filter(row => !existingTodayKeys.has(row.expiry + '|' + row.strike + '|' + row.type));
+          if (!eligibleParsed.length) {
+            setUploadStatus('सर्व contracts आधीच आजच्या history मध्ये आहेत; SKIP मुळे नवीन data save झाला नाही.');
+            return;
+          }
+        } else if (normalizedPolicy !== 'REPLACE') {
+          throw new Error('Duplicate choice चुकीचा आहे. SKIP, REPLACE किंवा CANCEL टाइप करा.');
+        }
+      }
       const latestByExpiry = new Map<string, DailySnapshot>();
       for (const snapshot of cloudHistory) {
         if (snapshot.source !== 'CSV IMPORT') continue;
