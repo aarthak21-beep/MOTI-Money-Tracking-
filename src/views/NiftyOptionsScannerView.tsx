@@ -839,6 +839,51 @@ export const NiftyOptionsScannerView: React.FC = () => {
     URL.revokeObjectURL(url);
   };
 
+  const exportScannerBackup = () => {
+    const payload = {
+      format: 'moti-nifty-options-backup',
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      snapshots: history
+    };
+    const url = URL.createObjectURL(new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'moti-nifty-options-backup-' + localDateKey() + '.json';
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const restoreScannerBackup = async (file?: File) => {
+    if (!file) return;
+    setLoading(true);
+    setError('');
+    try {
+      const parsed: unknown = JSON.parse(await file.text());
+      if (!parsed || typeof parsed !== 'object' || (parsed as { format?: string }).format !== 'moti-nifty-options-backup' || !Array.isArray((parsed as { snapshots?: unknown }).snapshots)) {
+        throw new Error('हा MOTI NIFTY backup JSON नाही.');
+      }
+      const imported = normalizeDailySnapshots((parsed as { snapshots: unknown[] }).snapshots);
+      if (!imported.length) throw new Error('Backup मध्ये valid option-chain history नाही.');
+      const byKey = new Map<string, DailySnapshot>();
+      for (const snapshot of [...history, ...imported]) {
+        const expiry = String(snapshot.expiry || snapshot.rows?.[0]?.expiry || '');
+        if (!snapshot.date || !expiry || !snapshot.rows.length) continue;
+        byKey.set(snapshot.date + '|' + expiry, { ...snapshot, expiry, source: 'CSV IMPORT' });
+      }
+      const merged = Array.from(byKey.values()).sort((a, b) => a.date.localeCompare(b.date) || String(a.expiry).localeCompare(String(b.expiry)));
+      for (const snapshot of imported) await saveNiftyOptionsSnapshot(snapshot);
+      setHistory(merged);
+      localStorage.setItem(HISTORY_KEY, JSON.stringify(merged));
+      setMessage(imported.length + ' backup snapshots restore केले.');
+      window.dispatchEvent(new Event('moti-nifty-options-updated'));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Backup restore अयशस्वी.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const clearData = () => {
     if (window.confirm('Saved NIFTY option-chain data delete करायचा?')) {
       void (async () => { try { await deleteNiftyOptionsHistory(); setRows([]); setHistory([]); localStorage.removeItem(STORAGE_KEY); localStorage.removeItem(HISTORY_KEY); setMessage('Option-chain data clear केला.'); } catch (e) { setError(e instanceof Error ? e.message : 'Cloud delete failed.'); } })();
@@ -1227,6 +1272,28 @@ export const NiftyOptionsScannerView: React.FC = () => {
 
 
     
+
+    <section className="rounded-2xl border border-slate-700/70 bg-[#0d1527] p-4 sm:p-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div><h2 className="text-sm font-bold text-white">Upload History & Data Backup</h2><p className="mt-1 text-[11px] text-slate-400">CSV uploads ची expiry-wise history; backup JSON मध्ये export / restore करता येईल.</p></div>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" onClick={exportScannerBackup} disabled={!history.length || loading} className="rounded-lg border border-cyan-300/40 px-3 py-2 text-xs font-bold text-cyan-200 disabled:opacity-40">Download Backup JSON</button>
+          <label className="cursor-pointer rounded-lg border border-violet-300/40 px-3 py-2 text-xs font-bold text-violet-200 hover:bg-violet-300/10">Restore Backup<input type="file" accept=".json,application/json" className="hidden" disabled={loading} onChange={e => { void restoreScannerBackup(e.target.files?.[0]); e.currentTarget.value = ''; }} /></label>
+        </div>
+      </div>
+      <div className="mt-3 overflow-x-auto">
+        <table className="w-full min-w-[520px] text-left text-xs">
+          <thead className="text-[10px] uppercase text-slate-400"><tr><th className="p-2">Trade date</th><th className="p-2">Expiry</th><th className="p-2">Contracts</th><th className="p-2">Spot</th><th className="p-2">Snapshot quality</th></tr></thead>
+          <tbody className="divide-y divide-slate-700/70">
+            {[...history].sort((a,b) => b.date.localeCompare(a.date) || String(a.expiry || '').localeCompare(String(b.expiry || ''))).map((snapshot, index) => <tr key={snapshot.date + '-' + snapshot.expiry + '-' + index}>
+              <td className="p-2 text-slate-200">{snapshot.date}</td><td className="p-2 text-slate-200">{snapshot.expiry || snapshot.rows?.[0]?.expiry || '—'}</td><td className="p-2 text-slate-200">{fmt(snapshot.rows.length)}</td><td className="p-2 text-slate-200">{snapshot.spot > 0 ? '₹' + fmt(snapshot.spot) : '—'}</td><td className="p-2"><span className={snapshot.mixedUploads ? 'text-amber-200' : 'text-emerald-200'}>{snapshot.mixedUploads ? 'Mixed / partial upload' : 'Saved snapshot'}</span></td>
+            </tr>)}
+            {!history.length && <tr><td colSpan={5} className="p-3 text-slate-500">अजून upload history उपलब्ध नाही.</td></tr>}
+          </tbody>
+        </table>
+      </div>
+      <p className="mt-2 text-[10px] text-slate-500">Restore करताना existing history delete होत नाही; date + expiry नुसार snapshots merge होतात. हा backup फक्त NIFTY option-chain snapshots साठी आहे.</p>
+    </section>
 
     <div className="flex items-center justify-between text-[10px] text-slate-500"><span><CalendarClock className="mr-1 inline h-3 w-3" /> CSV EOD chain · Daily snapshots archived in D1 for NIFTY SNAPSHOT</span><button onClick={clearData} className="underline hover:text-white">Clear option data</button></div>
   </div>;
