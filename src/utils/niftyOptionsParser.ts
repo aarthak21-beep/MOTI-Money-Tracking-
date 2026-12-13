@@ -39,7 +39,6 @@ const parseNseOptionChain = (text: string, filename: string, fallbackSpot = 0): 
   if (fullChain && (ceLtpIndex < 0 || peLtpIndex < 0 || oiIndexes.length < 2 || changeOiIndexes.length < 2 || volumeIndexes.length < 2 || ivIndexes.length < 2)) {
     throw new Error('NSE CSV मध्ये CE/PE LTP किंवा OI columns सापडले नाहीत. मूळ NSE Option Chain CSV पुन्हा डाउनलोड करा.');
   }
-  const indexIndex = headers.findIndex(h => ['symbol', 'tradingsymbol', 'underlyingsymbol', 'underlyingindex', 'index', 'indexname'].includes(h));
   const defaultExpiry = expiryFromFilename(filename);
   const raw: Array<{ strike: number; expiry: string; ce: number; pe: number; rows: OptionRow[] }> = [];
   for (const line of lines.slice(2)) {
@@ -49,7 +48,6 @@ const parseNseOptionChain = (text: string, filename: string, fallbackSpot = 0): 
       ? (expiryIndex >= 0 ? (parseDate(c[expiryIndex] || '') || defaultExpiry) : defaultExpiry)
       : parseDate(c[expiryIndex] || '') || defaultExpiry;
     if (!(strike > 0) || !expiry) continue;
-    if (indexIndex >= 0) { const indexName = String(c[indexIndex] || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); if (indexName && !(indexName === 'NIFTY' || indexName === 'NIFTY50' || (indexName.startsWith('NIFTY') && !indexName.includes('BANK')))) continue; }
     const ceLtp = number(c[ceLtpIndex]);
     const peLtp = number(c[peLtpIndex]);
     const ceHasData = [oiIndexes[0], changeOiIndexes[0], volumeIndexes[0], ivIndexes[0], ceLtpIndex, bidIndexes[0], askIndexes[0]].some(index => index != null && index >= 0 && hasNumericCell(c[index]));
@@ -77,7 +75,6 @@ const parseNseOptionChain = (text: string, filename: string, fallbackSpot = 0): 
   return raw.flatMap(x => x.rows.map(r => ({ ...r, spot, spotSource })));
 };
 const parseCsv = (text: string, filename = '', fallbackSpot = 0): OptionRow[] => {
-  if (/BANK[\\s_-]?NIFTY/i.test(filename)) throw new Error('हा BANKNIFTY CSV आहे. फक्त NIFTY 50 Option Chain CSV upload करा.');
   const lines = csvLines(text);
   if (lines.length < 2) throw new Error('CSV मध्ये option rows नाहीत.');
   const headers = splitCsvLine(lines[0]).map(normalize);
@@ -93,14 +90,10 @@ const parseCsv = (text: string, filename = '', fallbackSpot = 0): OptionRow[] =>
   const bid = find('bidprice', 'bid');
   const ask = find('askprice', 'ask');
   const spot = find('underlyingvalue', 'underlyingprice', 'spot', 'indexvalue', 'underlying');
-  const indexColumn = find('symbol', 'tradingsymbol', 'underlyingsymbol', 'underlyingindex', 'index', 'indexname');
   if ([expiry, strike, type, ltp, oi, coi, volume].some(i => i < 0) || (spot < 0 && !(fallbackSpot > 0))) return parseNseOptionChain(text, filename, fallbackSpot);
   const parsed = lines.slice(1).flatMap(line => {
     const c = splitCsvLine(line);
     const exp = parseDate(c[expiry] || '');
-    const rawIndexName = indexColumn >= 0 ? c[indexColumn] : spot >= 0 && !hasNumericCell(c[spot]) ? c[spot] : '';
-    const indexName = String(rawIndexName || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
-    if (indexName && !(indexName === 'NIFTY' || indexName === 'NIFTY50' || (indexName.startsWith('NIFTY') && !indexName.includes('BANK')))) return [];
     const rawType = (c[type] || '').trim().toUpperCase();
     const optType = rawType.includes('CE') || rawType === 'CALL' ? 'CE' : rawType.includes('PE') || rawType === 'PUT' ? 'PE' : '';
     const row: OptionRow = {
@@ -115,7 +108,7 @@ const parseCsv = (text: string, filename = '', fallbackSpot = 0): OptionRow[] =>
     const validNumbers = row.oi >= 0 && row.volume >= 0 && row.ltp >= 0 && (row.bid === undefined || row.bid >= 0) && (row.ask === undefined || row.ask >= 0);
     return exp && optType && row.strike > 0 && row.spot > 0 && validNumbers && hasContractData ? [row] : [];
   });
-  if (!parsed.length) throw new Error('CSV मधून वैध NIFTY 50 CE/PE rows मिळाले नाहीत. Expiry, Strike, OptionType, OI, ChangeOI, Volume आणि CSV Spot किंवा Manual Spot तपासा; BANKNIFTY / इतर indices स्वीकारले जात नाहीत.');
+  if (!parsed.length) throw new Error('CSV मधून वैध NIFTY 50 CE/PE rows मिळाले नाहीत. Expiry, Strike, OptionType, OI, ChangeOI, Volume आणि CSV Spot किंवा Manual Spot तपासा');
   return parsed;
 };
 
