@@ -939,9 +939,9 @@ export const NiftyOptionsScannerView: React.FC = () => {
     }
   };
 
-  return <div id="moti-nifty-options-scanner" className="space-y-5">
-    <div className="overflow-hidden rounded-3xl border border-slate-700/70 bg-[#07111f] shadow-2xl shadow-black/30">
-      <div className="relative overflow-hidden border-b border-white/10 bg-[radial-gradient(ellipse_at_top_right,_rgba(34,211,238,0.16),_transparent_48%),linear-gradient(120deg,#10243b,#0b1524_58%,#101b2d)] p-5 sm:p-7">
+  return <div id="moti-nifty-options-scanner" className="relative space-y-5 text-slate-100">
+    <div className="relative overflow-hidden rounded-[28px] border border-cyan-300/15 bg-[#060d18] shadow-[0_24px_80px_rgba(2,8,23,0.55)] ring-1 ring-white/[0.04]">
+      <div className="relative overflow-hidden border-b border-cyan-200/10 bg-[radial-gradient(ellipse_at_88%_8%,_rgba(34,211,238,0.22),_transparent_34%),radial-gradient(ellipse_at_8%_100%,_rgba(16,185,129,0.10),_transparent_38%),linear-gradient(125deg,#10243b_0%,#091525_55%,#101b2d_100%)] p-5 sm:p-8">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
             <div className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-[0.22em] text-cyan-300"><Activity className="h-4 w-4" /> MOTI · Options Intelligence</div>
@@ -953,15 +953,15 @@ export const NiftyOptionsScannerView: React.FC = () => {
             <p className="mt-1 text-xs font-bold text-amber-100">CSV · EOD ONLY</p>
           </div>
         </div>
-        <div className="mt-5 grid grid-cols-2 gap-2 sm:grid-cols-4">
-          <div className="rounded-xl border border-white/10 bg-[#06101d]/75 p-3"><p className="text-[9px] font-bold uppercase tracking-wider text-slate-400">NIFTY Spot</p><p className="mt-1 text-lg font-black text-white">{summary.spot > 0 ? '₹' + fmt(summary.spot) : '—'}</p></div>
+        <div className="mt-6 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+          <div className="group rounded-2xl border border-white/[0.09] bg-gradient-to-br from-white/[0.075] to-white/[0.025] p-3.5 shadow-lg shadow-black/10 backdrop-blur transition duration-200 hover:-translate-y-0.5 hover:border-cyan-200/30 hover:bg-white/[0.08]"><p className="text-[9px] font-bold uppercase tracking-wider text-slate-400">NIFTY Spot</p><p className="mt-1 text-lg font-black text-white">{summary.spot > 0 ? '₹' + fmt(summary.spot) : '—'}</p></div>
           <div className="rounded-xl border border-white/10 bg-[#06101d]/75 p-3"><p className="text-[9px] font-bold uppercase tracking-wider text-slate-400">Expiry PCR</p><p className="mt-1 text-lg font-black text-cyan-200">{summary.oiValuesComplete ? summary.pcr.toFixed(2) : '—'}</p></div>
           <div className="rounded-xl border border-white/10 bg-[#06101d]/75 p-3"><p className="text-[9px] font-bold uppercase tracking-wider text-slate-400">OI Bias</p><p className={'mt-1 text-lg font-black ' + (summary.bias === 'BULLISH' ? 'text-emerald-300' : summary.bias === 'BEARISH' ? 'text-rose-300' : 'text-amber-200')}>{summary.bias}</p></div>
           <div className="rounded-xl border border-white/10 bg-[#06101d]/75 p-3"><p className="text-[9px] font-bold uppercase tracking-wider text-slate-400">Contracts</p><p className="mt-1 text-lg font-black text-white">{chain.length.toLocaleString('en-IN')}</p></div>
         </div>
       </div>
-      <div className="space-y-4 p-3 sm:p-5">
-      <div className="mt-5 overflow-visible rounded-2xl border border-cyan-300/30 bg-gradient-to-br from-[#102c43] via-[#0c1b2e] to-[#10182b] p-4 shadow-[0_16px_50px_rgba(0,0,0,0.25)] sm:p-5">
+      <div className="space-y-4 bg-[linear-gradient(180deg,rgba(15,28,46,0.42),rgba(5,12,22,0.96))] p-3 sm:p-6">
+      <div className="relative mt-1 overflow-visible rounded-[22px] border border-cyan-300/20 bg-[radial-gradient(ellipse_at_top_right,rgba(34,211,238,0.10),transparent_48%),linear-gradient(145deg,#10283d,#0a1728_58%,#101b2c)] p-4 shadow-[0_18px_55px_rgba(0,0,0,0.32)] ring-1 ring-white/[0.035] sm:p-5">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <div className="flex items-center gap-2 text-[10px] font-black uppercase tracking-[0.2em] text-cyan-300"><CalendarClock className="h-4 w-4" /> Expiry Control Center</div>
@@ -984,7 +984,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
             {([{ id: 'next', label: 'Next Week' }, { id: 'two-weeks', label: '2 Weeks Ahead' }, { id: 'three-weeks', label: '3 Weeks Ahead' }, { id: 'four-weeks', label: '4 Weeks Ahead' }, { id: 'five-plus', label: '5+ Weeks Ahead' }] as const).map(g => { const count = selectorExpiries.filter(date => getExpiryBucket(date) === g.id).length; return <button type="button" role="option" aria-selected={expiryGroup === g.id} key={g.id} onClick={() => { const nextDates = selectorExpiries.filter(date => getExpiryBucket(date) === g.id); setExpiryGroup(g.id); setExpiryChoice(nextDates[0] || ''); setExpiryMenuOpen(false); }} className={'flex w-full items-center justify-between px-3 py-3 text-left text-sm font-semibold hover:bg-cyan-300/15 focus:bg-cyan-300/15 focus:outline-none ' + (expiryGroup === g.id ? 'bg-cyan-300/10 text-cyan-200' : 'text-white')}><span>{g.label}</span><span className="text-xs text-slate-400">{count} expiry{count === 1 ? '' : 'ies'}</span></button>; })}
           </div>}
         </div>
-        <div className="mt-3 grid gap-3 sm:grid-cols-[minmax(220px,0.8fr)_1.2fr]">
+        <div className="mt-4 grid gap-3 sm:grid-cols-[minmax(220px,0.8fr)_1.2fr]">
           <label className="block">
             <span className="mb-1.5 block text-[10px] font-bold text-slate-300">Expiry तारीख</span>
             <select value={selectedExpiry} onChange={e => setExpiryChoice(e.target.value)} className="w-full rounded-xl border border-cyan-300/30 bg-[#071321] px-3 py-3 text-sm font-bold text-white outline-none focus:border-cyan-200 focus:ring-2 focus:ring-cyan-300/20">
@@ -998,7 +998,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
             <div className="rounded-xl border border-white/5 bg-[#071321]/80 p-2.5"><p className="text-[9px] font-bold uppercase text-slate-500">Contracts</p><p className="mt-1 text-sm font-black text-white">{chain.length}</p></div>
           </div>
         </div>
-        <div className="mt-3 flex flex-wrap items-center gap-2 rounded-xl border border-white/10 bg-[#071321]/70 px-3 py-2 text-[10px]">
+        <div className="mt-4 flex flex-wrap items-center gap-2 rounded-xl border border-white/[0.08] bg-[#050d18]/75 px-3 py-2.5 text-[10px] shadow-inner shadow-black/20">
           <span className="font-bold text-slate-300">DATA SOURCE</span>
           <span className={'rounded-md px-2 py-1 font-black ' + (selectedExpirySource.source === 'FYERS LIVE' ? 'bg-emerald-300/15 text-emerald-300' : selectedExpirySource.source === 'CSV IMPORT' || selectedExpirySource.source === 'HISTORICAL SNAPSHOT' ? 'bg-amber-300/15 text-amber-300' : 'bg-slate-500/20 text-slate-300')}>{selectedExpirySource.source}</span>
           <span className="text-slate-400">{selectedExpirySource.updatedAt ? 'Updated: ' + new Date(selectedExpirySource.updatedAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) : 'Update time unavailable'}</span>
@@ -1023,12 +1023,12 @@ export const NiftyOptionsScannerView: React.FC = () => {
           <p className="text-[10px] leading-4 text-slate-300">Futures OI / VWAP: not part of this CSV workflow</p>
         </div>
       </div>
-      <div className="nifty-csv-upload-panel mt-4 rounded-xl border border-slate-700 bg-[#080f1b] p-3">
+      <div className="nifty-csv-upload-panel mt-4 rounded-[22px] border border-dashed border-cyan-300/25 bg-[radial-gradient(ellipse_at_top,rgba(34,211,238,0.07),transparent_60%),#080f1b] p-3.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.035)] transition-colors hover:border-cyan-200/40 sm:p-4">
         <div className="flex flex-wrap items-center gap-2 text-xs">
           <span className="rounded-md bg-cyan-300/15 px-2 py-1 font-black text-cyan-200">PRIMARY · EOD / CSV DATA</span>
           <span className="text-slate-300">Live market data वापरले जात नाही. Scanner manually uploaded NSE Option Chain CSV वर चालतो.</span>
         </div>
-        <div className="mt-3 rounded-lg border border-slate-700/80 p-3">
+        <div className="mt-3 rounded-2xl border border-white/[0.08] bg-white/[0.025] p-3.5">
           <p className="text-sm font-black text-white">2. NSE Option Chain CSV फाईल निवडा</p>
           <p className="mt-2 text-xs leading-5 text-slate-300">NSE वेबसाइटवरून NIFTY ची पूर्ण Option Chain CSV फाईल download करा आणि खाली निवडा. फाईल निवडताच ती save होईल. पुन्हा upload केल्यास जुना data update होईल. हा live data नाही.</p>
           <div className="mt-3 flex flex-wrap items-end gap-2">
