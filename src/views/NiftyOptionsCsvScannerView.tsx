@@ -18,7 +18,7 @@ function parse(text:string):OptionRow[]{
  const aliases:{key:keyof OptionRow; names:string[]}[]=[
   {key:'oi',names:['openinterest','oi']},{key:'oiChange',names:['changeinoi','changeoi','oichange','chginoi']},
   {key:'volume',names:['volume','tradedvolume','vol']},{key:'iv',names:['impliedvolatility','iv']},
-  {key:'ltp',names:['ltp','lastprice','lasttradedprice','close']},{key:'change',names:['change','pricechange','netchange']},
+  {key:'ltp',names:['ltp','lastprice','lasttradedprice','close']},{key:'change',names:['change','pricechange','netchange','chng']},
   {key:'bid',names:['bidprice','bid']},{key:'ask',names:['askprice','ask']}
  ];
  const paired=directSide<0;
