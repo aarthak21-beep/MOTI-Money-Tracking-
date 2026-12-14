@@ -688,9 +688,49 @@ async function runNiftyEodSnapshot(env) {
   return summary;
 }
 
+async function pruneExpiredNiftyCsvSnapshots(env, now = new Date()) {
+  if (!env.MOTI_DB) throw new Error('MOTI_DB binding is missing.');
+  await env.MOTI_DB.prepare('CREATE TABLE IF NOT EXISTS moti_scanner_data (scanner TEXT PRIMARY KEY NOT NULL, data_json TEXT NOT NULL, updated_at TEXT NOT NULL)').run();
+  const stored = await env.MOTI_DB.prepare("SELECT data_json FROM moti_scanner_data WHERE scanner = 'nifty-options-csv'").first();
+  if (!stored?.data_json) return { deleted: 0, remaining: 0 };
+  const snapshots = JSON.parse(stored.data_json);
+  if (!Array.isArray(snapshots)) throw new Error('NIFTY CSV history is not an array; retention cleanup cancelled.');
+  const indiaToday = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
+  const cutoff = new Date(indiaToday + 'T00:00:00Z');
+  cutoff.setUTCDate(cutoff.getUTCDate() - 10);
+  const cutoffDate = cutoff.toISOString().slice(0, 10);
+  const retained = [];
+  let deleted = 0;
+  for (const snapshot of snapshots) {
+    const expiryDate = normalizeSwingDate(snapshot?.expiry || snapshot?.rows?.find(row => row?.expiry)?.expiry || '');
+    if (expiryDate && expiryDate <= cutoffDate) deleted++;
+    else retained.push(snapshot);
+  }
+  if (deleted) {
+    const updatedAt = now.toISOString();
+    if (retained.length) {
+      const json = JSON.stringify(retained);
+      if (new TextEncoder().encode(json).byteLength > 5 * 1024 * 1024) throw new Error('Retained NIFTY CSV history exceeds 5 MB; cleanup cancelled.');
+      await env.MOTI_DB.prepare("UPDATE moti_scanner_data SET data_json = ?1, updated_at = ?2 WHERE scanner = 'nifty-options-csv'").bind(json, updatedAt).run();
+    } else {
+      await env.MOTI_DB.prepare("DELETE FROM moti_scanner_data WHERE scanner = 'nifty-options-csv'").run();
+    }
+  }
+  return { deleted, remaining: retained.length, cutoffDate };
+}
+
 export default {
   async scheduled(controller, env, ctx) {
     ctx.waitUntil((async () => {
+      if (controller.cron === '30 18 * * *') {
+        try {
+          const result = await pruneExpiredNiftyCsvSnapshots(env);
+          if (result.deleted) console.log('NIFTY CSV expiry retention cleanup:', result);
+        } catch (error) {
+          console.error('NIFTY CSV expiry retention cleanup failed:', error);
+        }
+        return;
+      }
       if (controller.cron === '30 11 * * 1-5') {
         try {
           await env.MOTI_DB.prepare('CREATE TABLE IF NOT EXISTS moti_scanner_data (scanner TEXT PRIMARY KEY NOT NULL, data_json TEXT NOT NULL, updated_at TEXT NOT NULL)').run();
