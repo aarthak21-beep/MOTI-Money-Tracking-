@@ -31,6 +31,19 @@ test('rejects negative OI, volume and premium values', () => {
   assert.throws(() => parseCsv(csv));
 });
 
+test('rejects negative market values in NSE duplicate-column CSVs', () => {
+  const headers = 'CALLS OI,CHNG IN OI,VOLUME,IV,BID PRICE,ASK PRICE,LTP,STRIKE,LTP,BID PRICE,ASK PRICE,IV,VOLUME,CHNG IN OI,OI,EXPIRY DATE,UNDERLYING VALUE,EXTRA';
+  const valid = ['100000','5000','25000','14.5','119.5','120.5','120','26000','140','139.5','140.5','15','30000','6000','120000','29-Dec-2026','25950','x'];
+  for (const index of [0, 2, 4, 5, 6, 8, 9, 10, 12, 14]) {
+    const cells = [...valid];
+    cells[index] = '-1';
+    assert.throws(() => parseCsv(headers + '\\n' + cells.join(',')), undefined, 'negative NSE market value at column ' + index);
+  }
+  const negativeChangeOi = [...valid];
+  negativeChangeOi[1] = '-5000';
+  assert.doesNotThrow(() => parseCsv(headers + '\\n' + negativeChangeOi.join(',')));
+});
+
 
 test('detects option headers after title and metadata rows', () => {
   const csv = 'NIFTY 50 Option Chain Report\nUnderlying Value,25950\n' + base + '2026-12-29,26000,CE,120,100000,-5000,25000,14.5,25950,NIFTY';
