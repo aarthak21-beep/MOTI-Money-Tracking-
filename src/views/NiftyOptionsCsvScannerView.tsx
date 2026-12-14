@@ -52,7 +52,7 @@ function expiryTime(value?:string):number {
  return Number.NaN;
 }
 export const NiftyOptionsCsvScannerView:React.FC=()=>{
- const [rows,setRows]=useState<OptionRow[]>([]);const [history,setHistory]=useState<CsvSnapshot[]>([]);const [historyLoading,setHistoryLoading]=useState(true);const [fileName,setFileName]=useState('');const [error,setError]=useState('');const [side,setSide]=useState<'ALL'|Side>('ALL');const [query,setQuery]=useState('');const [expiry,setExpiry]=useState('');
+ const [rows,setRows]=useState<OptionRow[]>([]);const [history,setHistory]=useState<CsvSnapshot[]>([]);const [historyLoading,setHistoryLoading]=useState(true);const [fileName,setFileName]=useState('');const [error,setError]=useState('');const [side,setSide]=useState<'ALL'|Side>('ALL');const [query,setQuery]=useState('');const [expiry,setExpiry]=useState('');const [spotPrice,setSpotPrice]=useState('');
  useEffect(()=>{let active=true;(async()=>{try{let saved=await loadScannerData<CsvSnapshot[]>('nifty-options-csv')||[];if(!saved.length){try{const legacy=JSON.parse(localStorage.getItem('moti-nifty-options-csv-history-v1')||'[]') as CsvSnapshot[];if(Array.isArray(legacy)&&legacy.length){await saveScannerData('nifty-options-csv',legacy.slice(-40));saved=legacy.slice(-40);localStorage.removeItem('moti-nifty-options-csv-history-v1');}}catch{/* legacy browser data remains untouched unless cloud migration succeeds */}}if(!active)return;setHistory(saved);const latest=[...saved].sort((a,b)=>a.uploadedAt.localeCompare(b.uploadedAt)).at(-1);if(latest){setRows(latest.rows||[]);setFileName(latest.fileName||'');setExpiry('');}}catch(e){if(active)setError('D1 history load failed: '+(e instanceof Error?e.message:'Cloud storage error'));}finally{if(active)setHistoryLoading(false);}})();return()=>{active=false;};},[]);
  const onFile=async(file?:File)=>{if(!file)return;if(historyLoading){setError('D1 history load पूर्ण होईपर्यंत थांबा आणि CSV पुन्हा upload करा.');return;}setError('');try{const parsed=parse(await file.text());const match=file.name.match(/(\d{1,2}[-_ ](?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[-_ ]\d{4})/i);const filenameExpiry=match?.[1]?.replace(/[_ ]/g,'-');const finalRows=filenameExpiry?parsed.map(r=>({...r,expiry:r.expiry?.trim()||filenameExpiry})):parsed;setRows(finalRows);setExpiry('');setFileName(file.name);const savedExpiry=filenameExpiry||finalRows.find(r=>r.expiry)?.expiry||'Unknown';const uploadedAt=new Date().toISOString();const snapshot:CsvSnapshot={id:uploadedAt+'-'+file.name,date:indiaDate(),uploadedAt,fileName:file.name,expiry:savedExpiry,rows:finalRows};const next=[...history.filter(item=>item.id!==snapshot.id),snapshot].slice(-40);await saveScannerData('nifty-options-csv',next);setHistory(next);setExpiry(savedExpiry==='Unknown'?'':savedExpiry);}catch(e){setError(e instanceof Error?e.message:'CSV parse किंवा D1 save अयशस्वी.');}};
  const expiries=useMemo(()=>Array.from(new Set([...history.map(s=>s.expiry?.trim()),...rows.map(r=>r.expiry?.trim())].filter((x):x is string=>!!x&&x!=='Unknown'))).sort((a,b)=>{const ta=expiryTime(a),tb=expiryTime(b);return Number.isFinite(ta)&&Number.isFinite(tb)?ta-tb:a.localeCompare(b);}),[history,rows]);
@@ -61,6 +61,15 @@ export const NiftyOptionsCsvScannerView:React.FC=()=>{
  const filtered=useMemo(()=>expiryRows.filter(r=>(side==='ALL'||r.side===side)&&(!query||String(r.strike).includes(query))),[expiryRows,side,query]);
  const totals=useMemo(()=>({ce:expiryRows.filter(r=>r.side==='CE').reduce((s,r)=>s+(r.oi||0),0),pe:expiryRows.filter(r=>r.side==='PE').reduce((s,r)=>s+(r.oi||0),0),vol:expiryRows.reduce((s,r)=>s+(r.volume||0),0)}),[expiryRows]);
  const maxOi=Math.max(1,...expiryRows.map(r=>r.oi||0));
+ const analytics=useMemo(()=>{
+  const ce=expiryRows.filter(r=>r.side==='CE'),pe=expiryRows.filter(r=>r.side==='PE');
+  const sum=(list:OptionRow[],key:'oi'|'oiChange'|'volume')=>list.reduce((n,r)=>n+(r[key]||0),0);
+  const maxBy=(list:OptionRow[],key:'oi'|'oiChange')=>[...list].sort((x,y)=>(y[key]||0)-(x[key]||0))[0];
+  const strikes=Array.from(new Set(expiryRows.map(r=>r.strike))).sort((x,y)=>x-y);
+  const pain=strikes.map(settle=>({strike:settle,pain:expiryRows.reduce((total,r)=>total+(r.side==='CE'?Math.max(0,settle-r.strike):Math.max(0,r.strike-settle))*(r.oi||0),0)})).sort((x,y)=>x.pain-y.pain)[0];
+  const spot=number(spotPrice),atm=spot===undefined?undefined:strikes.reduce((best,s)=>Math.abs(s-spot)<Math.abs(best-spot)?s:best,strikes[0]||0);
+  return {ceOi:sum(ce,'oi'),peOi:sum(pe,'oi'),ceVol:sum(ce,'volume'),peVol:sum(pe,'volume'),pcr:sum(ce,'oi')?sum(pe,'oi')/sum(ce,'oi'):undefined,volPcr:sum(ce,'volume')?sum(pe,'volume')/sum(ce,'volume'):undefined,callOi:maxBy(ce,'oi'),putOi:maxBy(pe,'oi'),callAdd:maxBy(ce,'oiChange'),putAdd:maxBy(pe,'oiChange'),maxPain:pain?.strike,atm,support:maxBy(pe,'oi')?.strike,resistance:maxBy(ce,'oi')?.strike};
+ },[expiryRows,spotPrice]);
  const expiryHistory=useMemo(()=>history.filter(s=>s.expiry===activeExpiry).sort((a,b)=>a.uploadedAt.localeCompare(b.uploadedAt)),[history,activeExpiry]);
  const previousSnapshot=expiryHistory.length>1?expiryHistory[expiryHistory.length-2]:undefined;
  const latestSnapshot=expiryHistory.length?expiryHistory[expiryHistory.length-1]:undefined;
@@ -77,6 +86,26 @@ export const NiftyOptionsCsvScannerView:React.FC=()=>{
   </section>
   {expiries.length>0&&<section className="rounded-xl border border-emerald-300/20 bg-[#0b1421] p-4"><label className="flex flex-wrap items-center gap-3 text-sm font-semibold text-slate-300"><span className="text-emerald-200">Select Expiry</span><select value={activeExpiry} onChange={e=>{const value=e.target.value;setExpiry(value);const saved=[...history].filter(item=>item.expiry===value).sort((a,b)=>a.uploadedAt.localeCompare(b.uploadedAt)).at(-1);if(saved){setRows(saved.rows||[]);setFileName(saved.fileName||'');}}} className="min-w-[180px] rounded-lg border border-white/10 bg-[#111e2d] px-3 py-2 text-sm text-white">{expiries.map(x=><option key={x} value={x}>{x}</option>)}</select></label></section>}
   {rows.length>0&&<>
+   <section className="rounded-2xl border border-cyan-300/20 bg-gradient-to-br from-[#102b30] via-[#0b1826] to-[#08111d] p-4 sm:p-5">
+    <div className="flex flex-wrap items-center justify-between gap-3"><div><p className="text-[11px] font-bold tracking-[.18em] text-cyan-200">MOTIQUANT · MARKET DASHBOARD</p><h2 className="mt-1 text-xl font-black text-white">NIFTY Options Intelligence</h2><p className="mt-1 text-xs text-slate-400">Uploaded CSV वर आधारित OI, PCR, Max Pain आणि key levels.</p></div><label className="text-xs text-slate-300">Spot Price (optional)<input type="number" inputMode="decimal" value={spotPrice} onChange={e=>setSpotPrice(e.target.value)} placeholder="उदा. 24312.40" className="mt-1 block w-36 rounded-lg border border-white/10 bg-[#111e2d] px-3 py-2 text-sm text-white"/></label></div>
+    <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+     <div className="rounded-xl bg-black/20 p-3"><p className="text-[11px] text-slate-400">Total Call OI</p><p className="mt-1 text-lg font-black text-rose-300">{fmt(analytics.ceOi)}</p></div>
+     <div className="rounded-xl bg-black/20 p-3"><p className="text-[11px] text-slate-400">Total Put OI</p><p className="mt-1 text-lg font-black text-emerald-300">{fmt(analytics.peOi)}</p></div>
+     <div className="rounded-xl bg-black/20 p-3"><p className="text-[11px] text-slate-400">Put Call Ratio (PCR)</p><p className="mt-1 text-lg font-black text-cyan-200">{analytics.pcr===undefined?"—":analytics.pcr.toFixed(2)}</p></div>
+     <div className="rounded-xl bg-black/20 p-3"><p className="text-[11px] text-slate-400">Volume PCR</p><p className="mt-1 text-lg font-black text-violet-200">{analytics.volPcr===undefined?"—":analytics.volPcr.toFixed(2)}</p></div>
+    </div>
+    <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
+     <div className="rounded-xl bg-black/20 p-3"><p className="text-[11px] text-slate-400">Max Pain Strike</p><p className="mt-1 text-lg font-black text-amber-200">{fmt(analytics.maxPain)}</p></div>
+     <div className="rounded-xl bg-black/20 p-3"><p className="text-[11px] text-slate-400">ATM Strike</p><p className="mt-1 text-lg font-black text-white">{fmt(analytics.atm)}</p></div>
+     <div className="rounded-xl bg-black/20 p-3"><p className="text-[11px] text-slate-400">Support · Highest PE OI</p><p className="mt-1 text-lg font-black text-emerald-300">{fmt(analytics.support)}</p></div>
+     <div className="rounded-xl bg-black/20 p-3"><p className="text-[11px] text-slate-400">Resistance · Highest CE OI</p><p className="mt-1 text-lg font-black text-rose-300">{fmt(analytics.resistance)}</p></div>
+    </div>
+    <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+     <div className="rounded-xl bg-black/20 p-3"><p className="text-xs font-bold text-rose-200">Call-side concentration</p><p className="mt-2 text-sm text-white">Highest CE OI: <b>{fmt(analytics.callOi?.strike)}</b> · {fmt(analytics.callOi?.oi)}</p><p className="mt-1 text-xs text-slate-400">Highest CE OI addition: {fmt(analytics.callAdd?.strike)} · {fmt(analytics.callAdd?.oiChange)}</p></div>
+     <div className="rounded-xl bg-black/20 p-3"><p className="text-xs font-bold text-emerald-200">Put-side concentration</p><p className="mt-2 text-sm text-white">Highest PE OI: <b>{fmt(analytics.putOi?.strike)}</b> · {fmt(analytics.putOi?.oi)}</p><p className="mt-1 text-xs text-slate-400">Highest PE OI addition: {fmt(analytics.putAdd?.strike)} · {fmt(analytics.putAdd?.oiChange)}</p></div>
+    </div>
+    <p className="mt-3 text-[10px] leading-relaxed text-slate-500">Max Pain uploaded OI वरून theoretical calculation आहे. Support/Resistance highest OI strikes वर आधारित indicative levels आहेत. हा live market feed नाही.</p>
+   </section>
    <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
     <div className="rounded-xl border border-white/10 bg-[#0b1421] p-4"><p className="text-xs text-slate-400">Total CE OI</p><p className="mt-1 text-2xl font-black text-rose-300">{fmt(totals.ce)}</p></div>
     <div className="rounded-xl border border-white/10 bg-[#0b1421] p-4"><p className="text-xs text-slate-400">Total PE OI</p><p className="mt-1 text-2xl font-black text-emerald-300">{fmt(totals.pe)}</p></div>
