@@ -3,7 +3,6 @@ import {
   Bell,
   Lock,
   Plus,
-  CandlestickChart,
   TrendingUp,
   Activity,
   Download,
@@ -241,7 +240,6 @@ export const Navbar: React.FC<NavbarProps> = ({
           {[
             { id: 'dashboard', label: 'Home', icon: LayoutDashboard },
             { id: 'swingScanner', label: 'Swing Scanner', icon: Activity },
-            { id: 'niftyWorkspace', label: 'NIFTY + TRADEX', icon: CandlestickChart },
             { id: 'smartMoney', label: 'Smart Money', icon: Activity },
             { id: 'weeklyStrongStocks', label: 'Weekly Strong', icon: Activity },
             { id: 'weeklyIncome', label: 'Weekly', icon: CalendarDays },
