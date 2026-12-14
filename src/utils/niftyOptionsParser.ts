@@ -67,6 +67,17 @@ const parseNseOptionChain = (text: string, filename: string, fallbackSpot = 0): 
     const ceHasData = [oiIndexes[0], changeOiIndexes[0], volumeIndexes[0], ivIndexes[0], ceLtpIndex, bidIndexes[0], askIndexes[0]].some(index => index != null && index >= 0 && hasNumericCell(c[index]));
     const peHasData = [oiIndexes[oiIndexes.length - 1], changeOiIndexes[changeOiIndexes.length - 1], volumeIndexes[volumeIndexes.length - 1], ivIndexes[ivIndexes.length - 1], peLtpIndex, bidIndexes[bidIndexes.length - 1], askIndexes[askIndexes.length - 1]].some(index => index != null && index >= 0 && hasNumericCell(c[index]));
     const rows: OptionRow[] = [];
+    // Apply the same negative market-value checks to NSE's duplicate-column layout
+    // as to flat CSVs. Missing/dash cells remain allowed; negative Change OI is valid.
+    const hasNegativeValue = (indexesToCheck: number[]) => indexesToCheck.some(index =>
+      index >= 0 && hasNumericCell(c[index]) && number(c[index]) < 0
+    );
+    if (ceHasData && hasNegativeValue([oiIndexes[0], volumeIndexes[0], ceLtpIndex, bidIndexes[0] ?? -1, askIndexes[0] ?? -1])) {
+      throw new Error('NSE CSV मध्ये CE OI, Volume, LTP, Bid किंवा Ask negative आहे. मूळ CSV तपासा.');
+    }
+    if (peHasData && hasNegativeValue([oiIndexes[oiIndexes.length - 1], volumeIndexes[volumeIndexes.length - 1], peLtpIndex, bidIndexes[bidIndexes.length - 1] ?? -1, askIndexes[askIndexes.length - 1] ?? -1])) {
+      throw new Error('NSE CSV मध्ये PE OI, Volume, LTP, Bid किंवा Ask negative आहे. मूळ CSV तपासा.');
+    }
     // Preserve contracts with OI but no traded premium: they belong in OI / PCR / support analysis, never in strategy legs.
     if (ceHasData) rows.push({
       expiry, strike, type: 'CE', ltp: ceLtp,
