@@ -37,11 +37,11 @@ test('rejects negative market values in NSE duplicate-column CSVs', () => {
   for (const index of [0, 2, 4, 5, 6, 8, 9, 10, 12, 14]) {
     const cells = [...valid];
     cells[index] = '-1';
-    assert.throws(() => parseCsv(headers + '\\n' + cells.join(',')), undefined, 'negative NSE market value at column ' + index);
+    assert.throws(() => parseCsv(headers + '\n' + cells.join(',')), undefined, 'negative NSE market value at column ' + index);
   }
   const negativeChangeOi = [...valid];
   negativeChangeOi[1] = '-5000';
-  assert.doesNotThrow(() => parseCsv(headers + '\\n' + negativeChangeOi.join(',')));
+  assert.doesNotThrow(() => parseCsv(headers + '\n' + negativeChangeOi.join(',')));
 });
 
 
