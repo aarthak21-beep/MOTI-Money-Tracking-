@@ -560,7 +560,8 @@ export const NiftyOptionsScannerView: React.FC = () => {
     else if (!spotTrusted) reason = 'विश्वसनीय CSV / Manual Spot उपलब्ध नाही.';
     else if (!expiryAnalytics.oiDataComplete || mixedSnapshot) reason = 'या expiry चे OI / Change OI / paired strikes अपूर्ण किंवा mixed snapshot आहेत.';
     else if (!priorComplete) reason = 'या expiry चा मागील trading-day matching CSV आवश्यक आहे.';
-    else if (!overallMarketDirection.oiDataComplete || !overallMarketDirection.comparableSnapshots) reason = 'Market-wide expiry snapshots पूर्ण / comparable नाहीत.';
+    else if (!overallMarketDirection.oiDataComplete) reason = 'Market-wide OI / Change OI data अपूर्ण आहे; सर्व expiry चा विश्वासार्ह एकत्रित bias मोजता येत नाही.';
+    else if (!overallMarketDirection.comparableSnapshots) reason = 'वेगवेगळ्या expiry चे CSV snapshots एकाच trading session / comparable upload set मधले नाहीत; market-wide confirmation रोखले आहे.';
     else if (bias === 'NEUTRAL' || bias === 'WAIT') reason = 'या expiry मध्ये स्पष्ट bullish / bearish OI-PCR direction नाही.';
     else if (!qualified.length) reason = 'Volume, spread, IV, price + OI momentum आणि score चे सर्व निकष पूर्ण नाहीत.';
     else if (!best) reason = 'या expiry चा signal overall market direction शी जुळत नाही.';
@@ -576,7 +577,8 @@ export const NiftyOptionsScannerView: React.FC = () => {
     if (!chain.length) reason = 'Option Chain CSV upload आवश्यक आहे.';
     else if (!selectedExpiryDailyComparison) reason = 'मागील trading-day चा matching CSV snapshot नाही; momentum confirm नाही.';
     else if (!summary.oiDataComplete || !selectedExpiryAnalytics?.oiDataComplete) reason = 'OI / Change in OI / paired CE-PE data अपूर्ण आहे.';
-    else if (!overallMarketDirection.oiDataComplete || !overallMarketDirection.comparableSnapshots) reason = 'Market-wide expiry snapshots एकाच वेळेचे किंवा पूर्ण नाहीत.';
+    else if (!overallMarketDirection.oiDataComplete) reason = 'Market-wide OI / Change OI data अपूर्ण आहे; एकत्रित market bias confirm होत नाही.';
+    else if (!overallMarketDirection.comparableSnapshots) reason = 'Expiry-wise CSV snapshots एकाच session चे / comparable नाहीत; market-wide direction confirm होत नाही.';
     else if (!proRadar.length) reason = 'Selected expiry मध्ये पात्र contracts किंवा trusted Spot उपलब्ध नाही.';
     else if (!qualified.length) reason = 'Volume, spread, IV, price+OI momentum आणि score चे सर्व निकष पूर्ण नाहीत.';
     else if (!best) reason = 'Selected expiry चा BUY setup overall market direction शी जुळत नाही.';
