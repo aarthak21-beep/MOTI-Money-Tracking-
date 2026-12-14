@@ -1,0 +1,71 @@
+import React, { useMemo, useState } from 'react';
+import { Upload, FileSpreadsheet, Search, RefreshCw, TrendingUp, TrendingDown, Activity } from 'lucide-react';
+
+type Side = 'CE' | 'PE';
+type OptionRow = { strike:number; side:Side; expiry?:string; oi?:number; oiChange?:number; volume?:number; iv?:number; ltp?:number; change?:number; bid?:number; ask?:number };
+const norm=(s:string)=>s.toLowerCase().replace(/[^a-z0-9]/g,'');
+const number=(s:string|undefined):number|undefined=>{ if(!s || ['-','na','n/a'].includes(s.trim().toLowerCase())) return undefined; const n=Number(s.replace(/[₹,%\s,]/g,'')); return Number.isFinite(n)?n:undefined; };
+function split(line:string){const out:string[]=[];let v='',q=false;for(let i=0;i<line.length;i++){const c=line[i];if(c==='"'){if(q&&line[i+1]==='"'){v+='"';i++;}else q=!q;}else if(c===','&&!q){out.push(v.trim());v='';}else v+=c;}out.push(v.trim());return out;}
+function parse(text:string):OptionRow[]{
+ const lines=text.replace(/^\uFEFF/,'').split(/\r?\n/).filter(x=>x.trim()); let hi=-1, headers:string[]=[];
+ for(let i=0;i<Math.min(lines.length,12);i++){const h=split(lines[i]).map(norm);if(h.some(x=>x.includes('strikeprice')||x==='strike')&&(h.some(x=>x.includes('call')||x==='ceoi'||x==='ce'))){hi=i;headers=split(lines[i]);break;} if(h.includes('strikeprice')&&h.some(x=>x==='optiontype'||x==='instrumenttype')){hi=i;headers=split(lines[i]);break;}}
+ if(hi<0) throw new Error('NIFTY option-chain CSV header सापडला नाही. Strike Price आणि CE/PE columns आवश्यक आहेत.');
+ const h=headers.map(norm); const find=(...keys:string[])=>h.findIndex(x=>keys.includes(x));
+ const directSide=find('optiontype','instrumenttype','cp','right');
+ const strikeCol=find('strikeprice','strike','strikepr');
+ const expiryCol=find('expirydate','expiry','expirationdate');
+ const rows:OptionRow[]=[];
+ const aliases:{key:keyof OptionRow; names:string[]}[]=[
+  {key:'oi',names:['openinterest','oi']},{key:'oiChange',names:['changeinoi','changeoi','oichange','chginoi']},
+  {key:'volume',names:['volume','tradedvolume','vol']},{key:'iv',names:['impliedvolatility','iv']},
+  {key:'ltp',names:['ltp','lastprice','lasttradedprice','close']},{key:'change',names:['change','pricechange','netchange']},
+  {key:'bid',names:['bidprice','bid']},{key:'ask',names:['askprice','ask']}
+ ];
+ const paired=directSide<0;
+ const colFor=(side:Side,key:keyof OptionRow)=>{
+  const base=aliases.find(a=>a.key===key)?.names||[];
+  return h.findIndex(x=>base.some(b=>x===b||x===side.toLowerCase()+b||x===side.toLowerCase()+b.replace(/^openinterest$/,'oi')||x=== (side==='CE'?'calls':'puts')+b));
+ };
+ for(const line of lines.slice(hi+1)){const c=split(line);const strike=number(c[strikeCol]);if(strike===undefined)continue;
+  const expiry=expiryCol>=0?c[expiryCol]:undefined;
+  for(const side of ['CE','PE'] as Side[]){if(!paired && (c[directSide]||'').trim().toUpperCase().replace('CALL','CE').replace('PUT','PE')!==side)continue;
+   const row:OptionRow={strike,side,expiry};
+   for(const a of aliases){const idx=paired?colFor(side,a.key):find(...a.names); if(idx>=0) (row as any)[a.key]=number(c[idx]);}
+   if(Object.keys(row).some(k=>!['strike','side','expiry'].includes(k))) rows.push(row);
+  }
+ }
+ if(!rows.length) throw new Error('CSV मधून CE/PE option rows वाचता आले नाहीत. NSE Option Chain CSV वापरा.');
+ return rows.sort((a,b)=>a.strike-b.strike||(a.side=== 'CE'?-1:1));
+}
+const fmt=(n?:number)=>n===undefined?'—':n.toLocaleString('en-IN',{maximumFractionDigits:2});
+export const NiftyOptionsCsvScannerView:React.FC=()=>{
+ const [rows,setRows]=useState<OptionRow[]>([]);const [fileName,setFileName]=useState('');const [error,setError]=useState('');const [side,setSide]=useState<'ALL'|Side>('ALL');const [query,setQuery]=useState('');
+ const onFile=async(file?:File)=>{if(!file)return;setError('');try{const parsed=parse(await file.text());setRows(parsed);setFileName(file.name);}catch(e){setRows([]);setError(e instanceof Error?e.message:'CSV वाचता आला नाही.');}};
+ const filtered=useMemo(()=>rows.filter(r=>(side==='ALL'||r.side===side)&&(!query||String(r.strike).includes(query))),[rows,side,query]);
+ const totals=useMemo(()=>({ce:rows.filter(r=>r.side==='CE').reduce((s,r)=>s+(r.oi||0),0),pe:rows.filter(r=>r.side==='PE').reduce((s,r)=>s+(r.oi||0),0),vol:rows.reduce((s,r)=>s+(r.volume||0),0)}),[rows]);
+ const maxOi=Math.max(1,...rows.map(r=>r.oi||0));
+ return <div className="space-y-5 moti-dashboard">
+  <section className="rounded-2xl border border-emerald-300/20 bg-gradient-to-br from-[#102b30] via-[#0b1826] to-[#08111d] p-5 sm:p-7">
+   <div className="flex flex-wrap items-center justify-between gap-3"><div><p className="text-xs font-bold tracking-[.22em] text-emerald-300">MOTI · OPTIONS INTELLIGENCE</p><h1 className="mt-2 text-2xl sm:text-3xl font-black text-white">NIFTY 50 Options CSV Scanner</h1><p className="mt-2 max-w-2xl text-sm text-slate-300">फक्त NIFTY 50 index option-chain CSV. CE / PE OI, change in OI, volume, IV आणि premium एका dashboard मध्ये.</p></div><div className="rounded-xl border border-emerald-300/20 bg-emerald-300/10 p-3 text-emerald-200"><Activity className="h-7 w-7"/></div></div>
+   <label className="mt-5 flex cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed border-emerald-300/35 bg-black/20 px-4 py-7 text-center hover:bg-emerald-300/5">
+    <Upload className="h-7 w-7 text-emerald-300"/><span className="mt-2 text-sm font-bold text-white">Upload NIFTY option-chain CSV</span><span className="mt-1 text-xs text-slate-400">NSE option chain CSV किंवा CE/PE columns असलेली CSV</span><input type="file" accept=".csv,text/csv" className="hidden" onChange={e=>onFile(e.target.files?.[0])}/>
+   </label>
+   {fileName&&<p className="mt-3 flex items-center gap-2 text-xs text-emerald-300"><FileSpreadsheet className="h-4 w-4"/>{fileName} · {rows.length} option rows loaded</p>}
+   {error&&<p role="alert" className="mt-3 rounded-lg border border-rose-400/30 bg-rose-400/10 p-3 text-sm text-rose-300">{error}</p>}
+  </section>
+  {rows.length>0&&<>
+   <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+    <div className="rounded-xl border border-white/10 bg-[#0b1421] p-4"><p className="text-xs text-slate-400">Total CE OI</p><p className="mt-1 text-2xl font-black text-rose-300">{fmt(totals.ce)}</p></div>
+    <div className="rounded-xl border border-white/10 bg-[#0b1421] p-4"><p className="text-xs text-slate-400">Total PE OI</p><p className="mt-1 text-2xl font-black text-emerald-300">{fmt(totals.pe)}</p></div>
+    <div className="rounded-xl border border-white/10 bg-[#0b1421] p-4"><p className="text-xs text-slate-400">Total option volume</p><p className="mt-1 text-2xl font-black text-cyan-200">{fmt(totals.vol)}</p></div>
+   </div>
+   <section className="rounded-2xl border border-white/10 bg-[#0b1421] p-4">
+    <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="font-bold text-white">Option Chain Analysis</h2><p className="text-xs text-slate-400">OI bar हा uploaded file मधील तुलनात्मक OI दाखवतो.</p></div><button onClick={()=>{setRows([]);setFileName('');setQuery('');setSide('ALL');}} className="inline-flex items-center gap-2 rounded-lg border border-white/10 px-3 py-2 text-xs text-slate-300"><RefreshCw className="h-3.5 w-3.5"/>Clear CSV</button></div>
+    <div className="mt-4 flex flex-wrap gap-2"><div className="flex rounded-lg border border-white/10 p-1">{(['ALL','CE','PE'] as const).map(s=><button key={s} onClick={()=>setSide(s)} className={`rounded-md px-3 py-1.5 text-xs font-bold ${side===s?'bg-emerald-300/15 text-emerald-200':'text-slate-400'}`}>{s}</button>)}</div><div className="relative min-w-[150px] flex-1"><Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-500"/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Filter strike price" className="w-full pl-9 pr-3 py-2 text-sm"/></div></div>
+    <div className="mt-4 overflow-x-auto"><table className="w-full min-w-[850px] text-left text-xs"><thead><tr>{['Strike','Type','OI','Change OI','Volume','IV','LTP','Change','OI strength'].map(x=><th key={x} className="px-3 py-3">{x}</th>)}</tr></thead><tbody>{filtered.map((r,i)=><tr key={r.strike+'-'+r.side+'-'+i} className="border-t border-white/5"><td className="px-3 py-3 font-bold text-white">{fmt(r.strike)}</td><td className={`px-3 py-3 font-bold ${r.side==='CE'?'text-rose-300':'text-emerald-300'}`}>{r.side}</td><td className="px-3 py-3">{fmt(r.oi)}</td><td className={`px-3 py-3 ${(r.oiChange||0)>=0?'text-emerald-300':'text-rose-300'}`}>{fmt(r.oiChange)}</td><td className="px-3 py-3">{fmt(r.volume)}</td><td className="px-3 py-3">{fmt(r.iv)}</td><td className="px-3 py-3 font-semibold">{fmt(r.ltp)}</td><td className={`px-3 py-3 ${(r.change||0)>=0?'text-emerald-300':'text-rose-300'}`}>{fmt(r.change)}</td><td className="px-3 py-3"><div className="h-2 w-24 overflow-hidden rounded-full bg-slate-700"><div className={`h-full ${r.side==='CE'?'bg-rose-400':'bg-emerald-400'}`} style={{width:`${Math.min(100,(r.oi||0)/maxOi*100)}%`}}/></div></td></tr>)}</tbody></table></div>
+    <p className="mt-3 text-[11px] text-slate-500">CSV मधील आकडे जसेच्या तसे दाखवले आहेत. हे dashboard स्वतःहून live market data घेत नाही किंवा buy/sell call देत नाही.</p>
+   </section>
+  </>}
+  {!rows.length&&!error&&<div className="rounded-xl border border-white/10 bg-[#0b1421] p-5 text-sm text-slate-400">CSV upload केल्यावर CE/PE strike-wise analysis इथे दिसेल.</div>}
+ </div>;
+};
