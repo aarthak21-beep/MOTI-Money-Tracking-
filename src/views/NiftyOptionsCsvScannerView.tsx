@@ -61,7 +61,8 @@ function detectSpotPrice(text:string):string|undefined {
  for(const pattern of patterns){const match=text.match(pattern);const value=number(match?.[1]);if(value!==undefined&&value>0)return String(value);}
  return undefined;
 }
-\nconst fmt=(n?:number)=>n===undefined?'—':n.toLocaleString('en-IN',{maximumFractionDigits:2});
+
+const fmt=(n?:number)=>n===undefined?'—':n.toLocaleString('en-IN',{maximumFractionDigits:2});
 type OiSignal='Long Buildup'|'Short Buildup'|'Short Covering'|'Long Unwinding'|'No Clear Signal';
 const getOiSignal=(r:OptionRow):OiSignal=>{if(r.change===undefined||r.oiChange===undefined||r.change===0||r.oiChange===0)return 'No Clear Signal';if(r.change>0&&r.oiChange>0)return 'Long Buildup';if(r.change<0&&r.oiChange>0)return 'Short Buildup';if(r.change>0&&r.oiChange<0)return 'Short Covering';return 'Long Unwinding';};
 const signalStyle=(s:OiSignal)=>s==='Long Buildup'?'text-emerald-300':s==='Short Buildup'?'text-rose-300':s==='Short Covering'?'text-cyan-300':s==='Long Unwinding'?'text-amber-300':'text-slate-400';
