@@ -1195,48 +1195,6 @@ export const NiftyOptionsScannerView: React.FC = () => {
       <p className="mt-3 text-[10px] text-slate-500">TRADE म्हणजे EOD CSV वरून पुढील session साठी watchlist setup; actual entry, target आणि stop-loss पुढील session च्या live premium व price confirmation शिवाय निश्चित होत नाहीत. अपुरा data = NO TRADE.</p>
     </section>
 
-    <section className="rounded-2xl border border-violet-300/20 bg-gradient-to-br from-[#21183b] via-[#101a2d] to-[#0d1527] p-5">
-      <div className="flex flex-wrap items-center justify-between gap-2"><div><p className="text-[10px] font-bold uppercase tracking-[0.2em] text-violet-300">MOTI PRO · Options Radar</p><h2 className="mt-1 text-xl font-black text-white">CE / PE Opportunity Radar · Selected Expiry</h2></div><span className="rounded-full border border-violet-300/30 px-3 py-1 text-[10px] font-bold text-violet-200">CSV EOD DATA</span></div>
-      <p className="mt-2 text-xs text-slate-400">PCR, OI change, volume, ATM जवळीक, मागील उपलब्ध trading-day CSV Price + OI, IV आणि उपलब्ध bid-ask spread यांवर आधारित heuristic score.</p>
-      {proRadar.some(option => option.bias === 'WAIT') && <div className="mt-4 rounded-xl border border-amber-300/20 bg-amber-300/5 p-3 text-xs text-amber-100">WAIT असलेल्या expiry मधील CE/PE contracts फक्त Watchlist आहेत — BUY signals नाहीत.</div>}
-      <div className="mt-4 grid grid-cols-3 gap-2 text-center text-xs"><div className="rounded-lg border border-emerald-300/20 bg-emerald-300/5 p-2"><b className="block text-emerald-300">{proRadar.filter(x => x.strength === 'STRONG').length}</b><span className="text-slate-300">STRONG</span></div><div className="rounded-lg border border-sky-300/20 bg-sky-300/5 p-2"><b className="block text-sky-300">{proRadar.filter(x => x.strength === 'MEDIUM').length}</b><span className="text-slate-300">MEDIUM</span></div><div className="rounded-lg border border-amber-300/20 bg-amber-300/5 p-2"><b className="block text-amber-200">{proRadar.filter(x => x.strength === 'WEAK' || x.strength === 'UNCONFIRMED' || x.strength === 'NO CLEAR CHANGE').length}</b><span className="text-slate-300">WEAK / OTHER</span></div></div>
-      {!proRadar.length ? <div className="mt-4 rounded-xl border border-amber-300/20 bg-amber-300/5 p-4 text-sm text-amber-100"><p className="font-bold">Candidate तयार झाला नाही · कारण</p><p className="mt-1">{!chain.length ? 'निवडलेल्या expiry साठी CSV rows नाहीत. योग्य expiry निवडा किंवा NSE Option Chain CSV upload करा.' : !summary.spot || selectedExpirySource.spotSource === 'ESTIMATED' ? 'विश्वासार्ह NIFTY Spot उपलब्ध नाही. CSV मधील Underlying Value द्या किंवा Manual NIFTY Spot भरा.' : hasMixedCsvSnapshots(chain) ? 'CSV uploads 15 मिनिटांपेक्षा वेगळ्या वेळांचे मिसळले आहेत. एकाच EOD snapshot चा पूर्ण CSV पुन्हा upload करा.' : !hasMinimumPairedStrikeCoverage(chain) ? 'किमान 5 paired CE/PE strikes आवश्यक आहेत. Full Option Chain CSV upload करा.' : !summary.oiDataComplete ? 'OI किंवा Change OI अपूर्ण आहे. पूर्ण numeric OI आणि Change OI असलेला CSV upload करा.' : `Spot ±600 points मध्ये ₹10,000 premium budget (LTP × lot size) मध्ये बसणारे positive-LTP contracts उपलब्ध नाहीत. दुसरी expiry किंवा updated CSV तपासा.`}</p></div> : <div className="mt-4 grid gap-3 md:grid-cols-3">
-        {proRadar.slice().sort((a, b) => ({ STRONG: 0, MEDIUM: 1, WEAK: 2, UNCONFIRMED: 3, 'NO CLEAR CHANGE': 4 }[a.strength] ?? 5) - ({ STRONG: 0, MEDIUM: 1, WEAK: 2, UNCONFIRMED: 3, 'NO CLEAR CHANGE': 4 }[b.strength] ?? 5) || b.score - a.score).map((option, index) => { const stage = option.bias === 'WAIT' ? 'WATCHLIST · NOT A BUY SIGNAL' : !option.hasPriorSnapshot ? 'DATA INCOMPLETE · WATCH' : option.score >= 80 ? 'STRONG SETUP' : option.score >= 65 ? 'GOOD SETUP' : option.score >= 50 ? 'WATCH' : 'LOW CONFIDENCE'; return <div key={option.expiry + option.strike + option.type} className="rounded-xl border border-slate-600/60 bg-[#0b1424] p-4">
-          <div className="flex items-center justify-between gap-2"><span className="text-xs font-bold text-violet-200">#{index + 1} · {option.type}</span><span className={'text-[10px] font-black ' + (option.strength === 'STRONG' ? 'text-emerald-300' : option.strength === 'MEDIUM' ? 'text-sky-300' : 'text-amber-200')}>Price/OI strength {option.strength} · {option.strengthScore}/100</span><span className="text-[10px] font-bold text-slate-300">{stage}</span></div>
-          <p className="mt-2 text-[11px] font-bold text-cyan-200">Expiry {option.expiry} · {option.bias}</p><p className="mt-1 text-xl font-black text-white">{fmt(option.strike)} {option.type}</p><p className="mt-1 text-xs text-slate-400">Radar rank score <b className="text-violet-200">{option.score}/100</b> · LTP ₹{fmt(option.ltp)}</p><p className="mt-1 text-[11px] font-bold">Decision: <span className={option.decision === 'BUY' ? 'text-emerald-300' : option.decision === 'AVOID' ? 'text-rose-300' : 'text-amber-200'}>{option.decision}</span> · {option.intradayCompared ? 'Previous CSV snapshot comparison' : 'Prior CSV snapshot required'}</p><p className="mt-1 text-[10px] text-slate-400">Spread: {option.spreadPct === null ? 'Unavailable · Bid/Ask data missing' : option.spreadPct.toFixed(2) + (option.spreadValid ? '% · PASS' : '% · FAIL (>2%)')} · IV: {option.iv ? option.iv.toFixed(1) + '%' : 'Unavailable'}</p>
-          <div className="mt-3 grid grid-cols-2 gap-2 text-xs"><div><span className="text-slate-500">Entry reference</span><p className="font-bold text-white">₹{fmt(option.ltp)}</p></div><div><span className="text-slate-500">ATM पासून अंतर</span><p className="font-bold text-white">{fmt(option.distance)}%</p></div></div>
-          <div className="mt-3 border-t border-slate-700 pt-3">
-            <p className="text-[10px] font-bold text-slate-300">FILTER-BY-FILTER CHECK</p>
-            <div className="mt-2 grid grid-cols-2 gap-2 text-[10px]">
-              {[
-                ['CSV source', option.source === 'CSV IMPORT'],
-                ['Prior-day match', option.hasPriorSnapshot],
-                ['Market direction', overallMarketDirection.bias !== 'NEUTRAL' && overallMarketDirection.bias !== 'WAIT' && option.bias === overallMarketDirection.bias],
-                ['Volume ≥ median', option.volumeConfirmed],
-                ['Spread ≤ 2%', option.spreadValid],
-                ['IV 5–50%', option.ivValid],
-                ['Aligned momentum', option.signal === 'LONG BUILDUP' || option.signal === 'SHORT COVERING'],
-                ['Score ≥ 75', option.score >= 75]
-              ].map(([label, passed]) => <span key={label as string} className={passed ? 'text-emerald-300' : 'text-rose-300'}>{label === 'Spread ≤ 2%' && option.spreadPct === null ? '⚠ DATA MISSING' : passed ? '✓ PASS' : '✕ FAIL'} · {label}</span>)}
-            </div>
-            <p className="mt-2 text-[10px] font-semibold text-amber-200">Trade block reason: {[
-              option.source !== 'CSV IMPORT' && 'CSV source unavailable',
-              !option.hasPriorSnapshot && 'Prior-day snapshot missing',
-              (overallMarketDirection.bias === 'NEUTRAL' || overallMarketDirection.bias === 'WAIT' || option.bias !== overallMarketDirection.bias) && 'Market direction mismatch',
-              !option.volumeConfirmed && 'Volume below median',
-              option.spreadPct === null && 'Spread data unavailable · BUY blocked until Bid/Ask is supplied',
-              option.spreadPct !== null && !option.spreadValid && 'Spread above 2%',
-              !option.ivValid && 'IV outside 5–50%',
-              !(option.signal === 'LONG BUILDUP' || option.signal === 'SHORT COVERING') && 'Momentum not aligned',
-              option.score < 75 && 'Score below 75'
-            ].filter(Boolean).join(' · ') || 'No filter block on this candidate'}</p>
-            <p className="mt-2 text-[10px] text-slate-400">Price change: {option.priceChangePct.toFixed(2)}% · OI change: {option.oiChangePct.toFixed(2)}% · Volume: {fmt(option.volumeDelta)} / median {fmt(option.medianVolume)}</p>
-            <p className="mt-1 text-[10px] text-slate-400">Price + OI: {option.signal} · Spread: {option.spreadPct === null ? 'DATA MISSING (not a measured breach)' : option.spreadPct.toFixed(2) + (option.spreadValid ? '% PASS' : '% FAIL · above 2%')} · IV: {option.iv.toFixed(1)}%</p>
-          </div></div>; })}
-      </div>}
-      <p className="mt-3 text-[10px] text-amber-200/80">हे heuristic decision-support आहे; BUY label म्हणजे खात्रीशीर signal नाही. Market price, spread, IV आणि spot confirmation तपासा. Paper trading शिवाय live order place होत नाही.</p>
-    </section>
-
     <div className="grid gap-3 sm:grid-cols-3">
       <div className="rounded-xl border border-[#1e2e4f] bg-[#0d1527] p-4"><div className="flex flex-wrap items-center justify-between gap-2"><p className="text-xs text-slate-400">NIFTY Spot</p><span className={'rounded-md px-2 py-1 text-[9px] font-black ' + (selectedExpirySource.spotSource === 'FYERS LIVE' ? 'bg-emerald-300/15 text-emerald-300' : selectedExpirySource.spotSource === 'CSV IMPORT' ? 'bg-amber-300/15 text-amber-300' : 'bg-slate-500/20 text-slate-300')}>{selectedExpirySource.spotSource}</span></div><p className="mt-1 text-xl font-black text-white">{summary.spot ? fmt(summary.spot) : '—'}</p><p className="mt-1 text-[10px] text-slate-500">{selectedExpirySource.updatedAt && selectedExpirySource.spotSource !== 'OLD DATA' ? 'Last updated: ' + new Date(selectedExpirySource.updatedAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) : 'जुना data · Live quote उपलब्ध नाही'}</p></div>
       <div className="rounded-xl border border-[#1e2e4f] bg-[#0d1527] p-4"><p className="text-xs text-slate-400">Put / Call OI Ratio</p><p className="mt-1 text-xl font-black text-white">{summary.pcr ? summary.pcr.toFixed(2) : '—'}</p></div>
