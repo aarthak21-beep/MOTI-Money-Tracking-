@@ -76,6 +76,27 @@ export const NiftyOptionsCsvScannerView:React.FC=()=>{
   const spot=number(appliedSpotPrice),atm=spot===undefined?undefined:strikes.reduce((best,s)=>Math.abs(s-spot)<Math.abs(best-spot)?s:best,strikes[0]||0);
   return {painByStrike,ceLevels:topLevels(ce,'oi'),peLevels:topLevels(pe,'oi'),ceAddLevels:topLevels(ce,'oiChange'),peAddLevels:topLevels(pe,'oiChange'),ceOi:sum(ce,'oi'),peOi:sum(pe,'oi'),ceVol:sum(ce,'volume'),peVol:sum(pe,'volume'),pcr:sum(ce,'oi')?sum(pe,'oi')/sum(ce,'oi'):undefined,volPcr:sum(ce,'volume')?sum(pe,'volume')/sum(ce,'volume'):undefined,callOi:maxBy(ce,'oi'),putOi:maxBy(pe,'oi'),callAdd:maxBy(ce,'oiChange'),putAdd:maxBy(pe,'oiChange'),maxPain:pain?.strike,atm,support:maxBy(pe,'oi')?.strike,resistance:maxBy(ce,'oi')?.strike};
  },[analysisRows,appliedSpotPrice]);
+ const tradeDecision=useMemo(()=>{
+  const spot=number(appliedSpotPrice);
+  const ceAdd=analytics.ceAddLevels.reduce((n,x)=>n+x.value,0);
+  const peAdd=analytics.peAddLevels.reduce((n,x)=>n+x.value,0);
+  const reasons:string[]=[];let score=0;
+  if(spot===undefined||!analysisRows.length||analytics.pcr===undefined)return {label:'NO TRADE',tone:'text-amber-200',score:0,reasons:['Spot Price Apply करा आणि वैध CE/PE OI असलेली CSV निवडा.'],trigger:'पुरेसा डेटा उपलब्ध नाही.'};
+  if(analytics.pcr>=1.15){score+=2;reasons.push('PCR 1.15 किंवा जास्त — Put OI तुलनेने मजबूत.');}
+  else if(analytics.pcr<=0.85){score-=2;reasons.push('PCR 0.85 किंवा कमी — Call OI तुलनेने मजबूत.');}
+  else reasons.push('PCR neutral range मध्ये आहे.');
+  if(ceAdd>0||peAdd>0){
+   if(peAdd>ceAdd*1.1){score+=1;reasons.push('PE OI addition, CE addition पेक्षा किमान 10% जास्त.');}
+   else if(ceAdd>peAdd*1.1){score-=1;reasons.push('CE OI addition, PE addition पेक्षा किमान 10% जास्त.');}
+   else reasons.push('CE/PE OI addition मध्ये स्पष्ट फरक नाही.');
+  } else reasons.push('Change in OI data अपुरा आहे.');
+  if(analytics.volPcr!==undefined){if(analytics.volPcr>=1.1){score+=1;reasons.push('Volume PCR 1.10 पेक्षा जास्त — Put-side volume जास्त.');}else if(analytics.volPcr<=0.9){score-=1;reasons.push('Volume PCR 0.90 पेक्षा कमी — Call-side volume जास्त.');}else reasons.push('Volume PCR neutral range मध्ये आहे.');}
+  if(analytics.maxPain!==undefined){if(spot>analytics.maxPain){score+=1;reasons.push('Spot हा Max Pain पेक्षा वर आहे.');}else if(spot<analytics.maxPain){score-=1;reasons.push('Spot हा Max Pain पेक्षा खाली आहे.');}}
+  const label=score>=3?'BULLISH BIAS':score<=-3?'BEARISH BIAS':'SIDEWAYS / WAIT';
+  const tone=score>=3?'text-emerald-300':score<=-3?'text-rose-300':'text-amber-200';
+  const trigger=score>=3?'Resistance zone च्या वर EOD close/पुढील session confirmation मिळाल्यावरच bullish setup विचारात घ्या.':score<=-3?'Support zone च्या खाली EOD close/पुढील session confirmation मिळाल्यावरच bearish setup विचारात घ्या.':'स्पष्ट breakout/breakdown आणि OI confirmation येईपर्यंत trade टाळा.';
+  return {label,tone,score,reasons,trigger};
+ },[appliedSpotPrice,analysisRows,analytics]);
  const expiryHistory=useMemo(()=>history.filter(s=>s.expiry===activeExpiry).sort((a,b)=>a.uploadedAt.localeCompare(b.uploadedAt)),[history,activeExpiry]);
  const previousSnapshot=expiryHistory.length>1?expiryHistory[expiryHistory.length-2]:undefined;
  const latestSnapshot=expiryHistory.length?expiryHistory[expiryHistory.length-1]:undefined;
@@ -118,6 +139,13 @@ export const NiftyOptionsCsvScannerView:React.FC=()=>{
      <div className="rounded-xl bg-black/20 p-3"><p className="text-xs font-bold text-emerald-200">Put-side concentration</p><p className="mt-2 text-sm text-white">Highest PE OI: <b>{fmt(analytics.putOi?.strike)}</b> · {fmt(analytics.putOi?.oi)}</p><p className="mt-1 text-xs text-slate-400">Highest PE OI addition: {fmt(analytics.putAdd?.strike)} · {fmt(analytics.putAdd?.oiChange)}</p></div>
     </div>
     <p className="mt-3 text-[10px] leading-relaxed text-slate-500">Max Pain uploaded OI वरून theoretical calculation आहे. Support/Resistance highest OI strikes वर आधारित indicative levels आहेत. हा live market feed नाही.</p>
+   </section>
+   <section className="rounded-2xl border border-violet-300/20 bg-gradient-to-br from-[#17152c] to-[#0b1421] p-4 sm:p-5">
+    <div className="flex flex-wrap items-center justify-between gap-2"><div><p className="text-[11px] font-bold tracking-[.18em] text-violet-200">MOTI · EOD TRADE DECISION ENGINE</p><h2 className="mt-1 text-lg font-black text-white">Market Bias & Confirmation</h2></div><span className={"rounded-lg bg-black/25 px-3 py-2 text-sm font-black "+tradeDecision.tone}>{tradeDecision.label}</span></div>
+    <p className="mt-2 text-xs text-slate-400">Score: {tradeDecision.score>0?'+':''}{tradeDecision.score} · फक्त निवडलेल्या expiry, ±1500 Spot range आणि uploaded EOD snapshot वर आधारित.</p>
+    <div className="mt-3 rounded-lg bg-black/25 p-3"><p className="text-xs font-bold text-cyan-200">Confirmation needed</p><p className="mt-1 text-sm text-white">{tradeDecision.trigger}</p></div>
+    <div className="mt-3"><p className="text-xs font-bold text-slate-300">Bias reasons</p><ul className="mt-2 space-y-1.5">{tradeDecision.reasons.map((reason,i)=><li key={i} className="text-xs leading-relaxed text-slate-300">• {reason}</li>)}</ul></div>
+    <p className="mt-3 text-[10px] leading-relaxed text-amber-200/80">हा नियमाधारित EOD bias आहे; buy/sell recommendation नाही. Intraday OHLC/ATR नसल्याने अचूक Entry, Stop-loss व Targets मोजता येत नाहीत. पुढील session मध्ये price action आणि OI पुन्हा तपासा.</p>
    </section>
    <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
     <div className="rounded-xl border border-white/10 bg-[#0b1421] p-4"><p className="text-xs text-slate-400">Total CE OI</p><p className="mt-1 text-2xl font-black text-rose-300">{fmt(totals.ce)}</p></div>
