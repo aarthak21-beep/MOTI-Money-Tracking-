@@ -44,24 +44,6 @@ function parse(text:string):OptionRow[]{
  return rows.sort((a,b)=>a.strike-b.strike||(a.side=== 'CE'?-1:1));
 }
 
-function detectSpotPrice(text:string):string|undefined {
- const lines=text.replace(/^\uFEFF/,'').split(/\r?\n/).filter(x=>x.trim());
- // NSE and broker exports may expose the underlying value as a labelled field.
- for(let i=0;i<Math.min(lines.length,20);i++){
-  const cells=split(lines[i]), headers=cells.map(norm);
-  const idx=headers.findIndex(x=>['underlyingvalue','underlyingprice','spotprice','indexvalue','underlyingindexvalue'].includes(x));
-  if(idx>=0){
-   for(let j=i+1;j<Math.min(lines.length,i+6);j++){
-    const value=number(split(lines[j])[idx]);
-    if(value!==undefined&&value>0)return String(value);
-   }
-  }
- }
- const patterns=[/(?:underlying\s*value|underlying\s*price|spot\s*price|index\s*value)\s*[:=,-]?\s*([\d,]+(?:\.\d+)?)/i,/(?:NIFTY\s*50)\s*[:=,-]\s*([\d,]+(?:\.\d+)?)/i];
- for(const pattern of patterns){const match=text.match(pattern);const value=number(match?.[1]);if(value!==undefined&&value>0)return String(value);}
- return undefined;
-}
-
 const fmt=(n?:number)=>n===undefined?'—':n.toLocaleString('en-IN',{maximumFractionDigits:2});
 type OiSignal='Long Buildup'|'Short Buildup'|'Short Covering'|'Long Unwinding'|'No Clear Signal';
 const getOiSignal=(r:OptionRow):OiSignal=>{if(r.change===undefined||r.oiChange===undefined||r.change===0||r.oiChange===0)return 'No Clear Signal';if(r.change>0&&r.oiChange>0)return 'Long Buildup';if(r.change<0&&r.oiChange>0)return 'Short Buildup';if(r.change>0&&r.oiChange<0)return 'Short Covering';return 'Long Unwinding';};
@@ -76,7 +58,7 @@ function expiryTime(value?:string):number {
 export const NiftyOptionsCsvScannerView:React.FC=()=>{
  const [rows,setRows]=useState<OptionRow[]>([]);const [history,setHistory]=useState<CsvSnapshot[]>([]);const [historyLoading,setHistoryLoading]=useState(true);const [fileName,setFileName]=useState('');const [error,setError]=useState('');const [side,setSide]=useState<'ALL'|Side>('ALL');const [query,setQuery]=useState('');const [expiry,setExpiry]=useState('');const [spotPrice,setSpotPrice]=useState('');const [appliedSpotPrice,setAppliedSpotPrice]=useState('');
  useEffect(()=>{let active=true;(async()=>{try{let saved=await loadScannerData<CsvSnapshot[]>('nifty-options-csv')||[];if(!saved.length){try{const legacy=JSON.parse(localStorage.getItem('moti-nifty-options-csv-history-v1')||'[]') as CsvSnapshot[];if(Array.isArray(legacy)&&legacy.length){await saveScannerData('nifty-options-csv',legacy.slice(-40));saved=legacy.slice(-40);localStorage.removeItem('moti-nifty-options-csv-history-v1');}}catch{/* legacy browser data remains untouched unless cloud migration succeeds */}}if(!active)return;setHistory(saved);const latest=[...saved].sort((a,b)=>a.uploadedAt.localeCompare(b.uploadedAt)).at(-1);if(latest){setRows((latest.rows||[]).map(r=>({...r,expiry:latest.expiry||r.expiry})));setFileName(latest.fileName||'');setExpiry(latest.expiry==='Unknown'?'':latest.expiry);setSpotPrice(latest.spotPrice||'');setAppliedSpotPrice(latest.spotPrice||'');}}catch(e){if(active)setError('D1 history load failed: '+(e instanceof Error?e.message:'Cloud storage error'));}finally{if(active)setHistoryLoading(false);}})();return()=>{active=false;};},[]);
- const onFile=async(file?:File)=>{if(!file)return;if(historyLoading){setError('D1 history load पूर्ण होईपर्यंत थांबा आणि CSV पुन्हा upload करा.');return;}setError('');try{const csvText=await file.text();const parsed=parse(csvText);const detectedSpot=detectSpotPrice(csvText);const chosenSpot=detectedSpot||spotPrice;const match=file.name.match(/(\d{1,2}[-_ ](?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[-_ ]\d{4})/i);const filenameExpiry=match?.[1]?.replace(/[_ ]/g,'-');const savedExpiry=filenameExpiry||parsed.find(r=>r.expiry?.trim())?.expiry?.trim()||'Unknown';const finalRows=parsed.map(r=>({...r,expiry:savedExpiry==='Unknown'?(r.expiry||undefined):savedExpiry}));setRows(finalRows);setExpiry(savedExpiry==='Unknown'?'':savedExpiry);setFileName(file.name);setSpotPrice(chosenSpot);setAppliedSpotPrice(chosenSpot);const uploadedAt=new Date().toISOString();const snapshot:CsvSnapshot={id:uploadedAt+'-'+file.name,date:indiaDate(),uploadedAt,fileName:file.name,expiry:savedExpiry,spotPrice:chosenSpot,rows:finalRows};const next=[...history.filter(item=>item.id!==snapshot.id),snapshot].slice(-40);await saveScannerData('nifty-options-csv',next);setHistory(next);setExpiry(savedExpiry==='Unknown'?'':savedExpiry);}catch(e){setError(e instanceof Error?e.message:'CSV parse किंवा D1 save अयशस्वी.');}};
+ const onFile=async(file?:File)=>{if(!file)return;if(historyLoading){setError('D1 history load पूर्ण होईपर्यंत थांबा आणि CSV पुन्हा upload करा.');return;}setError('');try{const csvText=await file.text();const parsed=parse(csvText);const chosenSpot=spotPrice.trim();const match=file.name.match(/(\d{1,2}[-_ ](?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[-_ ]\d{4})/i);const filenameExpiry=match?.[1]?.replace(/[_ ]/g,'-');const savedExpiry=filenameExpiry||parsed.find(r=>r.expiry?.trim())?.expiry?.trim()||'Unknown';const finalRows=parsed.map(r=>({...r,expiry:savedExpiry==='Unknown'?(r.expiry||undefined):savedExpiry}));setRows(finalRows);setExpiry(savedExpiry==='Unknown'?'':savedExpiry);setFileName(file.name);setSpotPrice(chosenSpot);setAppliedSpotPrice(chosenSpot);const uploadedAt=new Date().toISOString();const snapshot:CsvSnapshot={id:uploadedAt+'-'+file.name,date:indiaDate(),uploadedAt,fileName:file.name,expiry:savedExpiry,spotPrice:chosenSpot,rows:finalRows};const next=[...history.filter(item=>item.id!==snapshot.id),snapshot].slice(-40);await saveScannerData('nifty-options-csv',next);setHistory(next);setExpiry(savedExpiry==='Unknown'?'':savedExpiry);}catch(e){setError(e instanceof Error?e.message:'CSV parse किंवा D1 save अयशस्वी.');}};
  const todayIndia=indiaDate();
  const expiries=useMemo(()=>Array.from(new Set([...history.map(s=>s.expiry?.trim()),...rows.map(r=>r.expiry?.trim())].filter((x):x is string=>!!x&&x!=='Unknown'&&Number.isFinite(expiryTime(x))&&new Date(expiryTime(x)).toISOString().slice(0,10)>=todayIndia))).sort((a,b)=>expiryTime(a)-expiryTime(b)),[history,rows,todayIndia]);
  const activeExpiry=(expiry&&expiries.includes(expiry)?expiry:'')||expiries[0]||'';
