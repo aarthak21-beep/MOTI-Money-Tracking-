@@ -14,7 +14,7 @@ const estimateSpot = (samples: Array<{ strike: number; ce: number; pe: number }>
 };
 const parseNseOptionChain = (text: string, filename: string, fallbackSpot = 0): OptionRow[] => {
   const lines = csvLines(text);
-  if (lines.length < 3) throw new Error('NSE Option Chain CSV मध्ये पुरेशा rows नाहीत.');
+  if (lines.length < 2) throw new Error('NSE Option Chain CSV मध्ये पुरेशा rows नाहीत.');
   // MotiQuant-style NSE exports may contain one or more title / metadata rows.
   // Detect the actual header row instead of assuming it is always physical row 2.
   let headerLineIndex = -1;
