@@ -49,7 +49,7 @@ function expiryTime(value?:string):number {
 }
 export const NiftyOptionsCsvScannerView:React.FC=()=>{
  const [rows,setRows]=useState<OptionRow[]>([]);const [fileName,setFileName]=useState('');const [error,setError]=useState('');const [side,setSide]=useState<'ALL'|Side>('ALL');const [query,setQuery]=useState('');const [expiry,setExpiry]=useState('');
- const onFile=async(file?:File)=>{if(!file)return;setError('');try{const parsed=parse(await file.text());setRows(parsed);setExpiry('');setFileName(file.name);}catch(e){setRows([]);setError(e instanceof Error?e.message:'CSV वाचता आला नाही.');}};
+ const onFile=async(file?:File)=>{if(!file)return;setError('');try{const parsed=parse(await file.text());const match=file.name.match(/(\\d{1,2}[-_ ](?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[-_ ]\\d{4})/i);const filenameExpiry=match?.[1]?.replace(/[_ ]/g,'-');const finalRows=filenameExpiry?parsed.map(r=>({...r,expiry:r.expiry?.trim()||filenameExpiry})):parsed;setRows(finalRows);setExpiry('');setFileName(file.name);}catch(e){setRows([]);setError(e instanceof Error?e.message:'CSV वाचता आला नाही.');}};
  const expiries=useMemo(()=>Array.from(new Set(rows.map(r=>r.expiry?.trim()).filter((x):x is string=>!!x))).sort((a,b)=>{const ta=expiryTime(a),tb=expiryTime(b);return Number.isFinite(ta)&&Number.isFinite(tb)?ta-tb:a.localeCompare(b);}),[rows]);
  const activeExpiry=expiry||expiries.find(x=>Number.isFinite(expiryTime(x))&&expiryTime(x)>=Date.now())||expiries[0]||'';
  const expiryRows=useMemo(()=>!expiries.length?rows:rows.filter(r=>r.expiry?.trim()===activeExpiry),[rows,expiries,activeExpiry]);
