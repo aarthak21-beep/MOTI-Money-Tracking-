@@ -940,10 +940,27 @@ export const NiftyOptionsScannerView: React.FC = () => {
   };
 
   return <div id="moti-nifty-options-scanner" className="space-y-5">
-    <div className="rounded-2xl border border-cyan-300/20 bg-gradient-to-br from-[#10243b] via-[#0d1928] to-[#0d1527] p-5 sm:p-7">
-      <div className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-[0.2em] text-cyan-300"><Activity className="h-4 w-4" /> MOTI · Separate Options Module</div>
-      <h1 className="mt-3 text-2xl font-black text-white sm:text-3xl">NIFTY Options Positional Scanner</h1>
-      <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-200">वापरण्यासाठी फक्त 2 गोष्टी करा: <strong>1. Expiry निवडा. 2. NSE Option Chain CSV फाईल निवडा.</strong> फाईल निवडताच upload सुरू होईल. निकाल खाली दिसतील. हा EOD data आहे, live market data नाही.</p>
+    <div className="overflow-hidden rounded-3xl border border-slate-700/70 bg-[#07111f] shadow-2xl shadow-black/30">
+      <div className="relative overflow-hidden border-b border-white/10 bg-[radial-gradient(ellipse_at_top_right,_rgba(34,211,238,0.16),_transparent_48%),linear-gradient(120deg,#10243b,#0b1524_58%,#101b2d)] p-5 sm:p-7">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div>
+            <div className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-[0.22em] text-cyan-300"><Activity className="h-4 w-4" /> MOTI · Options Intelligence</div>
+            <h1 className="mt-2 text-2xl font-black tracking-tight text-white sm:text-3xl">NIFTY Options Dashboard</h1>
+            <p className="mt-2 max-w-2xl text-xs leading-5 text-slate-300 sm:text-sm">Expiry निवडा आणि NSE Option Chain CSV upload करा. सर्व आकडे uploaded EOD snapshot वर आधारित आहेत; live market feed नाही.</p>
+          </div>
+          <div className="rounded-xl border border-amber-300/25 bg-amber-300/10 px-3 py-2">
+            <p className="text-[9px] font-black uppercase tracking-widest text-amber-200">Data mode</p>
+            <p className="mt-1 text-xs font-bold text-amber-100">CSV · EOD ONLY</p>
+          </div>
+        </div>
+        <div className="mt-5 grid grid-cols-2 gap-2 sm:grid-cols-4">
+          <div className="rounded-xl border border-white/10 bg-[#06101d]/75 p-3"><p className="text-[9px] font-bold uppercase tracking-wider text-slate-400">NIFTY Spot</p><p className="mt-1 text-lg font-black text-white">{summary.spot > 0 ? '₹' + fmt(summary.spot) : '—'}</p></div>
+          <div className="rounded-xl border border-white/10 bg-[#06101d]/75 p-3"><p className="text-[9px] font-bold uppercase tracking-wider text-slate-400">Expiry PCR</p><p className="mt-1 text-lg font-black text-cyan-200">{summary.oiValuesComplete ? summary.pcr.toFixed(2) : '—'}</p></div>
+          <div className="rounded-xl border border-white/10 bg-[#06101d]/75 p-3"><p className="text-[9px] font-bold uppercase tracking-wider text-slate-400">OI Bias</p><p className={'mt-1 text-lg font-black ' + (summary.bias === 'BULLISH' ? 'text-emerald-300' : summary.bias === 'BEARISH' ? 'text-rose-300' : 'text-amber-200')}>{summary.bias}</p></div>
+          <div className="rounded-xl border border-white/10 bg-[#06101d]/75 p-3"><p className="text-[9px] font-bold uppercase tracking-wider text-slate-400">Contracts</p><p className="mt-1 text-lg font-black text-white">{chain.length.toLocaleString('en-IN')}</p></div>
+        </div>
+      </div>
+      <div className="space-y-4 p-3 sm:p-5">
       <div className="mt-5 overflow-visible rounded-2xl border border-cyan-300/30 bg-gradient-to-br from-[#102c43] via-[#0c1b2e] to-[#10182b] p-4 shadow-[0_16px_50px_rgba(0,0,0,0.25)] sm:p-5">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
@@ -1062,6 +1079,7 @@ export const NiftyOptionsScannerView: React.FC = () => {
           {error && <p role="alert" className="mt-2 break-words rounded-lg border border-rose-400/20 bg-rose-400/5 p-3 text-xs text-rose-200">{error}</p>}
           <details className="mt-3 text-xs text-slate-400"><summary className="cursor-pointer font-semibold">अधिक पर्याय · CSV Column Mapping</summary><div className="mt-2 rounded-lg border border-slate-700 p-3"><p className="mb-2 leading-5">CSV header नावे वेगळी असल्यास column नाव येथे लिहा. रिकामे ठेवल्यास auto-detection वापरले जाईल. Standard NSE duplicate CE/PE headers साठी mapping रिकामे ठेवा.</p><div className="grid grid-cols-1 gap-2 sm:grid-cols-2">{([{key:'expiry',label:'Expiry',hint:'Expiry Date'},{key:'strike',label:'Strike',hint:'Strike Price'},{key:'type',label:'Option Type',hint:'Option Type'},{key:'ltp',label:'LTP',hint:'Last Price'},{key:'oi',label:'OI',hint:'Open Interest'},{key:'changeOi',label:'Change OI',hint:'Change in OI'},{key:'volume',label:'Volume',hint:'Volume'},{key:'spot',label:'Spot (optional)',hint:'Underlying Value'},{key:'iv',label:'IV (optional)',hint:'Implied Volatility'},{key:'bid',label:'Bid (optional)',hint:'Bid Price'},{key:'ask',label:'Ask (optional)',hint:'Ask Price'}] as const).map(field => <label key={field.key} className="flex flex-col gap-1"><span className="text-[10px] font-semibold text-slate-300">{field.label}</span><input value={csvColumnMapping[field.key] || ''} onChange={e => setCsvColumnMapping(current => ({...current,[field.key]:e.target.value || undefined}))} placeholder={field.hint} className="rounded-lg border border-slate-600 bg-[#080f1b] px-2 py-2 text-xs text-white placeholder:text-slate-600"/></label>)}</div><button type="button" onClick={() => setCsvColumnMapping({})} className="mt-2 rounded-lg border border-slate-600 px-3 py-2 text-[10px] font-bold text-slate-200">Reset auto-detection</button></div><div className="mt-2 flex flex-wrap gap-2"><button onClick={downloadTemplate} className="inline-flex items-center gap-2 rounded-xl border border-slate-600 px-3 py-2 text-xs font-bold text-slate-200 hover:bg-white/5"><Download className="h-4 w-4" /> नमुना CSV</button><button onClick={downloadSelectedExpiryCsv} disabled={!chain.length} className="inline-flex items-center gap-2 rounded-xl border border-cyan-300/30 px-3 py-2 text-xs font-bold text-cyan-100 hover:bg-cyan-300/10 disabled:cursor-not-allowed disabled:opacity-40"><Download className="h-4 w-4" /> निवडलेला data export</button></div><p className="mt-2">NIFTY Spot स्वतः भरणे आवश्यक नाही. CSV मधून Spot मिळाला नाही तरच भरा.</p></details>
         </div>
+      </div>
       </div>
     </div>
 
