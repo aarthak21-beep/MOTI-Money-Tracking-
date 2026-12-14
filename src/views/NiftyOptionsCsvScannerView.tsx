@@ -8,7 +8,7 @@ const number=(s:string|undefined):number|undefined=>{ if(!s || ['-','na','n/a'].
 function split(line:string){const out:string[]=[];let v='',q=false;for(let i=0;i<line.length;i++){const c=line[i];if(c==='"'){if(q&&line[i+1]==='"'){v+='"';i++;}else q=!q;}else if(c===','&&!q){out.push(v.trim());v='';}else v+=c;}out.push(v.trim());return out;}
 function parse(text:string):OptionRow[]{
  const lines=text.replace(/^\uFEFF/,'').split(/\r?\n/).filter(x=>x.trim()); let hi=-1, headers:string[]=[];
- for(let i=0;i<Math.min(lines.length,12);i++){const h=split(lines[i]).map(norm);if(h.some(x=>x.includes('strikeprice')||x==='strike')&&(h.some(x=>x.includes('call')||x==='ceoi'||x==='ce'))){hi=i;headers=split(lines[i]);break;} if(h.includes('strikeprice')&&h.some(x=>x==='optiontype'||x==='instrumenttype')){hi=i;headers=split(lines[i]);break;}}
+ for(let i=0;i<Math.min(lines.length,12);i++){const h=split(lines[i]).map(norm);if(h.some(x=>x.includes('strikeprice')||x==='strike')&&(h.some(x=>x.includes('call')||x==='ceoi'||x==='ce')||h.some(x=>x==='oi')&&h.some(x=>x.includes('chnginoi')))){hi=i;headers=split(lines[i]);break;} if(h.includes('strikeprice')&&h.some(x=>x==='optiontype'||x==='instrumenttype')){hi=i;headers=split(lines[i]);break;}}
  if(hi<0) throw new Error('NIFTY option-chain CSV header सापडला नाही. Strike Price आणि CE/PE columns आवश्यक आहेत.');
  const h=headers.map(norm); const find=(...keys:string[])=>h.findIndex(x=>keys.includes(x));
  const directSide=find('optiontype','instrumenttype','cp','right');
@@ -24,7 +24,11 @@ function parse(text:string):OptionRow[]{
  const paired=directSide<0;
  const colFor=(side:Side,key:keyof OptionRow)=>{
   const base=aliases.find(a=>a.key===key)?.names||[];
-  return h.findIndex(x=>base.some(b=>x===b||x===side.toLowerCase()+b||x===side.toLowerCase()+b.replace(/^openinterest$/,'oi')||x=== (side==='CE'?'calls':'puts')+b));
+  const start=side==='CE'?0:strikeCol+1, end=side==='CE'?strikeCol:h.length;
+  for(let i=start;i<end;i++){const x=h[i];if(base.some(b=>x===b||x===side.toLowerCase()+b||x===side.toLowerCase()+b.replace(/^openinterest$/,'oi')||x===(side==='CE'?'calls':'puts')+b))return i;}
+  // NSE paired option-chain CSV repeats the same headings on both sides.
+  if(strikeCol>0){const n=aliases.find(a=>a.key===key)?.names||[];const position:{[k:string]:number}={oi:1,oiChange:2,volume:3,iv:4,ltp:5,change:6,bid:8,ask:9};const offset=position[String(key)];if(offset!==undefined)return side==='CE'?offset:strikeCol+1+offset;}
+  return -1;
  };
  for(const line of lines.slice(hi+1)){const c=split(line);const strike=number(c[strikeCol]);if(strike===undefined)continue;
   const expiry=expiryCol>=0?c[expiryCol]:undefined;
