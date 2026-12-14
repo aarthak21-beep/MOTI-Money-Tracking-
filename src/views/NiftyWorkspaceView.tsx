@@ -1,7 +1,6 @@
 import React, { Component, Suspense, lazy } from 'react';
 
 const NiftyOptionsScannerView = lazy(() => import('./NiftyOptionsScannerView').then(module => ({ default: module.NiftyOptionsScannerView })));
-const MotiTradexView = lazy(() => import('./MotiTradexView').then(module => ({ default: module.MotiTradexView })));
 
 type WorkspaceBoundaryState = { error: Error | null };
 class WorkspaceSectionBoundary extends Component<{ title: string; children: React.ReactNode }, WorkspaceBoundaryState> {
@@ -42,11 +41,6 @@ export const NiftyWorkspaceView: React.FC = () => <div className="space-y-8">
   <WorkspaceSectionBoundary title="NIFTY Options Scanner">
     <Suspense fallback={<SectionLoading title="NIFTY Options Scanner" />}>
       <NiftyOptionsScannerView />
-    </Suspense>
-  </WorkspaceSectionBoundary>
-  <WorkspaceSectionBoundary title="MOTI TRADEX">
-    <Suspense fallback={<SectionLoading title="MOTI TRADEX" />}>
-      <MotiTradexView />
     </Suspense>
   </WorkspaceSectionBoundary>
 </div>;
