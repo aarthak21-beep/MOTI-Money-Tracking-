@@ -16,18 +16,16 @@ function parse(text:string):OptionRow[]{
  const expiryCol=find('expirydate','expiry','expirationdate');
  const rows:OptionRow[]=[];
  const aliases:{key:keyof OptionRow; names:string[]}[]=[
-  {key:'oi',names:['openinterest','oi']},{key:'oiChange',names:['changeinoi','changeoi','oichange','chginoi']},
+  {key:'oi',names:['openinterest','oi']},{key:'oiChange',names:['changeinoi','chnginoi','changeoi','oichange','chginoi']},
   {key:'volume',names:['volume','tradedvolume','vol']},{key:'iv',names:['impliedvolatility','iv']},
   {key:'ltp',names:['ltp','lastprice','lasttradedprice','close']},{key:'change',names:['change','pricechange','netchange','chng']},
   {key:'bid',names:['bidprice','bid']},{key:'ask',names:['askprice','ask']}
  ];
  const paired=directSide<0;
  const colFor=(side:Side,key:keyof OptionRow)=>{
-  const base=aliases.find(a=>a.key===key)?.names||[];
-  const start=side==='CE'?0:strikeCol+1, end=side==='CE'?strikeCol:h.length;
-  for(let i=start;i<end;i++){const x=h[i];if(base.some(b=>x===b||x===side.toLowerCase()+b||x===side.toLowerCase()+b.replace(/^openinterest$/,'oi')||x===(side==='CE'?'calls':'puts')+b))return i;}
-  // NSE paired option-chain CSV repeats the same headings on both sides.
-  if(strikeCol>0){const n=aliases.find(a=>a.key===key)?.names||[];const position:{[k:string]:number}={oi:1,oiChange:2,volume:3,iv:4,ltp:5,change:6,bid:8,ask:9};const offset=position[String(key)];if(offset!==undefined)return side==='CE'?offset:strikeCol+1+offset;}
+  const offsets:{[k:string]:number}={oi:10,oiChange:9,volume:8,iv:7,ltp:6,change:5,bid:3,ask:2};
+  const offset=offsets[String(key)];
+  if(offset!==undefined)return side==='CE'?strikeCol-offset:strikeCol+offset;
   return -1;
  };
  for(const line of lines.slice(hi+1)){const c=split(line);const strike=number(c[strikeCol]);if(strike===undefined)continue;
