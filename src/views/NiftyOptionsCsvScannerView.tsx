@@ -1,10 +1,11 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { loadScannerData, saveScannerData } from '../services/cloudScannerStorage';
 import { Upload, FileSpreadsheet, Search, RefreshCw, TrendingUp, TrendingDown, Activity } from 'lucide-react';
 
 type Side = 'CE' | 'PE';
 type OptionRow = { strike:number; side:Side; expiry?:string; oi?:number; oiChange?:number; volume?:number; iv?:number; ltp?:number; change?:number; bid?:number; ask?:number };
 type CsvSnapshot = { id:string; uploadedAt:string; date:string; fileName:string; expiry:string; rows:OptionRow[] };
-const SNAPSHOT_KEY='moti-nifty-options-csv-history-v1';
+
 const indiaDate=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 const norm=(s:string)=>s.toLowerCase().replace(/[^a-z0-9]/g,'');
 const number=(s:string|undefined):number|undefined=>{ if(!s || ['-','na','n/a'].includes(s.trim().toLowerCase())) return undefined; const n=Number(s.replace(/[₹,%\s,]/g,'')); return Number.isFinite(n)?n:undefined; };
@@ -51,9 +52,9 @@ function expiryTime(value?:string):number {
  return Number.NaN;
 }
 export const NiftyOptionsCsvScannerView:React.FC=()=>{
- const [rows,setRows]=useState<OptionRow[]>([]);const [history,setHistory]=useState<CsvSnapshot[]>(()=>{try{return JSON.parse(localStorage.getItem(SNAPSHOT_KEY)||'[]') as CsvSnapshot[];}catch{return [];}});const [fileName,setFileName]=useState('');const [error,setError]=useState('');const [side,setSide]=useState<'ALL'|Side>('ALL');const [query,setQuery]=useState('');const [expiry,setExpiry]=useState('');
- useEffect(()=>{try{localStorage.setItem(SNAPSHOT_KEY,JSON.stringify(history));}catch{setError('Snapshot storage भरले आहे.');}},[history]);
- const onFile=async(file?:File)=>{if(!file)return;setError('');try{const parsed=parse(await file.text());const match=file.name.match(/(\\d{1,2}[-_ ](?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[-_ ]\\d{4})/i);const filenameExpiry=match?.[1]?.replace(/[_ ]/g,'-');const finalRows=filenameExpiry?parsed.map(r=>({...r,expiry:r.expiry?.trim()||filenameExpiry})):parsed;setRows(finalRows);setExpiry('');setFileName(file.name);const savedExpiry=filenameExpiry||finalRows.find(r=>r.expiry)?.expiry||'Unknown';const uploadedAt=new Date().toISOString();setHistory(prev=>[...prev,{id:uploadedAt+'-'+file.name,date:indiaDate(),uploadedAt,fileName:file.name,expiry:savedExpiry,rows:finalRows}].slice(-40));}catch(e){setRows([]);setError(e instanceof Error?e.message:'CSV वाचता आला नाही.');}};
+ const [rows,setRows]=useState<OptionRow[]>([]);const [history,setHistory]=useState<CsvSnapshot[]>([]);const [historyLoading,setHistoryLoading]=useState(true);const [fileName,setFileName]=useState('');const [error,setError]=useState('');const [side,setSide]=useState<'ALL'|Side>('ALL');const [query,setQuery]=useState('');const [expiry,setExpiry]=useState('');
+ useEffect(()=>{let active=true;(async()=>{try{let saved=await loadScannerData<CsvSnapshot[]>('nifty-options-csv')||[];if(!saved.length){try{const legacy=JSON.parse(localStorage.getItem('moti-nifty-options-csv-history-v1')||'[]') as CsvSnapshot[];if(Array.isArray(legacy)&&legacy.length){await saveScannerData('nifty-options-csv',legacy.slice(-40));saved=legacy.slice(-40);localStorage.removeItem('moti-nifty-options-csv-history-v1');}}catch{/* legacy browser data remains untouched unless cloud migration succeeds */}}if(!active)return;setHistory(saved);const latest=[...saved].sort((a,b)=>a.uploadedAt.localeCompare(b.uploadedAt)).at(-1);if(latest){setRows(latest.rows||[]);setFileName(latest.fileName||'');setExpiry('');}}catch(e){if(active)setError('D1 history load failed: '+(e instanceof Error?e.message:'Cloud storage error'));}finally{if(active)setHistoryLoading(false);}})();return()=>{active=false;};},[]);
+ const onFile=async(file?:File)=>{if(!file)return;setError('');try{const parsed=parse(await file.text());const match=file.name.match(/(\\d{1,2}[-_ ](?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[-_ ]\\d{4})/i);const filenameExpiry=match?.[1]?.replace(/[_ ]/g,'-');const finalRows=filenameExpiry?parsed.map(r=>({...r,expiry:r.expiry?.trim()||filenameExpiry})):parsed;setRows(finalRows);setExpiry('');setFileName(file.name);const savedExpiry=filenameExpiry||finalRows.find(r=>r.expiry)?.expiry||'Unknown';const uploadedAt=new Date().toISOString();const snapshot:CsvSnapshot={id:uploadedAt+'-'+file.name,date:indiaDate(),uploadedAt,fileName:file.name,expiry:savedExpiry,rows:finalRows};const next=[...history,snapshot].slice(-40);await saveScannerData('nifty-options-csv',next);setHistory(next);}catch(e){setError(e instanceof Error?e.message:'CSV parse किंवा D1 save अयशस्वी.');}};
  const expiries=useMemo(()=>Array.from(new Set(rows.map(r=>r.expiry?.trim()).filter((x):x is string=>!!x))).sort((a,b)=>{const ta=expiryTime(a),tb=expiryTime(b);return Number.isFinite(ta)&&Number.isFinite(tb)?ta-tb:a.localeCompare(b);}),[rows]);
  const activeExpiry=expiry||expiries.find(x=>Number.isFinite(expiryTime(x))&&expiryTime(x)>=Date.now())||expiries[0]||'';
  const expiryRows=useMemo(()=>!expiries.length?rows:rows.filter(r=>r.expiry?.trim()===activeExpiry),[rows,expiries,activeExpiry]);
@@ -71,7 +72,7 @@ export const NiftyOptionsCsvScannerView:React.FC=()=>{
    <label className="mt-5 flex cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed border-emerald-300/35 bg-black/20 px-4 py-7 text-center hover:bg-emerald-300/5">
     <Upload className="h-7 w-7 text-emerald-300"/><span className="mt-2 text-sm font-bold text-white">Upload NIFTY option-chain CSV</span><span className="mt-1 text-xs text-slate-400">NSE option chain CSV किंवा CE/PE columns असलेली CSV</span><input type="file" accept=".csv,text/csv" className="hidden" onChange={e=>onFile(e.target.files?.[0])}/>
    </label>
-   {fileName&&<p className="mt-3 flex items-center gap-2 text-xs text-emerald-300"><FileSpreadsheet className="h-4 w-4"/>{fileName} · {rows.length} option rows loaded</p>}
+   {historyLoading&&<p className="mt-3 text-xs text-slate-400">D1 मधून जुना CSV history load होत आहे…</p>}{fileName&&<p className="mt-3 flex items-center gap-2 text-xs text-emerald-300"><FileSpreadsheet className="h-4 w-4"/>{fileName} · {rows.length} option rows loaded</p>}
    {error&&<p role="alert" className="mt-3 rounded-lg border border-rose-400/30 bg-rose-400/10 p-3 text-sm text-rose-300">{error}</p>}
   </section>
   {rows.length>0&&<>
@@ -82,7 +83,7 @@ export const NiftyOptionsCsvScannerView:React.FC=()=>{
    </div>
    {latestSnapshot&&<section className="rounded-2xl border border-white/10 bg-[#0b1421] p-4">
     <h2 className="font-bold text-white">Date-wise OI movement</h2>
-    <p className="mt-1 text-xs text-slate-400">{expiryHistory.length} snapshots saved for {activeExpiry}. Browser-local history.</p>
+    <p className="mt-1 text-xs text-slate-400">{expiryHistory.length} snapshots saved for {activeExpiry}. Cloudflare D1 history.</p>
     {compareTotals?<><p className="mt-2 text-xs text-slate-400">Previous: {new Date(previousSnapshot!.uploadedAt).toLocaleString("en-IN")} · Latest: {new Date(latestSnapshot.uploadedAt).toLocaleString("en-IN")}</p>
     <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
      <div className="rounded-lg bg-black/20 p-3"><p className="text-xs text-slate-400">CE OI difference</p><p className={"mt-1 text-xl font-black "+(compareTotals.ceDelta>=0?"text-emerald-300":"text-rose-300")}>{compareTotals.ceDelta>0?"+":""}{fmt(compareTotals.ceDelta)}</p><p className="text-xs text-slate-400">{compareTotals.ceDelta>0?"CE OI वाढला":compareTotals.ceDelta<0?"CE OI कमी झाला":"बदल नाही"}</p></div>
