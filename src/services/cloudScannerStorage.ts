@@ -202,13 +202,15 @@ export const savePennyStockMetrics = async (metrics: PennyStockMetric[]): Promis
 };
 
 
-// Keep only the last six calendar weeks for symbols whose latest EQ close is in the configured price band.
+// Keep the last six calendar weeks for every EQ symbol, regardless of price.
+// Smart Money's own display range (₹1,000–₹2,900) must never prune source rows,
+// because other scanners (such as Penny Stocks) need the full market price range.
 export const compactScannerRows = <T extends { date?: string; symbol?: string; series?: string; close?: number }>(rows: T[], weeks = 6): T[] => {
   if (!Array.isArray(rows) || !rows.length) return [];
   const latestDate = rows.reduce((latest, row) => String(row.date || '') > latest ? String(row.date || '') : latest, '');
   if (!latestDate) return rows;
-  const eligible = new Set(rows.filter(row => row.date === latestDate && String(row.series || '').toUpperCase() === 'EQ' && Number(row.close) >= 1000 && Number(row.close) <= 2900 && row.symbol).map(row => String(row.symbol).toUpperCase()));
-  // Fail closed: never compact a dataset when its latest date has no valid price-band symbols.
+  const eligible = new Set(rows.filter(row => row.date === latestDate && String(row.series || '').toUpperCase() === 'EQ' && row.symbol).map(row => String(row.symbol).toUpperCase()));
+  // Fail closed: never compact a dataset when its latest date has no EQ symbols.
   if (!eligible.size) return rows;
   const cutoffDate = new Date(latestDate + 'T00:00:00Z');
   cutoffDate.setUTCDate(cutoffDate.getUTCDate() - weeks * 7);
