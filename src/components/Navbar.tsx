@@ -242,6 +242,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             { id: 'swingScanner', label: 'Swing Scanner', icon: Activity },
             { id: 'niftyOptionsCsv', label: 'NIFTY Options', icon: Activity },
             { id: 'smartMoney', label: 'Smart Money', icon: Activity },
+            { id: 'pennyScanner', label: 'Penny Stocks', icon: Activity },
             { id: 'weeklyStrongStocks', label: 'Weekly Strong', icon: Activity },
             { id: 'weeklyIncome', label: 'Weekly', icon: CalendarDays },
             { id: 'nseDataStatus', label: 'NSE Data', icon: Database },
