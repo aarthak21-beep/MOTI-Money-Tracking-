@@ -30,8 +30,8 @@ export const PennyStockScannerView: React.FC = () => {
   const [optionHistory, setOptionHistory] = useState<OptionSnapshot[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [maxPrice, setMaxPrice] = useState('100');
-  const [minTurnover, setMinTurnover] = useState('10');
+  const [maxPrice, setMaxPrice] = useState('50');
+  const [minTurnover, setMinTurnover] = useState('0');
   const [filter, setFilter] = useState('ALL');
   const [niftyEnabled, setNiftyEnabled] = useState(false);
   const [query, setQuery] = useState('');
@@ -54,8 +54,10 @@ export const PennyStockScannerView: React.FC = () => {
           merged.set(key, { ...(old || {} as BhavRow), ...row, symbol: row.symbol.toUpperCase(), series: 'EQ' });
         }
       }
-      if (!merged.size && swingResult.status === 'rejected' && smartResult.status === 'rejected') {
-        throw new Error('Smart Money / Swing Bhavcopy data load झाले नाही. आधी Smart Money Scanner मध्ये NSE Bhavcopy CSV upload करा.');
+      if (!merged.size) {
+        const failures = [swingResult, smartResult].filter((r): r is PromiseRejectedResult => r.status === 'rejected');
+        const detail = failures.length ? ' Cloud error: ' + failures.map(r => r.reason instanceof Error ? r.reason.message : String(r.reason)).join(' | ') : '';
+        throw new Error('Cloud मध्ये Smart Money / Swing Bhavcopy rows उपलब्ध नाहीत. Smart Money Scanner मध्ये NSE Bhavcopy CSV upload करून upload पूर्ण झाल्यावर येथे Refresh करा.' + detail);
       }
       setBhavRows(Array.from(merged.values()).sort((a,b) => a.date.localeCompare(b.date) || a.symbol.localeCompare(b.symbol)));
       if (niftyResult.status === 'fulfilled' && Array.isArray(niftyResult.value)) setOptionHistory(niftyResult.value);
@@ -141,7 +143,7 @@ export const PennyStockScannerView: React.FC = () => {
 
   const strongCount = candidates.filter(r => r.signal === 'STRONG WATCH').length;
   const watchCount = candidates.filter(r => r.signal === 'WATCH').length;
-  const latestDate = candidates[0]?.date || '—';
+  const latestDate = bhavRows.reduce((latest, row) => row.date > latest ? row.date : latest, '') || '—';
   return <div className="space-y-5 pb-24 text-slate-200">
     <section className="rounded-2xl border border-emerald-300/20 bg-gradient-to-br from-[#10251f] to-[#0b1421] p-4 sm:p-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -155,7 +157,7 @@ export const PennyStockScannerView: React.FC = () => {
         <button onClick={exportCsv} disabled={!visible.length} className="inline-flex items-center gap-2 rounded-lg border border-white/15 px-3 py-2 text-xs font-semibold text-white disabled:opacity-40"><Download className="h-4 w-4"/>Export CSV</button>
       </div>
       {error && <p className="mt-3 rounded-lg border border-rose-300/20 bg-rose-300/5 p-3 text-xs text-rose-200">{error}</p>}
-      <p className="mt-3 text-[11px] text-slate-400">{loading ? 'Cloud data load होत आहे…' : 'Source dates: ' + (latestDate || '—') + ' · Smart Money + Swing Bhavcopy' + (niftyEnabled ? ' + NIFTY CSV' : '')}</p>
+      <p className="mt-3 text-[11px] text-slate-400">{loading ? 'Cloud data load होत आहे…' : 'Source dates: ' + latestDate + ' · Loaded EQ rows: ' + bhavRows.length + ' · Smart Money + Swing Bhavcopy' + (niftyEnabled ? ' + NIFTY CSV' : '')}</p>
     </section>
     <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
       <div className="rounded-xl border border-white/10 bg-[#0b1421] p-3"><p className="text-xs text-slate-400">Eligible stocks</p><p className="mt-1 text-2xl font-bold text-white">{candidates.length}</p></div>
@@ -171,7 +173,7 @@ export const PennyStockScannerView: React.FC = () => {
     </section>
     <section className="rounded-2xl border border-white/10 bg-[#0b1421] p-4 sm:p-5">
       <div className="flex flex-wrap items-center justify-between gap-2"><div><h2 className="font-bold text-white">Penny stock shortlist</h2><p className="mt-1 text-xs text-slate-400">Score 100 पैकी; फक्त उपलब्ध data points वापरले जातात. Delivery field नसल्यास त्या गुणांचा विचार होत नाही.</p></div><select value={filter} onChange={e => setFilter(e.target.value)} className="rounded-lg border border-white/10 bg-[#070d18] px-3 py-2 text-xs text-white"><option value="ALL">All</option><option value="STRONG">Strong watch</option><option value="WATCH">Watch and above</option><option value="LOW">Low score</option></select></div>
-      {loading ? <p className="py-8 text-center text-xs text-slate-400">Loading…</p> : visible.length === 0 ? <p className="py-8 text-center text-xs text-slate-400">या price band / turnover filter मध्ये stocks सापडले नाहीत. Bhavcopy history upload करा किंवा filters बदला.</p> : <div className="mt-3 overflow-x-auto"><table className="w-full min-w-[950px] text-left text-xs"><thead className="border-b border-white/10 text-slate-400"><tr>{['Rank','Symbol','EOD Date','Close','1D Change','5D Trend','Volume Ratio','Turnover','Delivery %','MOTI Score','Signal','Reason'].map(h => <th key={h} className="px-2 py-2 font-semibold">{h}</th>)}</tr></thead><tbody>{visible.map((r,i) => <tr key={r.symbol} className="border-b border-white/[0.06]"><td className="px-2 py-3 font-bold text-emerald-200">#{i+1}</td><td className="px-2 py-3 font-bold text-white">{r.symbol}</td><td className="px-2 py-3 text-slate-300">{r.date}</td><td className="px-2 py-3 text-slate-200">₹{fmt(r.close)}</td><td className="px-2 py-3 text-slate-300">{pct(r.change)}</td><td className="px-2 py-3 text-slate-300">{pct(r.trend5d)}</td><td className="px-2 py-3 text-slate-300">{r.volumeRatio === undefined ? '—' : r.volumeRatio.toFixed(2)+'x'}</td><td className="px-2 py-3 text-slate-300">₹{(r.turnover/100000).toFixed(1)}L</td><td className="px-2 py-3 text-slate-300">{pct(r.delivery)}</td><td className="px-2 py-3 font-bold text-emerald-200">{r.score}/100</td><td className="px-2 py-3 text-slate-300">{r.signal}</td><td className="max-w-[240px] px-2 py-3 text-slate-400">{r.reasons.join(' · ') || 'No strong confirmation'}</td></tr>)}</tbody></table></div>}
+      {loading ? <p className="py-8 text-center text-xs text-slate-400">Loading…</p> : visible.length === 0 ? <p className="py-8 text-center text-xs text-slate-400">bhavRows.length === 0 ? 'Cloud मधून Bhavcopy data मिळाला नाही. Smart Money Scanner मध्ये CSV upload करून Refresh करा.' : 'डेटा load झाला (' + bhavRows.length + ' EQ rows; latest ' + latestDate + '), पण निवडलेल्या price / turnover filters मध्ये stocks नाहीत. Minimum turnover No minimum ठेवा किंवा Maximum price वाढवा.'</p> : <div className="mt-3 overflow-x-auto"><table className="w-full min-w-[950px] text-left text-xs"><thead className="border-b border-white/10 text-slate-400"><tr>{['Rank','Symbol','EOD Date','Close','1D Change','5D Trend','Volume Ratio','Turnover','Delivery %','MOTI Score','Signal','Reason'].map(h => <th key={h} className="px-2 py-2 font-semibold">{h}</th>)}</tr></thead><tbody>{visible.map((r,i) => <tr key={r.symbol} className="border-b border-white/[0.06]"><td className="px-2 py-3 font-bold text-emerald-200">#{i+1}</td><td className="px-2 py-3 font-bold text-white">{r.symbol}</td><td className="px-2 py-3 text-slate-300">{r.date}</td><td className="px-2 py-3 text-slate-200">₹{fmt(r.close)}</td><td className="px-2 py-3 text-slate-300">{pct(r.change)}</td><td className="px-2 py-3 text-slate-300">{pct(r.trend5d)}</td><td className="px-2 py-3 text-slate-300">{r.volumeRatio === undefined ? '—' : r.volumeRatio.toFixed(2)+'x'}</td><td className="px-2 py-3 text-slate-300">₹{(r.turnover/100000).toFixed(1)}L</td><td className="px-2 py-3 text-slate-300">{pct(r.delivery)}</td><td className="px-2 py-3 font-bold text-emerald-200">{r.score}/100</td><td className="px-2 py-3 text-slate-300">{r.signal}</td><td className="max-w-[240px] px-2 py-3 text-slate-400">{r.reasons.join(' · ') || 'No strong confirmation'}</td></tr>)}</tbody></table></div>}
     </section>
     <div className="rounded-xl border border-amber-300/20 bg-amber-300/[.05] p-4"><div className="flex items-start gap-2"><ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-300"/><div><p className="text-xs font-bold text-amber-200">महत्त्वाची मर्यादा</p><p className="mt-1 text-xs leading-relaxed text-slate-300">Penny stock मध्ये कमी liquidity, circuits, spread आणि operator risk जास्त असू शकतो. हा scanner EOD Bhavcopy वर आधारित research shortlist आहे; live price, fundamentals, promoter holding, debt, exchange surveillance किंवा buy/sell recommendation नाही. NIFTY option-chain sentiment ON केल्यास तो फक्त संपूर्ण बाजाराचा संदर्भ आहे; OFF असताना score वर त्याचा परिणाम होत नाही. पुरेसा history / delivery data नसेल तर score अपूर्ण राहू शकतो.</p></div></div></div>
     <p className="flex items-center gap-2 text-[11px] text-slate-500"><Activity className="h-3.5 w-3.5"/>किमान ५ trading sessions चा Bhavcopy history असेल तर volume ratio आणि trend अधिक उपयुक्त होतात.</p>
