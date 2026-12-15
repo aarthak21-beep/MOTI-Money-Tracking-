@@ -1,0 +1,176 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { loadScannerData } from '../services/cloudScannerStorage';
+import { Download, RefreshCw, Search, ShieldAlert, Activity } from 'lucide-react';
+
+type BhavRow = {
+  date: string; symbol: string; series: string; open?: number; high?: number; low?: number;
+  close: number; prevClose?: number; volume: number; turnover?: number;
+  deliveryQty?: number; deliveryPct?: number;
+};
+type OptionRow = { side: 'CE' | 'PE'; oi?: number; oiChange?: number; volume?: number };
+type OptionSnapshot = { id?: string; date?: string; uploadedAt?: string; expiry?: string; spotPrice?: string; rows?: OptionRow[] };
+type Candidate = {
+  symbol: string; date: string; close: number; change?: number; trend5d?: number;
+  volume: number; avgVolume?: number; volumeRatio?: number; turnover: number;
+  delivery?: number; score: number; signal: string; reasons: string[];
+};
+const fmt = (n?: number) => n === undefined || !Number.isFinite(n) ? '—' : n.toLocaleString('en-IN', { maximumFractionDigits: 2 });
+const pct = (n?: number) => n === undefined || !Number.isFinite(n) ? '—' : (n > 0 ? '+' : '') + n.toFixed(1) + '%';
+const isEtf = (s: string) => /(?:ETF|BEES|LIQUID|GILT|GOLD|SILVER)/i.test(s);
+const turnoverInRupees = (r: BhavRow) => {
+  const raw = Number(r.turnover);
+  const calculated = Number(r.close) * Number(r.volume);
+  if (!Number.isFinite(raw) || raw <= 0) return calculated;
+  return raw < calculated / 1000 ? raw * 100000 : raw;
+};
+const csvCell = (v: unknown) => '"' + String(v ?? '').replace(/"/g, '""') + '"';
+
+export const PennyStockScannerView: React.FC = () => {
+  const [bhavRows, setBhavRows] = useState<BhavRow[]>([]);
+  const [optionHistory, setOptionHistory] = useState<OptionSnapshot[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [maxPrice, setMaxPrice] = useState('100');
+  const [minTurnover, setMinTurnover] = useState('10');
+  const [filter, setFilter] = useState('ALL');
+  const [query, setQuery] = useState('');
+
+  const load = async () => {
+    setLoading(true); setError('');
+    try {
+      const [swingResult, smartResult, niftyResult] = await Promise.allSettled([
+        loadScannerData<BhavRow[]>('swing'),
+        loadScannerData<BhavRow[]>('smart-money'),
+        loadScannerData<OptionSnapshot[]>('nifty-options-csv')
+      ]);
+      const merged = new Map<string, BhavRow>();
+      for (const result of [swingResult, smartResult]) {
+        if (result.status !== 'fulfilled' || !Array.isArray(result.value)) continue;
+        for (const row of result.value) {
+          if (!row?.symbol || !row.date || String(row.series).toUpperCase() !== 'EQ') continue;
+          const key = row.date + '|' + row.symbol.toUpperCase();
+          const old = merged.get(key);
+          merged.set(key, { ...(old || {} as BhavRow), ...row, symbol: row.symbol.toUpperCase(), series: 'EQ' });
+        }
+      }
+      if (!merged.size && swingResult.status === 'rejected' && smartResult.status === 'rejected') {
+        throw new Error('Smart Money / Swing Bhavcopy data load झाले नाही. आधी Smart Money Scanner मध्ये NSE Bhavcopy CSV upload करा.');
+      }
+      setBhavRows(Array.from(merged.values()).sort((a,b) => a.date.localeCompare(b.date) || a.symbol.localeCompare(b.symbol)));
+      if (niftyResult.status === 'fulfilled' && Array.isArray(niftyResult.value)) setOptionHistory(niftyResult.value);
+      else setOptionHistory([]);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'डेटा load करता आला नाही.');
+    } finally { setLoading(false); }
+  };
+  useEffect(() => { void load(); }, []);
+
+  const niftyContext = useMemo(() => {
+    const latest = optionHistory.slice().sort((a,b) => String(b.uploadedAt || b.date || '').localeCompare(String(a.uploadedAt || a.date || '')))[0];
+    if (!latest?.rows?.length) return { label: 'NIFTY context unavailable', score: 0, pcr: undefined as number | undefined, date: '' };
+    const ce = latest.rows.filter(r => r.side === 'CE'), pe = latest.rows.filter(r => r.side === 'PE');
+    const sum = (rows: OptionRow[], key: 'oi'|'oiChange'|'volume') => rows.reduce((s,r) => s + (Number(r[key]) || 0), 0);
+    const ceOi = sum(ce,'oi'), peOi = sum(pe,'oi'), ceAdd = sum(ce,'oiChange'), peAdd = sum(pe,'oiChange');
+    const ceVol = sum(ce,'volume'), peVol = sum(pe,'volume');
+    const pcr = ceOi > 0 ? peOi / ceOi : undefined;
+    const volumePcr = ceVol > 0 ? peVol / ceVol : undefined;
+    let score = 0;
+    if (pcr !== undefined) { if (pcr >= 1.15) score += 2; else if (pcr <= 0.85) score -= 2; }
+    if (peAdd > ceAdd * 1.1) score += 1; else if (ceAdd > peAdd * 1.1) score -= 1;
+    if (volumePcr !== undefined) { if (volumePcr >= 1.1) score += 1; else if (volumePcr <= 0.9) score -= 1; }
+    return { label: score >= 2 ? 'Bullish market context' : score <= -2 ? 'Bearish market context' : 'Neutral / wait', score, pcr, date: latest.date || latest.uploadedAt || '' };
+  }, [optionHistory]);
+
+  const candidates = useMemo(() => {
+    const groups = new Map<string, BhavRow[]>();
+    bhavRows.forEach(row => { const list = groups.get(row.symbol) || []; list.push(row); groups.set(row.symbol, list); });
+    const priceLimit = Number(maxPrice) > 0 ? Number(maxPrice) : 100;
+    const turnoverLimit = Math.max(0, Number(minTurnover) || 0) * 100000;
+    const latestRows: Candidate[] = [];
+    groups.forEach((history, symbol) => {
+      const ordered = history.slice().sort((a,b) => a.date.localeCompare(b.date));
+      const latest = ordered[ordered.length - 1];
+      if (!latest || latest.close <= 0 || latest.close > priceLimit || isEtf(symbol)) return;
+      const previous = ordered[ordered.length - 2];
+      const change = latest.prevClose && latest.prevClose > 0 ? (latest.close / latest.prevClose - 1) * 100
+        : previous?.close ? (latest.close / previous.close - 1) * 100 : undefined;
+      const prior = ordered.slice(0, -1);
+      const prior5 = prior.slice(-5);
+      const avgVolume = prior5.length ? prior5.reduce((s,r) => s + r.volume, 0) / prior5.length : undefined;
+      const volumeRatio = avgVolume && avgVolume > 0 ? latest.volume / avgVolume : undefined;
+      const base = ordered.length >= 5 ? ordered[ordered.length - 5].close : undefined;
+      const trend5d = base && base > 0 ? (latest.close / base - 1) * 100 : undefined;
+      const turnover = turnoverInRupees(latest);
+      if (turnover < turnoverLimit) return;
+      const delivery = latest.deliveryPct ?? (latest.deliveryQty !== undefined && latest.volume > 0 ? latest.deliveryQty / latest.volume * 100 : undefined);
+      let score = 0; const reasons: string[] = [];
+      if (turnover >= 5000000) { score += 20; reasons.push('Turnover ≥ ₹50L'); }
+      else if (turnover >= 2000000) { score += 14; reasons.push('Turnover ≥ ₹20L'); }
+      else if (turnover >= 1000000) { score += 8; reasons.push('Turnover ≥ ₹10L'); }
+      if (volumeRatio !== undefined && volumeRatio >= 2) { score += 20; reasons.push('Volume ≥ 2x 5D average'); }
+      else if (volumeRatio !== undefined && volumeRatio >= 1.5) { score += 14; reasons.push('Volume surge ≥ 1.5x'); }
+      else if (volumeRatio !== undefined && volumeRatio >= 1.2) { score += 7; reasons.push('Volume above average'); }
+      if (change !== undefined && change >= 2) { score += 15; reasons.push('Positive daily momentum'); }
+      else if (change !== undefined && change > 0) { score += 8; reasons.push('Positive daily close'); }
+      if (trend5d !== undefined && trend5d >= 3) { score += 15; reasons.push('5-session uptrend'); }
+      else if (trend5d !== undefined && trend5d > 0) { score += 8; reasons.push('5-session trend positive'); }
+      if (latest.high && latest.high > 0 && latest.close >= latest.high * 0.98) { score += 10; reasons.push('Close near day high'); }
+      if (delivery !== undefined && delivery >= 50) { score += 15; reasons.push('Delivery ≥ 50%'); }
+      else if (delivery !== undefined && delivery >= 40) { score += 8; reasons.push('Delivery ≥ 40%'); }
+      if (niftyContext.score >= 2) score += 5;
+      else if (niftyContext.score <= -2) score = Math.max(0, score - 5);
+      const signal = score >= 65 ? 'STRONG WATCH' : score >= 45 ? 'WATCH' : 'LOW SCORE';
+      latestRows.push({ symbol, date: latest.date, close: latest.close, change, trend5d, volume: latest.volume, avgVolume, volumeRatio, turnover, delivery, score, signal, reasons });
+    });
+    return latestRows.sort((a,b) => b.score - a.score || b.turnover - a.turnover);
+  }, [bhavRows, maxPrice, minTurnover, niftyContext]);
+
+  const visible = useMemo(() => candidates.filter(r =>
+    (filter === 'ALL' || (filter === 'STRONG' ? r.signal === 'STRONG WATCH' : filter === 'WATCH' ? r.signal !== 'LOW SCORE' : r.signal === 'LOW SCORE')) &&
+    (!query || r.symbol.toLowerCase().includes(query.toLowerCase()))
+  ), [candidates, filter, query]);
+
+  const exportCsv = () => {
+    const rows = [['Symbol','Date','Close','1D Change %','5D Trend %','Volume','5D Avg Volume','Volume Ratio','Turnover INR','Delivery %','Score','Signal','Reasons'],
+      ...visible.map(r => [r.symbol,r.date,r.close,r.change,r.trend5d,r.volume,r.avgVolume,r.volumeRatio,r.turnover,r.delivery,r.score,r.signal,r.reasons.join('; ')])];
+    const csv = '\uFEFF' + rows.map(row => row.map(csvCell).join(',')).join('\n');
+    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }));
+    const a = document.createElement('a'); a.href = url; a.download = 'MOTI-Penny-Stock-Scanner.csv'; a.click(); URL.revokeObjectURL(url);
+  };
+
+  const strongCount = candidates.filter(r => r.signal === 'STRONG WATCH').length;
+  const watchCount = candidates.filter(r => r.signal === 'WATCH').length;
+  const latestDate = candidates[0]?.date || '—';
+  return <div className="space-y-5 pb-24 text-slate-200">
+    <section className="rounded-2xl border border-emerald-300/20 bg-gradient-to-br from-[#10251f] to-[#0b1421] p-4 sm:p-6">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div><p className="text-xs font-semibold uppercase tracking-[0.2em] text-emerald-300">MOTI · Equity Research</p><h1 className="mt-1 text-2xl font-black text-white">Penny Stock Scanner</h1><p className="mt-2 max-w-3xl text-xs leading-relaxed text-slate-300">NSE Bhavcopy मधील Smart Money / Swing history आणि NIFTY Options market context एकत्र करून कमी किमतीचे EQ stocks shortlist करतो. हा EOD research scanner आहे; live feed नाही.</p></div>
+        <button onClick={() => void load()} disabled={loading} className="inline-flex items-center gap-2 rounded-xl border border-white/15 bg-white/5 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50"><RefreshCw className={'h-4 w-4 ' + (loading ? 'animate-spin' : '')}/>Refresh</button>
+      </div>
+      <div className="mt-4 flex flex-wrap items-end gap-3">
+        <label className="text-xs text-slate-400">Maximum stock price (₹)<select value={maxPrice} onChange={e => setMaxPrice(e.target.value)} className="mt-1 block rounded-lg border border-white/10 bg-[#070d18] px-3 py-2 text-sm text-white"><option value="20">₹20</option><option value="50">₹50</option><option value="100">₹100</option><option value="200">₹200</option><option value="500">₹500</option></select></label>
+        <label className="text-xs text-slate-400">Minimum daily turnover<select value={minTurnover} onChange={e => setMinTurnover(e.target.value)} className="mt-1 block rounded-lg border border-white/10 bg-[#070d18] px-3 py-2 text-sm text-white"><option value="0">No minimum</option><option value="10">₹10 lakh</option><option value="20">₹20 lakh</option><option value="50">₹50 lakh</option></select></label>
+        <label className="min-w-[180px] flex-1 text-xs text-slate-400"><span className="mb-1 block">Search symbol</span><span className="relative block"><Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-500"/><input value={query} onChange={e => setQuery(e.target.value)} placeholder="e.g. IDEA" className="w-full rounded-lg border border-white/10 bg-[#070d18] py-2 pl-9 pr-3 text-sm text-white outline-none"/></span></label>
+        <button onClick={exportCsv} disabled={!visible.length} className="inline-flex items-center gap-2 rounded-lg border border-white/15 px-3 py-2 text-xs font-semibold text-white disabled:opacity-40"><Download className="h-4 w-4"/>Export CSV</button>
+      </div>
+      {error && <p className="mt-3 rounded-lg border border-rose-300/20 bg-rose-300/5 p-3 text-xs text-rose-200">{error}</p>}
+      <p className="mt-3 text-[11px] text-slate-400">{loading ? 'Cloud data load होत आहे…' : 'Source dates: ' + (latestDate || '—') + ' · Smart Money + Swing + NIFTY CSV'}</p>
+    </section>
+    <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+      <div className="rounded-xl border border-white/10 bg-[#0b1421] p-3"><p className="text-xs text-slate-400">Eligible stocks</p><p className="mt-1 text-2xl font-bold text-white">{candidates.length}</p></div>
+      <div className="rounded-xl border border-emerald-300/20 bg-[#0b1421] p-3"><p className="text-xs text-slate-400">Strong watch</p><p className="mt-1 text-2xl font-bold text-emerald-300">{strongCount}</p></div>
+      <div className="rounded-xl border border-amber-300/20 bg-[#0b1421] p-3"><p className="text-xs text-slate-400">Watch</p><p className="mt-1 text-2xl font-bold text-amber-200">{watchCount}</p></div>
+      <div className="rounded-xl border border-cyan-300/20 bg-[#0b1421] p-3"><p className="text-xs text-slate-400">NIFTY PCR context</p><p className="mt-1 text-xl font-bold text-cyan-200">{niftyContext.pcr === undefined ? '—' : niftyContext.pcr.toFixed(2)}</p></div>
+    </div>
+    <section className="rounded-2xl border border-white/10 bg-[#0b1421] p-4">
+      <div className="flex flex-wrap items-center justify-between gap-2"><div><h2 className="font-bold text-white">NIFTY market filter</h2><p className="mt-1 text-xs text-slate-400">Index-wide option-chain PCR / OI / Volume context. Individual penny stocks साठी option-chain signal समजू नका.</p></div><span className={'rounded-lg px-3 py-1.5 text-xs font-bold ' + (niftyContext.score >= 2 ? 'bg-emerald-300/10 text-emerald-200' : niftyContext.score <= -2 ? 'bg-rose-300/10 text-rose-200' : 'bg-slate-300/10 text-slate-300')}>{niftyContext.label}</span></div>
+      <p className="mt-2 text-xs text-slate-400">NIFTY option snapshot: {niftyContext.date || 'Not uploaded'} · Market context score: {niftyContext.score > 0 ? '+' : ''}{niftyContext.score}</p>
+    </section>
+    <section className="rounded-2xl border border-white/10 bg-[#0b1421] p-4 sm:p-5">
+      <div className="flex flex-wrap items-center justify-between gap-2"><div><h2 className="font-bold text-white">Penny stock shortlist</h2><p className="mt-1 text-xs text-slate-400">Score 100 पैकी; फक्त उपलब्ध data points वापरले जातात. Delivery field नसल्यास त्या गुणांचा विचार होत नाही.</p></div><select value={filter} onChange={e => setFilter(e.target.value)} className="rounded-lg border border-white/10 bg-[#070d18] px-3 py-2 text-xs text-white"><option value="ALL">All</option><option value="STRONG">Strong watch</option><option value="WATCH">Watch and above</option><option value="LOW">Low score</option></select></div>
+      {loading ? <p className="py-8 text-center text-xs text-slate-400">Loading…</p> : visible.length === 0 ? <p className="py-8 text-center text-xs text-slate-400">या price band / turnover filter मध्ये stocks सापडले नाहीत. Bhavcopy history upload करा किंवा filters बदला.</p> : <div className="mt-3 overflow-x-auto"><table className="w-full min-w-[950px] text-left text-xs"><thead className="border-b border-white/10 text-slate-400"><tr>{['Rank','Symbol','EOD Date','Close','1D Change','5D Trend','Volume Ratio','Turnover','Delivery %','MOTI Score','Signal','Reason'].map(h => <th key={h} className="px-2 py-2 font-semibold">{h}</th>)}</tr></thead><tbody>{visible.map((r,i) => <tr key={r.symbol} className="border-b border-white/[0.06]"><td className="px-2 py-3 font-bold text-emerald-200">#{i+1}</td><td className="px-2 py-3 font-bold text-white">{r.symbol}</td><td className="px-2 py-3 text-slate-300">{r.date}</td><td className="px-2 py-3 text-slate-200">₹{fmt(r.close)}</td><td className="px-2 py-3 text-slate-300">{pct(r.change)}</td><td className="px-2 py-3 text-slate-300">{pct(r.trend5d)}</td><td className="px-2 py-3 text-slate-300">{r.volumeRatio === undefined ? '—' : r.volumeRatio.toFixed(2)+'x'}</td><td className="px-2 py-3 text-slate-300">₹{(r.turnover/100000).toFixed(1)}L</td><td className="px-2 py-3 text-slate-300">{pct(r.delivery)}</td><td className="px-2 py-3 font-bold text-emerald-200">{r.score}/100</td><td className="px-2 py-3 text-slate-300">{r.signal}</td><td className="max-w-[240px] px-2 py-3 text-slate-400">{r.reasons.join(' · ') || 'No strong confirmation'}</td></tr>)}</tbody></table></div>}
+    </section>
+    <div className="rounded-xl border border-amber-300/20 bg-amber-300/[.05] p-4"><div className="flex items-start gap-2"><ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-300"/><div><p className="text-xs font-bold text-amber-200">महत्त्वाची मर्यादा</p><p className="mt-1 text-xs leading-relaxed text-slate-300">Penny stock मध्ये कमी liquidity, circuits, spread आणि operator risk जास्त असू शकतो. हा scanner EOD Bhavcopy वर आधारित research shortlist आहे; live price, fundamentals, promoter holding, debt, exchange surveillance किंवा buy/sell recommendation नाही. NIFTY option-chain sentiment हा फक्त संपूर्ण बाजाराचा संदर्भ आहे. पुरेसा history / delivery data नसेल तर score अपूर्ण राहू शकतो.</p></div></div></div>
+    <p className="flex items-center gap-2 text-[11px] text-slate-500"><Activity className="h-3.5 w-3.5"/>किमान ५ trading sessions चा Bhavcopy history असेल तर volume ratio आणि trend अधिक उपयुक्त होतात.</p>
+  </div>;
+};
