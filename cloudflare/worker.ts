@@ -326,9 +326,11 @@ async function runWeeklyNseImport(env, options = {}) {
         const count = new Date(Date.UTC(year, month, 0)).getUTCDate();
         return Array.from({ length: count }, (_, i) => new Date(Date.UTC(year, month - 1, i + 1)).toISOString().slice(0, 10));
       })()
-    : options.period === 'current-week'
-      ? Array.from({ length: Math.max(0, Math.min(5, Math.floor((todayUtc.getTime() - thisMonday.getTime()) / 86400000) + 1)) }, (_, i) => new Date(thisMonday.getTime() + i * 86400000).toISOString().slice(0, 10))
-      : Array.from({ length: 5 }, (_, i) => new Date(thisMonday.getTime() - (7 - i) * 86400000).toISOString().slice(0, 10));
+    : options.period === 'rolling-six-weeks'
+      ? Array.from({ length: 42 }, (_, i) => new Date(todayUtc.getTime() - (41 - i) * 86400000).toISOString().slice(0, 10))
+      : options.period === 'current-week'
+        ? Array.from({ length: Math.max(0, Math.min(5, Math.floor((todayUtc.getTime() - thisMonday.getTime()) / 86400000) + 1)) }, (_, i) => new Date(thisMonday.getTime() + i * 86400000).toISOString().slice(0, 10))
+        : Array.from({ length: 5 }, (_, i) => new Date(thisMonday.getTime() - (7 - i) * 86400000).toISOString().slice(0, 10));
   const updatedAt = new Date().toISOString();
   const summary = { datesChecked: dates, datesImported: [], rowsImported: 0, skipped: [], errors: [] };
 
@@ -906,7 +908,7 @@ export default {
         return response({ error: 'Sign in with an approved MOTI Finova account to continue.' }, 401, origin);
       }
       try {
-        const summary = await runWeeklyNseImport(env, { period: 'current-week' });
+        const summary = await runWeeklyNseImport(env, { period: 'rolling-six-weeks' });
         return response({ status: summary.errors.length ? 'warning' : 'success', lastRunAt: new Date().toISOString(), summary }, 200, origin);
       } catch (error) {
         const message = String(error?.message || error);
