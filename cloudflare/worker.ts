@@ -934,11 +934,19 @@ export default {
       const authorizedUserId = await authorizeFinovaUser(request, env);
       if (!authorizedUserId) return response({ error: 'Sign in with an approved MOTI Finova account to continue.' }, 401, origin);
       try {
-        const summary = await runWeeklyNseImport(env, {
-          startDate: '2026-10-01',
-          endDate: '2026-12-16',
-          skipRetention: true
-        });
+        let range = {};
+        try { range = await request.json(); } catch { return response({ error: 'Provide startDate and endDate.' }, 400, origin); }
+        const startDate = String(range?.startDate || '');
+        const endDate = String(range?.endDate || '');
+        if (!/^2026-\d{2}-\d{2}$/.test(startDate) || !/^2026-\d{2}-\d{2}$/.test(endDate)) {
+          return response({ error: 'Invalid historical import date range.' }, 400, origin);
+        }
+        const start = new Date(startDate + 'T00:00:00Z');
+        const end = new Date(endDate + 'T00:00:00Z');
+        if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || start > end || (end - start) / 86400000 > 6) {
+          return response({ error: 'Historical import batches are limited to 7 calendar days.' }, 400, origin);
+        }
+        const summary = await runWeeklyNseImport(env, { startDate, endDate, skipRetention: true });
         return response({ status: summary.errors.length ? 'warning' : 'success', lastRunAt: new Date().toISOString(), summary }, 200, origin);
       } catch (error) {
         return response({ status: 'error', error: String(error?.message || error) }, 502, origin);
