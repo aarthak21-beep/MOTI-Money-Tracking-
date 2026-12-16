@@ -3,44 +3,46 @@ import { getCloudSessionToken } from './pinAuth';
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const token = await getCloudSessionToken();
-
   let response: Response | undefined;
+  let body: (T & { error?: string; details?: string }) | undefined;
   let lastError: unknown;
-  // Retry short-lived network/edge failures; do not retry HTTP responses such as 401/403.
+
+  // Keep the timeout active until the complete response body has been read.
+  // fetch() alone only waits for headers; large D1 JSON responses can stall later.
   for (let attempt = 0; attempt < 3; attempt++) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 20000);
     try {
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 15000);
-      try {
-        response = await fetch(`${API_URL}${path}`, {
-          ...init,
-          signal: controller.signal,
-          headers: { 'content-type': 'application/json', authorization: `Bearer ${token}`, ...(init.headers || {}) },
-          cache: 'no-store',
-        });
-      } finally {
-        clearTimeout(timeout);
-      }
+      response = await fetch(`${API_URL}${path}`, {
+        ...init,
+        signal: controller.signal,
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${token}`, ...(init.headers || {}) },
+        cache: 'no-store',
+      });
+      body = await response.json().catch(() => ({})) as T & { error?: string; details?: string };
       break;
     } catch (error) {
       lastError = error;
       if (error instanceof Error && error.name === 'AbortError') {
-        throw new Error(`Cloud request timed out after 15 seconds (${path}). Check connection or unlock session and retry.`);
+        throw new Error(`Cloud request timed out after 20 seconds while reading ${path}. Check connection or unlock session and retry.`);
       }
+      response = undefined;
+      body = undefined;
       if (attempt < 2) await new Promise(resolve => setTimeout(resolve, 400 * (attempt + 1)));
+    } finally {
+      clearTimeout(timeout);
     }
   }
   if (!response) {
     const detail = lastError instanceof Error ? lastError.message : String(lastError || 'Network request failed');
     throw new Error(`Cloudflare request failed after 3 attempts: ${detail}`);
   }
-
-  const body = await response.json().catch(() => ({})) as T & { error?: string; details?: string };
+  const parsed = body || ({} as T & { error?: string; details?: string });
   if (!response.ok) {
-    const message = body.details ? `${body.error || 'Cloud storage request failed'}: ${body.details}` : body.error || `Cloud storage request failed (${response.status}).`;
+    const message = parsed.details ? `${parsed.error || 'Cloud storage request failed'}: ${parsed.details}` : parsed.error || `Cloud storage request failed (${response.status}).`;
     throw new Error(message);
   }
-  return body;
+  return parsed as T;
 }
 
 export const loadScannerData = async <T,>(scanner: string): Promise<T | null> => {
