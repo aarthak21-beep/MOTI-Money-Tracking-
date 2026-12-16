@@ -16,7 +16,22 @@ type Candidate = {
 };
 const fmt = (n?: number) => n === undefined || !Number.isFinite(n) ? '—' : n.toLocaleString('en-IN', { maximumFractionDigits: 2 });
 const pct = (n?: number) => n === undefined || !Number.isFinite(n) ? '—' : (n > 0 ? '+' : '') + n.toFixed(1) + '%';
-const isEtf = (s: string) => /(?:ETF|BEES|LIQUID|GILT|GOLD|SILVER)/i.test(s);
+// ETF symbols are excluded from both the main scanner and Weekly Picks.
+// Keep explicit NSE ETF symbols whose names do not contain ETF / BEES (e.g. MON100).
+const ETF_SYMBOLS = new Set([
+  'MON100','MOM100','MOM30IETF','NIFTYIETF','HDFCNIFBAN','HDFCSML250','SBINIFTY50',
+  'GOLD1','SILVER1','SILVERAG','GOLDCASE','SILVERCASE','LOWVOLIETF','NIF100IETF',
+  'HDFCNIFTY','NIFTYAXIS','NIFTYADD','SENSEXBETA','ITBEES','PHARMABEES','PSUBNKBEES',
+  'MID150BEES','JUNIORBEES','NIFTYBEES','BANKBEES','AUTOBEES','CPSEETF','ICICIB22',
+  'SETFNIF50','SETFNIFBK','SETFGOLD','NIFTYETF','SMALLCAP','SILVERETF','TATAGOLD',
+  'GOLDIETF','SILVERIETF','LIQUIDCASE','LIQUIDIETF','LIQUID1','LIQUIDSBI','LIQUIDETF',
+  'LIQUIDADD','LIQUIDBETF','LIQUIDPLUS','LIQUIDSHRI','ABSLLIQUID','GILT5YBEES',
+  'GROWWLIQID','HDFCLIQUID','LTGILTBEES','GOLDADD','NIFTYADD'
+]);
+const isEtf = (symbol: string) => {
+  const s = String(symbol || '').trim().toUpperCase();
+  return ETF_SYMBOLS.has(s) || /(?:ETF|IETF|BEES)$/.test(s) || /(?:LIQUID|GILT|GOLD|SILVER)/.test(s);
+};
 const turnoverInRupees = (r: BhavRow) => {
   const raw = Number(r.turnover);
   const calculated = Number(r.close) * Number(r.volume);
