@@ -311,7 +311,7 @@ async function runWeeklyNseImport(env, options = {}) {
     scanner TEXT NOT NULL, chunk_key TEXT NOT NULL, data_json TEXT NOT NULL,
     updated_at TEXT NOT NULL, PRIMARY KEY (scanner, chunk_key)
   )`).run();
-  // Cron runs Saturday 07:30 IST. Import the immediately preceding Monday-Friday.
+  // Saturday cron imports the immediately preceding Monday-Friday; weekday cron backfills Monday through today.
   const indiaToday = new Intl.DateTimeFormat('en-CA', {
     timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit'
   }).format(new Date());
@@ -735,6 +735,18 @@ export default {
         return;
       }
       if (controller.cron === '30 11 * * 1-5') {
+        // Weekday 17:00 IST: import this week's NSE sessions so progress advances 1/5 ... 5/5.
+        try {
+          await runWeeklyNseImport(env, { period: 'current-week' });
+        } catch (error) {
+          const message = String(error?.message || error);
+          console.error('NSE weekday import failed:', error);
+          try {
+            await env.MOTI_DB.prepare('CREATE TABLE IF NOT EXISTS moti_nse_weekly_import_log (id INTEGER PRIMARY KEY AUTOINCREMENT, ran_at TEXT NOT NULL, summary_json TEXT NOT NULL)').run();
+            await env.MOTI_DB.prepare('INSERT INTO moti_nse_weekly_import_log (ran_at, summary_json) VALUES (?1, ?2)')
+              .bind(new Date().toISOString(), JSON.stringify({ errors: [message], datesImported: [], rowsImported: 0 })).run();
+          } catch (logError) { console.error('NSE weekday import status logging failed:', logError); }
+        }
         try {
           await env.MOTI_DB.prepare('CREATE TABLE IF NOT EXISTS moti_scanner_data (scanner TEXT PRIMARY KEY NOT NULL, data_json TEXT NOT NULL, updated_at TEXT NOT NULL)').run();
           await env.MOTI_DB.prepare('CREATE TABLE IF NOT EXISTS nifty_pattern_refresh_runs (id INTEGER PRIMARY KEY AUTOINCREMENT, ran_at TEXT NOT NULL, status TEXT NOT NULL, candle_count INTEGER NOT NULL, last_updated_at TEXT)').run();
