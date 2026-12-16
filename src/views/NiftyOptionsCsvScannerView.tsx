@@ -64,7 +64,7 @@ export const NiftyOptionsCsvScannerView:React.FC=()=>{
  const expiries=useMemo(()=>Array.from(new Set([...history.map(s=>s.expiry?.trim()),...rows.map(r=>r.expiry?.trim())].filter((x):x is string=>!!x&&x!=='Unknown'&&Number.isFinite(expiryTime(x))&&new Date(expiryTime(x)).toISOString().slice(0,10)>=todayIndia))).sort((a,b)=>expiryTime(a)-expiryTime(b)),[history,rows,todayIndia]);
  const activeExpiry=(expiry&&expiries.includes(expiry)?expiry:'')||expiries[0]||'';
  const expiryRows=useMemo(()=>!activeExpiry?(expiries.length?[]:rows):rows.filter(r=>!r.expiry?.trim()||r.expiry.trim()===activeExpiry),[rows,expiries,activeExpiry]);
- const spotNumber=number(appliedSpotPrice);const analysisRows=useMemo(()=>filterRowsBySpot(expiryRows,appliedSpotPrice),[expiryRows,appliedSpotPrice]);const tableRows=analysisRows;
+ const analysisRows=useMemo(()=>filterRowsBySpot(expiryRows,appliedSpotPrice),[expiryRows,appliedSpotPrice]);const tableRows=analysisRows;
  const filtered=useMemo(()=>tableRows.filter(r=>(side==='ALL'||r.side===side)&&(!query||String(r.strike).includes(query))),[tableRows,side,query]);
  const totals=useMemo(()=>({ce:analysisRows.filter(r=>r.side==='CE').reduce((s,r)=>s+(r.oi||0),0),pe:analysisRows.filter(r=>r.side==='PE').reduce((s,r)=>s+(r.oi||0),0),vol:analysisRows.reduce((s,r)=>s+(r.volume||0),0)}),[analysisRows]);
  const maxOi=Math.max(1,...analysisRows.map(r=>r.oi||0));
