@@ -337,7 +337,7 @@ async function runWeeklyNseImport(env, options = {}) {
     ? (() => {
         const start = new Date(options.startDate + 'T00:00:00Z');
         const end = new Date(options.endDate + 'T00:00:00Z');
-        if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(options.startDate) || !/^\\d{4}-\\d{2}-\\d{2}$/.test(options.endDate) || Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || start > end || (end - start) / 86400000 > 120) throw new Error('Invalid NSE backfill date range (maximum 121 calendar days).');
+        if (!/^\d{4}-\\d{2}-\\d{2}$/.test(options.startDate) || !/^\d{4}-\\d{2}-\\d{2}$/.test(options.endDate) || Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || start > end || (end - start) / 86400000 > 120) throw new Error('Invalid NSE backfill date range (maximum 121 calendar days).');
         return Array.from({ length: Math.floor((end - start) / 86400000) + 1 }, (_, i) => new Date(start.getTime() + i * 86400000).toISOString().slice(0, 10));
       })()
     : options.month
@@ -898,7 +898,7 @@ export default {
         const latest = await env.MOTI_DB.prepare('SELECT ran_at, status, candle_count, last_updated_at FROM nifty_pattern_refresh_runs ORDER BY id DESC LIMIT 1').first();
         const history = await env.MOTI_DB.prepare('SELECT ran_at, status, candle_count FROM nifty_pattern_refresh_runs ORDER BY id DESC LIMIT 10').all();
         const candles = stored?.data_json ? JSON.parse(stored.data_json) : [];
-        const validCandles = Array.isArray(candles) ? candles.filter(row => row && /^\\d{4}-\\d{2}-\\d{2}$/.test(String(row.date || ''))) : [];
+        const validCandles = Array.isArray(candles) ? candles.filter(row => row && /^\d{4}-\\d{2}-\\d{2}$/.test(String(row.date || ''))) : [];
         return response({
           status: validCandles.length ? 'ready' : 'data_missing',
           candleCount: validCandles.length,
@@ -921,7 +921,7 @@ export default {
         await env.MOTI_DB.prepare('CREATE TABLE IF NOT EXISTS nifty_pattern_refresh_runs (id INTEGER PRIMARY KEY AUTOINCREMENT, ran_at TEXT NOT NULL, status TEXT NOT NULL, candle_count INTEGER NOT NULL, last_updated_at TEXT)').run();
         const stored = await env.MOTI_DB.prepare("SELECT data_json, updated_at FROM moti_scanner_data WHERE scanner = 'nifty-chart-patterns'").first();
         const candles = stored?.data_json ? JSON.parse(stored.data_json) : [];
-        const validCount = Array.isArray(candles) ? candles.filter(row => row && /^\\d{4}-\\d{2}-\\d{2}$/.test(String(row.date || ''))).length : 0;
+        const validCount = Array.isArray(candles) ? candles.filter(row => row && /^\d{4}-\\d{2}-\\d{2}$/.test(String(row.date || ''))).length : 0;
         const status = validCount ? 'ready' : 'data_missing';
         const ranAt = new Date().toISOString();
         await env.MOTI_DB.prepare('INSERT INTO nifty_pattern_refresh_runs (ran_at, status, candle_count, last_updated_at) VALUES (?1, ?2, ?3, ?4)')
