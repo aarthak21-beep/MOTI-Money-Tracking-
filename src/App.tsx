@@ -19,6 +19,7 @@ import { SettingsView } from './views/SettingsView';
 import { SwingScannerView } from './views/SwingScannerView';
 import { SmartMoneyScreenerView } from './views/SmartMoneyScreenerView';
 import { WeeklyStrongStocksView } from './views/WeeklyStrongStocksView';
+import { TechnicalWealthBuilderView } from './views/TechnicalWealthBuilderView';
 import { NseDataStatusView } from './views/NseDataStatusView';
 import { NiftyOptionsCsvScannerView } from './views/NiftyOptionsCsvScannerView';
 import { PennyStockScannerView } from './views/PennyStockScannerView';
@@ -401,6 +402,7 @@ function AuthenticatedApp() {
           {currentTab === 'pennyScanner' && <PennyStockScannerView />}
           {currentTab === 'smartMoney' && <SmartMoneyScreenerView />}
           {currentTab === 'weeklyStrongStocks' && <WeeklyStrongStocksView />}
+          {currentTab === 'technicalWealthBuilder' && <TechnicalWealthBuilderView />}
           {currentTab === 'nseDataStatus' && <NseDataStatusView />}
 
 
