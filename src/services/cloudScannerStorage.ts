@@ -9,14 +9,24 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   // Retry short-lived network/edge failures; do not retry HTTP responses such as 401/403.
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
-      response = await fetch(`${API_URL}${path}`, {
-        ...init,
-        headers: { 'content-type': 'application/json', authorization: `Bearer ${token}`, ...(init.headers || {}) },
-        cache: 'no-store',
-      });
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 15000);
+      try {
+        response = await fetch(`${API_URL}${path}`, {
+          ...init,
+          signal: controller.signal,
+          headers: { 'content-type': 'application/json', authorization: `Bearer ${token}`, ...(init.headers || {}) },
+          cache: 'no-store',
+        });
+      } finally {
+        clearTimeout(timeout);
+      }
       break;
     } catch (error) {
       lastError = error;
+      if (error instanceof Error && error.name === 'AbortError') {
+        throw new Error(`Cloud request timed out after 15 seconds (${path}). Check connection or unlock session and retry.`);
+      }
       if (attempt < 2) await new Promise(resolve => setTimeout(resolve, 400 * (attempt + 1)));
     }
   }
