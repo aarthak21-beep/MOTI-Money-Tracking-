@@ -98,7 +98,7 @@ export const NiftyOptionsCsvScannerView:React.FC=()=>{
   const trigger=score>=3?'Resistance zone च्या वर EOD close/पुढील session confirmation मिळाल्यावरच bullish setup विचारात घ्या.':score<=-3?'Support zone च्या खाली EOD close/पुढील session confirmation मिळाल्यावरच bearish setup विचारात घ्या.':'स्पष्ट breakout/breakdown आणि OI confirmation येईपर्यंत trade टाळा.';
   return {label,tone,score,reasons,trigger};
  },[appliedSpotPrice,analysisRows,analytics]);
- const expiryHistory=useMemo(()=>history.filter(s=>s.expiry===activeExpiry).sort((a,b)=>a.uploadedAt.localeCompare(b.uploadedAt)),[history,activeExpiry]);
+ const expiryHistory=useMemo(()=>history.filter(s=>s.expiry===activeExpiry&&(()=>{const spot=number(s.spotPrice);return spot!==undefined&&spot>0;})()).sort((a,b)=>a.uploadedAt.localeCompare(b.uploadedAt)),[history,activeExpiry]);
  const previousSnapshot=expiryHistory.length>1?expiryHistory[expiryHistory.length-2]:undefined;
  const latestSnapshot=expiryHistory.length?expiryHistory[expiryHistory.length-1]:undefined;
  const compareTotals=useMemo(()=>{if(!previousSnapshot||!latestSnapshot)return null;const sum=(list:OptionRow[],side:Side)=>list.filter(r=>r.side===side).reduce((n,r)=>n+(r.oi||0),0);const oldRows=filterRowsBySpot(previousSnapshot.rows,previousSnapshot.spotPrice),newRows=filterRowsBySpot(latestSnapshot.rows,latestSnapshot.spotPrice);const ceOld=sum(oldRows,'CE'),peOld=sum(oldRows,'PE'),ceNew=sum(newRows,'CE'),peNew=sum(newRows,'PE');return {ceDelta:ceNew-ceOld,peDelta:peNew-peOld};},[previousSnapshot,latestSnapshot]);
