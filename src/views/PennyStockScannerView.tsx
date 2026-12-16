@@ -10,7 +10,7 @@ type BhavRow = {
 type OptionRow = { side: 'CE' | 'PE'; oi?: number; oiChange?: number; volume?: number };
 type OptionSnapshot = { id?: string; date?: string; uploadedAt?: string; expiry?: string; spotPrice?: string; rows?: OptionRow[] };
 type Candidate = {
-  symbol: string; date: string; close: number; change?: number; trend5d?: number;
+  symbol: string; date: string; close: number; historicalTouchDate?: string; historicalTouchPrice?: number; change?: number; trend5d?: number;
   volume: number; avgVolume?: number; volumeRatio?: number; turnover: number;
   delivery?: number; score: number; signal: string; reasons: string[];
 };
@@ -31,6 +31,7 @@ export const PennyStockScannerView: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [maxPrice, setMaxPrice] = useState('50');
+  const [priceMode, setPriceMode] = useState<'HISTORICAL' | 'LATEST'>('HISTORICAL');
   const [minTurnover, setMinTurnover] = useState('0');
   const [filter, setFilter] = useState('ALL');
   const [niftyEnabled, setNiftyEnabled] = useState(false);
@@ -93,7 +94,11 @@ export const PennyStockScannerView: React.FC = () => {
     groups.forEach((history, symbol) => {
       const ordered = history.slice().sort((a,b) => a.date.localeCompare(b.date));
       const latest = ordered[ordered.length - 1];
-      if (!latest || latest.close <= 0 || latest.close > priceLimit || isEtf(symbol)) return;
+      if (!latest || Number(latest.close) <= 0 || isEtf(symbol)) return;
+      const historicalTouches = ordered.filter(row => Number(row.close) >= 10 && Number(row.close) <= priceLimit);
+      if (priceMode === 'LATEST' && Number(latest.close) > priceLimit) return;
+      if (priceMode === 'HISTORICAL' && historicalTouches.length === 0) return;
+      const firstTouch = historicalTouches[0];
       const previous = ordered[ordered.length - 2];
       const change = latest.prevClose && latest.prevClose > 0 ? (latest.close / latest.prevClose - 1) * 100
         : previous?.close ? (latest.close / previous.close - 1) * 100 : undefined;
@@ -123,10 +128,10 @@ export const PennyStockScannerView: React.FC = () => {
       if (niftyEnabled && niftyContext.score >= 2) score += 5;
       else if (niftyEnabled && niftyContext.score <= -2) score = Math.max(0, score - 5);
       const signal = score >= 65 ? 'STRONG WATCH' : score >= 45 ? 'WATCH' : 'LOW SCORE';
-      latestRows.push({ symbol, date: latest.date, close: latest.close, change, trend5d, volume: latest.volume, avgVolume, volumeRatio, turnover, delivery, score, signal, reasons });
+      latestRows.push({ symbol, date: latest.date, close: latest.close, historicalTouchDate: firstTouch?.date, historicalTouchPrice: firstTouch?.close, change, trend5d, volume: latest.volume, avgVolume, volumeRatio, turnover, delivery, score, signal, reasons });
     });
     return latestRows.sort((a,b) => b.score - a.score || b.turnover - a.turnover);
-  }, [bhavRows, maxPrice, minTurnover, niftyContext, niftyEnabled]);
+  }, [bhavRows, maxPrice, minTurnover, priceMode, niftyContext, niftyEnabled]);
 
   const visible = useMemo(() => candidates.filter(r =>
     (filter === 'ALL' || (filter === 'STRONG' ? r.signal === 'STRONG WATCH' : filter === 'WATCH' ? r.signal !== 'LOW SCORE' : r.signal === 'LOW SCORE')) &&
@@ -134,8 +139,8 @@ export const PennyStockScannerView: React.FC = () => {
   ), [candidates, filter, query]);
 
   const exportCsv = () => {
-    const rows = [['Symbol','Date','Close','1D Change %','5D Trend %','Volume','5D Avg Volume','Volume Ratio','Turnover INR','Delivery %','Score','Signal','Reasons'],
-      ...visible.map(r => [r.symbol,r.date,r.close,r.change,r.trend5d,r.volume,r.avgVolume,r.volumeRatio,r.turnover,r.delivery,r.score,r.signal,r.reasons.join('; ')])];
+    const rows = [['Symbol','Latest EOD Date','Latest Close','Historical ₹10–Cap Touch Date','Historical Touch Price','1D Change %','5D Trend %','Volume','5D Avg Volume','Volume Ratio','Turnover INR','Delivery %','Score','Signal','Reasons'],
+      ...visible.map(r => [r.symbol,r.date,r.close,r.historicalTouchDate,r.historicalTouchPrice,r.change,r.trend5d,r.volume,r.avgVolume,r.volumeRatio,r.turnover,r.delivery,r.score,r.signal,r.reasons.join('; ')])];
     const csv = '\uFEFF' + rows.map(row => row.map(csvCell).join(',')).join('\n');
     const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }));
     const a = document.createElement('a'); a.href = url; a.download = 'MOTI-Penny-Stock-Scanner.csv'; a.click(); URL.revokeObjectURL(url);
@@ -150,10 +155,11 @@ export const PennyStockScannerView: React.FC = () => {
   return <div className="space-y-5 pb-24 text-slate-200">
     <section className="rounded-2xl border border-emerald-300/20 bg-gradient-to-br from-[#10251f] to-[#0b1421] p-4 sm:p-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div><p className="text-xs font-semibold uppercase tracking-[0.2em] text-emerald-300">MOTI · Equity Research</p><h1 className="mt-1 text-2xl font-black text-white">Penny Stock Scanner</h1><p className="mt-2 max-w-3xl text-xs leading-relaxed text-slate-300">NSE Bhavcopy मधील Smart Money / Swing history वापरून कमी किमतीचे EQ stocks shortlist करतो. NIFTY market context ऐच्छिक आहे. हा EOD research scanner आहे; live feed नाही.</p></div>
+        <div><p className="text-xs font-semibold uppercase tracking-[0.2em] text-emerald-300">MOTI · Equity Research</p><h1 className="mt-1 text-2xl font-black text-white">Penny Stock Scanner</h1><p className="mt-2 max-w-3xl text-xs leading-relaxed text-slate-300">NSE Bhavcopy मधील मागील ६ आठवड्यांच्या Smart Money / Swing history मध्ये ₹10 ते निवडलेल्या price cap दरम्यान आलेले EQ stocks शोधतो. Latest EOD भावही दाखवतो. NIFTY market context ऐच्छिक आहे. हा EOD research scanner आहे; live feed नाही.</p></div>
         <button onClick={() => void load()} disabled={loading} className="inline-flex items-center gap-2 rounded-xl border border-white/15 bg-white/5 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50"><RefreshCw className={'h-4 w-4 ' + (loading ? 'animate-spin' : '')}/>Refresh</button>
       </div>
       <div className="mt-4 flex flex-wrap items-end gap-3">
+        <label className="text-xs text-slate-400">Price screening mode<select value={priceMode} onChange={e => setPriceMode(e.target.value as 'HISTORICAL' | 'LATEST')} className="mt-1 block rounded-lg border border-white/10 bg-[#070d18] px-3 py-2 text-sm text-white"><option value="HISTORICAL">Historical touch (₹10 to selected cap)</option><option value="LATEST">Latest EOD price</option></select></label>
         <label className="text-xs text-slate-400">Maximum stock price (₹)<select value={maxPrice} onChange={e => setMaxPrice(e.target.value)} className="mt-1 block rounded-lg border border-white/10 bg-[#070d18] px-3 py-2 text-sm text-white"><option value="20">₹20</option><option value="50">₹50</option><option value="100">₹100</option><option value="200">₹200</option><option value="500">₹500</option></select></label>
         <label className="text-xs text-slate-400">Minimum daily turnover<select value={minTurnover} onChange={e => setMinTurnover(e.target.value)} className="mt-1 block rounded-lg border border-white/10 bg-[#070d18] px-3 py-2 text-sm text-white"><option value="0">No minimum</option><option value="10">₹10 lakh</option><option value="20">₹20 lakh</option><option value="50">₹50 lakh</option></select></label>
         <label className="min-w-[180px] flex-1 text-xs text-slate-400"><span className="mb-1 block">Search symbol</span><span className="relative block"><Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-500"/><input value={query} onChange={e => setQuery(e.target.value)} placeholder="e.g. IDEA" className="w-full rounded-lg border border-white/10 bg-[#070d18] py-2 pl-9 pr-3 text-sm text-white outline-none"/></span></label>
@@ -175,8 +181,8 @@ export const PennyStockScannerView: React.FC = () => {
       {!niftyEnabled && <p className="mt-3 text-xs text-slate-400">NIFTY बंद आहे. Score फक्त stock-specific Bhavcopy data वर आधारित आहे; NIFTY option CSV ची गरज नाही.</p>}
     </section>
     <section className="rounded-2xl border border-white/10 bg-[#0b1421] p-4 sm:p-5">
-      <div className="flex flex-wrap items-center justify-between gap-2"><div><h2 className="font-bold text-white">Penny stock shortlist</h2><p className="mt-1 text-xs text-slate-400">Score 100 पैकी; फक्त उपलब्ध data points वापरले जातात. Delivery field नसल्यास त्या गुणांचा विचार होत नाही.</p></div><select value={filter} onChange={e => setFilter(e.target.value)} className="rounded-lg border border-white/10 bg-[#070d18] px-3 py-2 text-xs text-white"><option value="ALL">All</option><option value="STRONG">Strong watch</option><option value="WATCH">Watch and above</option><option value="LOW">Low score</option></select></div>
-      {loading ? <p className="py-8 text-center text-xs text-slate-400">Loading…</p> : visible.length === 0 ? <p className="py-8 text-center text-xs text-slate-400">{bhavRows.length === 0 ? 'Cloud मधून Bhavcopy data मिळाला नाही. Smart Money Scanner मध्ये CSV upload करून Refresh करा.' : 'डेटा load झाला (' + bhavRows.length + ' EQ rows; latest ' + latestDate + '), पण निवडलेल्या price / turnover filters मध्ये stocks नाहीत. Latest-date price counts: ₹50 खाली ' + latestPriceStats.under50 + ', ₹100 खाली ' + latestPriceStats.under100 + ', invalid close ' + latestPriceStats.invalid + '. Minimum turnover No minimum ठेवा किंवा Maximum price वाढवा.'}</p> : <div className="mt-3 overflow-x-auto"><table className="w-full min-w-[950px] text-left text-xs"><thead className="border-b border-white/10 text-slate-400"><tr>{['Rank','Symbol','EOD Date','Close','1D Change','5D Trend','Volume Ratio','Turnover','Delivery %','MOTI Score','Signal','Reason'].map(h => <th key={h} className="px-2 py-2 font-semibold">{h}</th>)}</tr></thead><tbody>{visible.map((r,i) => <tr key={r.symbol} className="border-b border-white/[0.06]"><td className="px-2 py-3 font-bold text-emerald-200">#{i+1}</td><td className="px-2 py-3 font-bold text-white">{r.symbol}</td><td className="px-2 py-3 text-slate-300">{r.date}</td><td className="px-2 py-3 text-slate-200">₹{fmt(r.close)}</td><td className="px-2 py-3 text-slate-300">{pct(r.change)}</td><td className="px-2 py-3 text-slate-300">{pct(r.trend5d)}</td><td className="px-2 py-3 text-slate-300">{r.volumeRatio === undefined ? '—' : r.volumeRatio.toFixed(2)+'x'}</td><td className="px-2 py-3 text-slate-300">₹{(r.turnover/100000).toFixed(1)}L</td><td className="px-2 py-3 text-slate-300">{pct(r.delivery)}</td><td className="px-2 py-3 font-bold text-emerald-200">{r.score}/100</td><td className="px-2 py-3 text-slate-300">{r.signal}</td><td className="max-w-[240px] px-2 py-3 text-slate-400">{r.reasons.join(' · ') || 'No strong confirmation'}</td></tr>)}</tbody></table></div>}
+      <div className="flex flex-wrap items-center justify-between gap-2"><div><h2 className="font-bold text-white">Penny stock shortlist</h2><p className="mt-1 text-xs text-slate-400">Historical mode मध्ये मागील ६ आठवड्यांत किमान एका दिवशी Close ₹10 ते निवडलेल्या cap मध्ये असलेले stocks दिसतात. Latest Close वेगळा दाखवला जातो. Score 100 पैकी; फक्त उपलब्ध data points वापरले जातात.</p></div><select value={filter} onChange={e => setFilter(e.target.value)} className="rounded-lg border border-white/10 bg-[#070d18] px-3 py-2 text-xs text-white"><option value="ALL">All</option><option value="STRONG">Strong watch</option><option value="WATCH">Watch and above</option><option value="LOW">Low score</option></select></div>
+      {loading ? <p className="py-8 text-center text-xs text-slate-400">Loading…</p> : visible.length === 0 ? <p className="py-8 text-center text-xs text-slate-400">{bhavRows.length === 0 ? 'Cloud मधून Bhavcopy data मिळाला नाही. Smart Money Scanner मध्ये CSV upload करून Refresh करा.' : 'डेटा load झाला (' + bhavRows.length + ' EQ rows; latest ' + latestDate + '), पण निवडलेल्या historical / latest price आणि turnover filters मध्ये stocks नाहीत. Latest-date price counts: ₹50 खाली ' + latestPriceStats.under50 + ', ₹100 खाली ' + latestPriceStats.under100 + ', invalid close ' + latestPriceStats.invalid + '. Minimum turnover No minimum ठेवा किंवा Maximum price वाढवा.'}</p> : <div className="mt-3 overflow-x-auto"><table className="w-full min-w-[950px] text-left text-xs"><thead className="border-b border-white/10 text-slate-400"><tr>{['Rank','Symbol','EOD Date','Latest Close','₹10–Cap Touch Date','Touch Price','1D Change','5D Trend','Volume Ratio','Turnover','Delivery %','MOTI Score','Signal','Reason'].map(h => <th key={h} className="px-2 py-2 font-semibold">{h}</th>)}</tr></thead><tbody>{visible.map((r,i) => <tr key={r.symbol} className="border-b border-white/[0.06]"><td className="px-2 py-3 font-bold text-emerald-200">#{i+1}</td><td className="px-2 py-3 font-bold text-white">{r.symbol}</td><td className="px-2 py-3 text-slate-300">{r.date}</td><td className="px-2 py-3 text-slate-200">₹{fmt(r.close)}</td><td className="px-2 py-3 text-slate-300">{r.historicalTouchDate || '—'}</td><td className="px-2 py-3 text-slate-300">{r.historicalTouchPrice === undefined ? '—' : '₹' + fmt(r.historicalTouchPrice)}</td><td className="px-2 py-3 text-slate-300">{pct(r.change)}</td><td className="px-2 py-3 text-slate-300">{pct(r.trend5d)}</td><td className="px-2 py-3 text-slate-300">{r.volumeRatio === undefined ? '—' : r.volumeRatio.toFixed(2)+'x'}</td><td className="px-2 py-3 text-slate-300">₹{(r.turnover/100000).toFixed(1)}L</td><td className="px-2 py-3 text-slate-300">{pct(r.delivery)}</td><td className="px-2 py-3 font-bold text-emerald-200">{r.score}/100</td><td className="px-2 py-3 text-slate-300">{r.signal}</td><td className="max-w-[240px] px-2 py-3 text-slate-400">{r.reasons.join(' · ') || 'No strong confirmation'}</td></tr>)}</tbody></table></div>}
     </section>
     <div className="rounded-xl border border-amber-300/20 bg-amber-300/[.05] p-4"><div className="flex items-start gap-2"><ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-300"/><div><p className="text-xs font-bold text-amber-200">महत्त्वाची मर्यादा</p><p className="mt-1 text-xs leading-relaxed text-slate-300">Penny stock मध्ये कमी liquidity, circuits, spread आणि operator risk जास्त असू शकतो. हा scanner EOD Bhavcopy वर आधारित research shortlist आहे; live price, fundamentals, promoter holding, debt, exchange surveillance किंवा buy/sell recommendation नाही. NIFTY option-chain sentiment ON केल्यास तो फक्त संपूर्ण बाजाराचा संदर्भ आहे; OFF असताना score वर त्याचा परिणाम होत नाही. पुरेसा history / delivery data नसेल तर score अपूर्ण राहू शकतो.</p></div></div></div>
     <p className="flex items-center gap-2 text-[11px] text-slate-500"><Activity className="h-3.5 w-3.5"/>किमान ५ trading sessions चा Bhavcopy history असेल तर volume ratio आणि trend अधिक उपयुक्त होतात.</p>
