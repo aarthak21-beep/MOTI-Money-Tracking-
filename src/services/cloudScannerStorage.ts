@@ -46,7 +46,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
       window.dispatchEvent(new Event('moti-cloud-session-expired'));
       throw new Error('Secure session was rejected by Cloudflare. Unlock MOTI Finova again.');
     }
-    const message = parsed.details ? `${parsed.error || 'Cloud storage request failed'}: `NaN` : parsed.error || `NaN`;
+    const message = parsed.details ? `${parsed.error || 'Cloud storage request failed'}: ${parsed.details}` : parsed.error || `Cloud storage request failed (${response.status}).`;
     throw new Error(message);
   }
   return parsed as T;
