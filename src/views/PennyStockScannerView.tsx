@@ -56,10 +56,11 @@ export const PennyStockScannerView: React.FC = () => {
   const load = async () => {
     setLoading(true); setError('');
     try {
-      const [swingResult, smartResult, niftyResult] = await Promise.allSettled([
+      // Core Bhavcopy is independent of the optional NIFTY option snapshot.
+      // Render the stock scanner as soon as its two required sources are ready.
+      const [swingResult, smartResult] = await Promise.allSettled([
         loadScannerData<BhavRow[]>('swing'),
-        loadScannerData<BhavRow[]>('smart-money'),
-        loadScannerData<OptionSnapshot[]>('nifty-options-csv')
+        loadScannerData<BhavRow[]>('smart-money')
       ]);
       const merged = new Map<string, BhavRow>();
       for (const result of [swingResult, smartResult]) {
@@ -80,8 +81,11 @@ export const PennyStockScannerView: React.FC = () => {
         throw new Error('Cloud मध्ये Smart Money / Swing Bhavcopy rows उपलब्ध नाहीत. Smart Money Scanner मध्ये NSE Bhavcopy CSV upload करून upload पूर्ण झाल्यावर येथे Refresh करा.' + detail);
       }
       setBhavRows(Array.from(merged.values()).sort((a,b) => a.date.localeCompare(b.date) || a.symbol.localeCompare(b.symbol)));
-      if (niftyResult.status === 'fulfilled' && Array.isArray(niftyResult.value)) setOptionHistory(niftyResult.value);
-      else setOptionHistory([]);
+      setLoading(false);
+      // Optional NIFTY context must never block the Penny Stock Scanner.
+      void loadScannerData<OptionSnapshot[]>('nifty-options-csv')
+        .then(data => setOptionHistory(Array.isArray(data) ? data : []))
+        .catch(() => setOptionHistory([]));
     } catch (e) {
       setError(e instanceof Error ? e.message : 'डेटा load करता आला नाही.');
     } finally { setLoading(false); }
