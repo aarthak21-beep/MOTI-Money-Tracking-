@@ -146,7 +146,7 @@ export const PennyStockScannerView: React.FC = () => {
       const h = history.slice().sort((a,b) => a.date.localeCompare(b.date)).slice(-30);
       if (h.length < 10) return;
       const last = h[h.length - 1], first = h[0];
-      if (!(last.close > 0) || last.close > 350 || last.close < 10) return;
+      if (!(last.close > 0) || last.close > 50 || last.close < 10) return;
       const return6w = first.close > 0 ? (last.close / first.close - 1) * 100 : 0;
       const changes = h.slice(1).map((r,i) => h[i].close > 0 ? r.close / h[i].close - 1 : 0);
       const positiveDays = changes.length ? changes.filter(v => v > 0).length / changes.length : 0;
