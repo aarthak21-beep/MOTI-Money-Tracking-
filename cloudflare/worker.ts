@@ -940,10 +940,23 @@ export default {
         let summary = null;
         if (latest?.summary_json) { try { summary = JSON.parse(latest.summary_json); } catch { summary = { errors: ['Saved import summary is invalid JSON'] }; } }
         const now = new Date();
-        const daysUntilSaturday = (6 - now.getUTCDay() + 7) % 7 || 7;
-        const nextSaturday = new Date(now.getTime() + daysUntilSaturday * 86400000);
-        nextSaturday.setUTCHours(2, 0, 0, 0);
-        return response({ status: summary?.errors?.length ? 'warning' : latest ? 'success' : 'pending', lastRunAt: latest?.ran_at || null, nextRunAt: nextSaturday.toISOString(), summary }, 200, origin);
+        const todayParts = indiaTradingDateParts(now);
+        const todayUtc = new Date(todayParts.date + 'T00:00:00Z');
+        const mondayOffset = (todayUtc.getUTCDay() + 6) % 7;
+        const monday = new Date(todayUtc.getTime() - mondayOffset * 86400000);
+        const weekDates = Array.from({ length: 5 }, (_, i) => new Date(monday.getTime() + i * 86400000).toISOString().slice(0, 10));
+        if (summary) {
+          const imported = new Set(Array.isArray(summary.datesImported) ? summary.datesImported : []);
+          summary.weeklyProgress = weekDates.filter(day => imported.has(day)).length;
+          summary.weeklyDatesImported = weekDates.filter(day => imported.has(day));
+        }
+        let nextWeekdayRun = new Date(todayParts.date + 'T17:00:00+05:30');
+        if (now >= nextWeekdayRun || !['Mon','Tue','Wed','Thu','Fri'].includes(todayParts.weekday)) {
+          do { nextWeekdayRun = new Date(nextWeekdayRun.getTime() + 86400000); }
+          while (!['Mon','Tue','Wed','Thu','Fri'].includes(new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Kolkata', weekday: 'short' }).format(nextWeekdayRun)));
+          nextWeekdayRun.setUTCHours(11, 30, 0, 0);
+        }
+        return response({ status: summary?.errors?.length ? 'warning' : latest ? 'success' : 'pending', lastRunAt: latest?.ran_at || null, nextRunAt: nextWeekdayRun.toISOString(), summary }, 200, origin);
       } catch (error) { return response({ status: 'error', error: String(error?.message || error) }, 500, origin); }
     }
 
