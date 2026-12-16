@@ -83,6 +83,20 @@ async function fyersRequest(env, url, headers, cacheTtlSeconds = 0, feature = 's
 
 const ALLOWED_ORIGINS = new Set(['https://moti-money-tracking.pages.dev', 'https://finova.themotigroup.co.in', 'https://aarthak21-beep.github.io']);
 
+function isAllowedOrigin(value, env = {}) {
+  if (!value) return true;
+  const configured = String(env.ALLOWED_ORIGINS || '').split(',').map(item => item.trim()).filter(Boolean);
+  if (ALLOWED_ORIGINS.has(value) || configured.includes(value) || value === env.ALLOWED_ORIGIN) return true;
+  try {
+    const parsed = new URL(value);
+    // Allow only this Cloudflare Pages project's preview deployments.
+    if (parsed.protocol === 'https:' && (parsed.hostname === 'moti-money-tracking.pages.dev' || parsed.hostname.endsWith('.moti-money-tracking.pages.dev'))) return true;
+    // Local Vite/preview origins are limited to loopback and known dev ports.
+    if (parsed.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(parsed.hostname) && ['5173', '4173'].includes(parsed.port)) return true;
+  } catch { return false; }
+  return false;
+}
+
 function response(body, status, origin) {
   return new Response(JSON.stringify(body), {
     status,
@@ -767,11 +781,10 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     const requestOrigin = request.headers.get('Origin') || '';
-    const allowedOrigins = new Set([...(ALLOWED_ORIGINS), ...(env.ALLOWED_ORIGIN ? [env.ALLOWED_ORIGIN] : [])]);
-    const origin = requestOrigin && allowedOrigins.has(requestOrigin) ? requestOrigin : 'https://moti-money-tracking.pages.dev';
+    const origin = requestOrigin && isAllowedOrigin(requestOrigin, env) ? requestOrigin : 'https://moti-money-tracking.pages.dev';
 
     if (request.method === 'OPTIONS') {
-      if (requestOrigin && !allowedOrigins.has(requestOrigin)) return new Response(null, { status: 403 });
+      if (requestOrigin && !isAllowedOrigin(requestOrigin, env)) return new Response(null, { status: 403 });
       return new Response(null, {
         status: 204,
         headers: {
@@ -784,12 +797,19 @@ export default {
       });
     }
 
-    if (requestOrigin && !allowedOrigins.has(requestOrigin)) {
+    if (requestOrigin && !isAllowedOrigin(requestOrigin, env)) {
       return response({ error: 'Origin not allowed' }, 403, origin);
     }
 
     if (url.pathname === '/api/health' && request.method === 'GET') {
-      return response({ status: 'ok', service: 'MOTI Cloud Storage' }, 200, origin);
+      if (!env.MOTI_DB) return response({ status: 'degraded', service: 'MOTI Cloud Storage', d1: 'missing_binding' }, 503, origin);
+      try {
+        await env.MOTI_DB.prepare('SELECT 1 AS ok').first();
+        return response({ status: 'ok', service: 'MOTI Cloud Storage', d1: 'connected' }, 200, origin);
+      } catch (error) {
+        console.error('D1 health check failed:', error);
+        return response({ status: 'degraded', service: 'MOTI Cloud Storage', d1: 'query_failed' }, 503, origin);
+      }
     }
 
     if (url.pathname === '/api/auth/pin' && request.method === 'POST') {
