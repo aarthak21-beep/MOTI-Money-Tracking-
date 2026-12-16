@@ -36,6 +36,7 @@ export const PennyStockScannerView: React.FC = () => {
   const [filter, setFilter] = useState('ALL');
   const [niftyEnabled, setNiftyEnabled] = useState(false);
   const [query, setQuery] = useState('');
+  const [weeklyBudget, setWeeklyBudget] = useState('250');
 
   const load = async () => {
     setLoading(true); setError('');
@@ -133,6 +134,40 @@ export const PennyStockScannerView: React.FC = () => {
     return latestRows.sort((a,b) => b.score - a.score || b.turnover - a.turnover);
   }, [bhavRows, maxPrice, minTurnover, priceMode, niftyContext, niftyEnabled]);
 
+
+  // Independent weekly shortlist calculated only from NSE Bhavcopy price/volume history.
+  const weeklyPicks = useMemo(() => {
+    const groups = new Map<string, BhavRow[]>();
+    bhavRows.forEach(row => { const list = groups.get(row.symbol) || []; list.push(row); groups.set(row.symbol, list); });
+    const budget = Math.min(350, Math.max(150, Number(weeklyBudget) || 250));
+    const rows: Array<{symbol:string; close:number; date:string; return6w:number; positiveDays:number; avgTurnover:number; score:number; signal:string; units:number; reasons:string[]}> = [];
+    groups.forEach((history, symbol) => {
+      if (isEtf(symbol)) return;
+      const h = history.slice().sort((a,b) => a.date.localeCompare(b.date)).slice(-30);
+      if (h.length < 10) return;
+      const last = h[h.length - 1], first = h[0];
+      if (!(last.close > 0) || last.close > 350 || last.close < 10) return;
+      const return6w = first.close > 0 ? (last.close / first.close - 1) * 100 : 0;
+      const changes = h.slice(1).map((r,i) => h[i].close > 0 ? r.close / h[i].close - 1 : 0);
+      const positiveDays = changes.length ? changes.filter(v => v > 0).length / changes.length : 0;
+      const avgTurnover = h.reduce((sum,r) => sum + turnoverInRupees(r), 0) / h.length;
+      let score = 0; const reasons:string[] = [];
+      if (return6w >= 5) { score += 25; reasons.push('6-week trend positive'); }
+      else if (return6w > 0) { score += 16; reasons.push('6-week return positive'); }
+      else if (return6w > -5) score += 8;
+      if (positiveDays >= .6) { score += 25; reasons.push('Positive sessions ≥60%'); }
+      else if (positiveDays >= .5) score += 16;
+      else if (positiveDays >= .4) score += 7;
+      if (avgTurnover >= 5000000) { score += 25; reasons.push('Good average turnover'); }
+      else if (avgTurnover >= 2000000) { score += 18; reasons.push('Moderate average turnover'); }
+      else if (avgTurnover >= 1000000) score += 10;
+      if (last.close >= h[h.length-2].close) { score += 10; reasons.push('Latest close holding up'); }
+      const signal = score >= 70 ? 'ACCUMULATE' : score >= 50 ? 'WATCH' : 'AVOID';
+      rows.push({symbol,close:last.close,date:last.date,return6w,positiveDays,avgTurnover,score,signal,units:Math.floor(budget/last.close),reasons});
+    });
+    return rows.sort((a,b)=>b.score-a.score || b.avgTurnover-a.avgTurnover).slice(0,5);
+  }, [bhavRows, weeklyBudget]);
+
   const visible = useMemo(() => candidates.filter(r =>
     (filter === 'ALL' || (filter === 'STRONG' ? r.signal === 'STRONG WATCH' : filter === 'WATCH' ? r.signal !== 'LOW SCORE' : r.signal === 'LOW SCORE')) &&
     (!query || r.symbol.toLowerCase().includes(query.toLowerCase()))
@@ -182,6 +217,11 @@ export const PennyStockScannerView: React.FC = () => {
       {niftyEnabled && <><div className="mt-3 flex flex-wrap items-center justify-between gap-2"><span className={'rounded-lg px-3 py-1.5 text-xs font-bold ' + (niftyContext.score >= 2 ? 'bg-emerald-300/10 text-emerald-200' : niftyContext.score <= -2 ? 'bg-rose-300/10 text-rose-200' : 'bg-slate-300/10 text-slate-300')}>{niftyContext.label}</span></div>
       <p className="mt-2 text-xs text-slate-400">NIFTY option snapshot: {niftyContext.date || 'Not uploaded'} · Market context score: {niftyContext.score > 0 ? '+' : ''}{niftyContext.score} · PCR: {niftyContext.pcr === undefined ? '—' : niftyContext.pcr.toFixed(2)}</p></>}
       {!niftyEnabled && <p className="mt-3 text-xs text-slate-400">NIFTY बंद आहे. Score फक्त stock-specific Bhavcopy data वर आधारित आहे; NIFTY option CSV ची गरज नाही.</p>}
+    </section>
+    <section className="rounded-2xl border border-sky-300/20 bg-[#0b1421] p-4 sm:p-5">
+      <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="font-bold text-white">Weekly Investment Picks · Bhavcopy Only</h2><p className="mt-1 text-xs text-slate-400">मागील उपलब्ध ३० trading sessions मधील price trend, positive sessions आणि turnover वर आधारित स्वतंत्र shortlist. Promoter holding / fundamentals वापरलेले नाहीत.</p></div>
+      <label className="text-xs text-slate-400">Weekly budget (₹)<input type="number" min="150" max="350" step="50" value={weeklyBudget} onChange={e=>setWeeklyBudget(e.target.value)} className="mt-1 block w-28 rounded-lg border border-white/10 bg-[#070d18] px-3 py-2 text-sm text-white"/></label></div>
+      {weeklyPicks.length ? <div className="mt-3 overflow-x-auto"><table className="w-full min-w-[720px] text-left text-xs"><thead className="border-b border-white/10 text-slate-400"><tr>{['Symbol','Latest Close','6W Return','Positive Sessions','Avg Turnover','Score','Signal','Budget Qty'].map(h=><th key={h} className="px-2 py-2">{h}</th>)}</tr></thead><tbody>{weeklyPicks.map(r=><tr key={r.symbol} className="border-b border-white/[0.06]"><td className="px-2 py-3 font-bold text-white">{r.symbol}</td><td className="px-2 py-3">₹{fmt(r.close)}</td><td className="px-2 py-3">{pct(r.return6w)}</td><td className="px-2 py-3">{Math.round(r.positiveDays*100)}%</td><td className="px-2 py-3">₹{(r.avgTurnover/100000).toFixed(1)}L</td><td className="px-2 py-3 font-bold">{r.score}/100</td><td className="px-2 py-3">{r.signal}</td><td className="px-2 py-3">{r.units} shares</td></tr>)}</tbody></table><p className="mt-2 text-[11px] text-slate-400">Budget quantity अंदाजे आहे; brokerage आणि taxes धरलेले नाहीत. {weeklyPicks.map(r=>r.symbol+': '+r.reasons.join(', ')).join(' · ')}</p></div> : <p className="mt-3 text-xs text-slate-400">किमान १० trading sessions चा Bhavcopy history आणि ₹10–₹350 मधील भाव आवश्यक आहे.</p>}
     </section>
     <section className="rounded-2xl border border-white/10 bg-[#0b1421] p-4 sm:p-5">
       <div className="flex flex-wrap items-center justify-between gap-2"><div><h2 className="font-bold text-white">Penny stock shortlist</h2><p className="mt-1 text-xs text-slate-400">Historical mode मध्ये मागील ६ आठवड्यांत किमान एका दिवशी Close ₹10 ते निवडलेल्या cap मध्ये असलेले stocks दिसतात. Latest Close वेगळा दाखवला जातो. Score 100 पैकी; फक्त उपलब्ध data points वापरले जातात.</p></div><select value={filter} onChange={e => setFilter(e.target.value)} className="rounded-lg border border-white/10 bg-[#070d18] px-3 py-2 text-xs text-white"><option value="ALL">All</option><option value="STRONG">Strong watch</option><option value="WATCH">Watch and above</option><option value="LOW">Low score</option></select></div>
