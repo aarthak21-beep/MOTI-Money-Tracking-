@@ -337,7 +337,7 @@ async function runWeeklyNseImport(env, options = {}) {
     ? (() => {
         const start = new Date(options.startDate + 'T00:00:00Z');
         const end = new Date(options.endDate + 'T00:00:00Z');
-        if (!/^\d{4}-\\d{2}-\\d{2}$/.test(options.startDate) || !/^\d{4}-\\d{2}-\\d{2}$/.test(options.endDate) || Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || start > end || (end - start) / 86400000 > 120) throw new Error('Invalid NSE backfill date range (maximum 121 calendar days).');
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(options.startDate) || !/^\d{4}-\d{2}-\d{2}$/.test(options.endDate) || Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || start > end || (end - start) / 86400000 > 120) throw new Error('Invalid NSE backfill date range (maximum 121 calendar days).');
         return Array.from({ length: Math.floor((end - start) / 86400000) + 1 }, (_, i) => new Date(start.getTime() + i * 86400000).toISOString().slice(0, 10));
       })()
     : options.month
