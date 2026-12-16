@@ -18,7 +18,7 @@ export const TechnicalWealthBuilderView:React.FC=()=>{
  const picks=useMemo(()=>{
   const grouped=new Map<string,Row[]>();rows.forEach(r=>{const list=grouped.get(r.symbol)||[];list.push(r);grouped.set(r.symbol,list);});
   const out:Pick[]=[];
-  grouped.forEach((history,symbol)=>{const h=history.sort((a,b)=>a.date.localeCompare(b.date));if(h.length<35)return;
+  grouped.forEach((history,symbol)=>{const h=history.sort((a,b)=>a.date.localeCompare(b.date));if(h.length<50)return;
    const closes=h.map(x=>x.close), latest=closes.at(-1)!;const sma20=avg(closes.slice(-20)),sma50=avg(closes.slice(-50));
    const fast=ema(closes,12),slow=ema(closes,26);const macdSeries=fast.slice(-slow.length).map((v,i)=>v-slow[i]);const macd=macdSeries.at(-1)??0;const signal=ema(macdSeries,9).at(-1)??0;
    const rsiValue=rsi(closes);const volumeRatio=avg(h.slice(-5).map(x=>x.volume))/(avg(h.slice(-20,-5).map(x=>x.volume))||1);
