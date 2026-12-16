@@ -128,6 +128,8 @@ export const WeeklyStrongStocksView: React.FC = () => {
       // Original eligibility rule: at least five valid completed weekly candles.
       // Missing calendar weeks do not invalidate otherwise usable historical bars.
       const latest = bars[bars.length - 1];
+      // Keep the Weekly Strong universe within the requested ₹1,000–₹2,900 latest-close range.
+      if (latest.close < 1000 || latest.close > 2900) return;
       const previous = bars[bars.length - 2];
       const base = bars.slice(-5, -1);
       const resistance = Math.max(...base.map(bar => bar.high));
@@ -282,7 +284,7 @@ export const WeeklyStrongStocksView: React.FC = () => {
       {!loading && !error && visible.length === 0 && <div className="p-8 text-center text-sm text-slate-500">या filter साठी weekly stock उपलब्ध नाही. Smart Money Screener मध्ये पुरेसा NSE Bhavcopy history upload झाला आहे का तपासा.</div>}
     </div>
     <div className="rounded-xl border border-sky-300/15 bg-sky-300/[0.04] p-3 text-xs leading-6 text-slate-300"><div className="mb-1 flex items-center gap-2 font-bold text-sky-200"><Info className="h-4 w-4"/> Weekly-only methodology</div>
-      STRONG = मागील 4 पूर्ण आठवड्यांच्या High पेक्षा weekly close वर + weekly change किमान 2% + weekly volume मागील 4 आठवड्यांच्या सरासरीपेक्षा किमान 1.2x + close हा आठवड्याच्या high च्या 3% आत. WATCH = यापैकी काही weekly अटी पूर्ण. बाकी AVOID. किमान 5 पूर्ण आठवड्यांचा इतिहास आवश्यक. Delivery % उपलब्ध असल्यास माहिती म्हणून दाखवला आहे; तो Strong score मध्ये नाही. Breakout Quality ही विद्यमान निकषांवर आधारित अतिरिक्त श्रेणी आहे. Strong Weeks सलग पूर्ण आठवड्यांची संख्या आहे. Universe RS हा या saved stock universe मधील weekly return percentile आहे; तो NIFTY 50 विरुद्धचा RS नाही.
+      STRONG = मागील 4 पूर्ण आठवड्यांच्या High पेक्षा weekly close वर + weekly change किमान 2% + weekly volume मागील 4 आठवड्यांच्या सरासरीपेक्षा किमान 1.2x + close हा आठवड्याच्या high च्या 3% आत. Latest close ₹1,000–₹2,900 असणे आवश्यक. WATCH = यापैकी काही weekly अटी पूर्ण. बाकी AVOID. किमान 5 पूर्ण आठवड्यांचा इतिहास आवश्यक. Delivery % उपलब्ध असल्यास माहिती म्हणून दाखवला आहे; तो Strong score मध्ये नाही. Breakout Quality ही विद्यमान निकषांवर आधारित अतिरिक्त श्रेणी आहे. Strong Weeks सलग पूर्ण आठवड्यांची संख्या आहे. Universe RS हा या saved stock universe मधील weekly return percentile आहे; तो NIFTY 50 विरुद्धचा RS नाही.
       <p className="mt-1 text-slate-500">डेटा: Swing Scanner + Smart Money Screener मध्ये साठवलेले NSE EQ Bhavcopy rows (duplicate date-symbol rows एकत्र केले जातात). Updated: {updated || '—'}</p>
     </div>
     {loading && <p className="text-center text-sm text-slate-400">Weekly data लोड होत आहे...</p>}
