@@ -174,11 +174,19 @@ export const PennyStockScannerView: React.FC = () => {
   ), [candidates, filter, query]);
 
   const exportCsv = () => {
-    const rows = [['Symbol','Latest EOD Date','Latest Close','Historical ₹10–Cap Touch Date','Historical Touch Price','1D Change %','5D Trend %','Volume','5D Avg Volume','Volume Ratio','Turnover INR','Delivery %','Score','Signal','Reasons'],
-      ...visible.map(r => [r.symbol,r.date,r.close,r.historicalTouchDate,r.historicalTouchPrice,r.change,r.trend5d,r.volume,r.avgVolume,r.volumeRatio,r.turnover,r.delivery,r.score,r.signal,r.reasons.join('; ')])];
-    const csv = '\uFEFF' + rows.map(row => row.map(csvCell).join(',')).join('\n');
+    if (!visible.length) return;
+    // FYERS Web watchlist import: one row, comma-separated NSE trading symbols.
+    // Penny scanner source is EQ-only, matching the other scanner exports.
+    const symbols = visible.map(item => 'NSE:' + item.symbol + '-EQ');
+    const csv = '\uFEFF' + symbols.join(',');
     const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }));
-    const a = document.createElement('a'); a.href = url; a.download = 'MOTI-Penny-Stock-Scanner.csv'; a.click(); URL.revokeObjectURL(url);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'fyers-penny-stocks-' + (latestDate || new Date().toISOString().slice(0, 10)) + '.csv';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
   };
 
   const strongCount = candidates.filter(r => r.signal === 'STRONG WATCH').length;
@@ -201,7 +209,7 @@ export const PennyStockScannerView: React.FC = () => {
         <label className="text-xs text-slate-400">Maximum stock price (₹)<select value={maxPrice} onChange={e => setMaxPrice(e.target.value)} className="mt-1 block rounded-lg border border-white/10 bg-[#070d18] px-3 py-2 text-sm text-white"><option value="20">₹20</option><option value="50">₹50</option><option value="100">₹100</option><option value="200">₹200</option><option value="500">₹500</option></select></label>
         <label className="text-xs text-slate-400">Minimum daily turnover<select value={minTurnover} onChange={e => setMinTurnover(e.target.value)} className="mt-1 block rounded-lg border border-white/10 bg-[#070d18] px-3 py-2 text-sm text-white"><option value="0">No minimum</option><option value="10">₹10 lakh</option><option value="20">₹20 lakh</option><option value="50">₹50 lakh</option></select></label>
         <label className="min-w-[180px] flex-1 text-xs text-slate-400"><span className="mb-1 block">Search symbol</span><span className="relative block"><Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-500"/><input value={query} onChange={e => setQuery(e.target.value)} placeholder="e.g. IDEA" className="w-full rounded-lg border border-white/10 bg-[#070d18] py-2 pl-9 pr-3 text-sm text-white outline-none"/></span></label>
-        <button onClick={exportCsv} disabled={!visible.length} className="inline-flex items-center gap-2 rounded-lg border border-white/15 px-3 py-2 text-xs font-semibold text-white disabled:opacity-40"><Download className="h-4 w-4"/>Export CSV</button>
+        <button onClick={exportCsv} disabled={!visible.length} className="inline-flex items-center gap-2 rounded-lg border border-white/15 px-3 py-2 text-xs font-semibold text-white disabled:opacity-40"><Download className="h-4 w-4"/>Export FYERS CSV</button>
       </div>
       {error && <p className="mt-3 rounded-lg border border-rose-300/20 bg-rose-300/5 p-3 text-xs text-rose-200">{error}</p>}
       <p className="mt-3 text-[11px] text-slate-400">{loading ? 'Cloud data load होत आहे…' : 'Source dates: ' + latestDate + ' · Loaded EQ rows: ' + bhavRows.length + ' · Smart Money + Swing Bhavcopy' + (niftyEnabled ? ' + NIFTY CSV' : '')}</p>
