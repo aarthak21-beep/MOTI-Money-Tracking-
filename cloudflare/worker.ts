@@ -333,14 +333,21 @@ async function runWeeklyNseImport(env, options = {}) {
   const todayUtc = new Date(Date.UTC(yy, mm - 1, dd));
   const mondayOffset = (todayUtc.getUTCDay() + 6) % 7;
   const thisMonday = new Date(todayUtc.getTime() - mondayOffset * 86400000);
-  const dates = options.month
+  const dates = options.startDate && options.endDate
     ? (() => {
-        const [year, month] = String(options.month).split('-').map(Number);
-        if (!year || month < 1 || month > 12) throw new Error('Invalid monthly backfill month.');
-        const count = new Date(Date.UTC(year, month, 0)).getUTCDate();
-        return Array.from({ length: count }, (_, i) => new Date(Date.UTC(year, month - 1, i + 1)).toISOString().slice(0, 10));
+        const start = new Date(options.startDate + 'T00:00:00Z');
+        const end = new Date(options.endDate + 'T00:00:00Z');
+        if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(options.startDate) || !/^\\d{4}-\\d{2}-\\d{2}$/.test(options.endDate) || Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || start > end || (end - start) / 86400000 > 120) throw new Error('Invalid NSE backfill date range (maximum 121 calendar days).');
+        return Array.from({ length: Math.floor((end - start) / 86400000) + 1 }, (_, i) => new Date(start.getTime() + i * 86400000).toISOString().slice(0, 10));
       })()
-    : options.period === 'current-week'
+    : options.month
+      ? (() => {
+          const [year, month] = String(options.month).split('-').map(Number);
+          if (!year || month < 1 || month > 12) throw new Error('Invalid monthly backfill month.');
+          const count = new Date(Date.UTC(year, month, 0)).getUTCDate();
+          return Array.from({ length: count }, (_, i) => new Date(Date.UTC(year, month - 1, i + 1)).toISOString().slice(0, 10));
+        })()
+      : options.period === 'current-week'
         ? Array.from({ length: Math.max(0, Math.min(5, Math.floor((todayUtc.getTime() - thisMonday.getTime()) / 86400000) + 1)) }, (_, i) => new Date(thisMonday.getTime() + i * 86400000).toISOString().slice(0, 10))
         : Array.from({ length: 5 }, (_, i) => new Date(thisMonday.getTime() - (7 - i) * 86400000).toISOString().slice(0, 10));
   const updatedAt = new Date().toISOString();
@@ -437,6 +444,8 @@ async function runWeeklyNseImport(env, options = {}) {
   }
   if (!summary.datesImported.length) throw new Error('Weekly NSE import saved no dates. ' + JSON.stringify(summary));
 
+  // Historical backfills must never run retention cleanup or delete existing chunks.
+  if (!options.skipRetention) {
   // Retain six weeks of history for every EQ symbol, independent of price.
   // Smart Money may apply its own display-price filter, but source storage must
   // preserve the full NSE EQ universe for Swing and Penny Stock scanners.
@@ -489,6 +498,7 @@ async function runWeeklyNseImport(env, options = {}) {
     await env.MOTI_DB.prepare('DELETE FROM moti_scanner_data WHERE scanner = ?1').bind(scanner).run();
     summary.retention = summary.retention || {};
     summary.retention[scanner] = { eligibleSymbols: eligibleSymbols.size, retainedDates: retainedDates.length, cutoff: retentionCutoff, latestDate: latestImportedDate };
+  }
   }
   await env.MOTI_DB.prepare(`CREATE TABLE IF NOT EXISTS moti_nse_weekly_import_log (
     id INTEGER PRIMARY KEY AUTOINCREMENT, ran_at TEXT NOT NULL, summary_json TEXT NOT NULL
@@ -918,6 +928,21 @@ export default {
           .bind(ranAt, status, validCount, stored?.updated_at || null).run();
         return response({ status, candleCount: validCount, ranAt, message: validCount ? 'Saved OHLC history checked. Pattern calculations run in the NIFTY Chart Pattern Scanner.' : 'Data Missing: upload a valid NIFTY OHLC CSV first.' }, 200, origin);
       } catch (error) { return response({ error: String(error?.message || error) }, 500, origin); }
+    }
+
+    if (url.pathname === '/api/nse-historical-backfill' && request.method === 'POST') {
+      const authorizedUserId = await authorizeFinovaUser(request, env);
+      if (!authorizedUserId) return response({ error: 'Sign in with an approved MOTI Finova account to continue.' }, 401, origin);
+      try {
+        const summary = await runWeeklyNseImport(env, {
+          startDate: '2026-10-01',
+          endDate: '2026-12-16',
+          skipRetention: true
+        });
+        return response({ status: summary.errors.length ? 'warning' : 'success', lastRunAt: new Date().toISOString(), summary }, 200, origin);
+      } catch (error) {
+        return response({ status: 'error', error: String(error?.message || error) }, 502, origin);
+      }
     }
 
     if (url.pathname === '/api/nse-weekly-import' && request.method === 'POST') {
