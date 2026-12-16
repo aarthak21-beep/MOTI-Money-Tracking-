@@ -423,8 +423,9 @@ async function runWeeklyNseImport(env, options = {}) {
   }
   if (!summary.datesImported.length) throw new Error('Weekly NSE import saved no dates. ' + JSON.stringify(summary));
 
-  // Retain only six weeks of EQ history for symbols whose latest imported close
-  // is between ₹1,000 and ₹2,900. Apply only after the latest-date chunk exists.
+  // Retain six weeks of history for every EQ symbol, independent of price.
+  // Smart Money may apply its own display-price filter, but source storage must
+  // preserve the full NSE EQ universe for Swing and Penny Stock scanners.
   const latestImportedDate = summary.datesImported.slice().sort().pop();
   const cutoffDate = new Date(latestImportedDate + 'T00:00:00Z');
   cutoffDate.setUTCDate(cutoffDate.getUTCDate() - 42);
@@ -440,7 +441,7 @@ async function runWeeklyNseImport(env, options = {}) {
     let latestRows;
     try { latestRows = JSON.parse(latestChunk.data_json); } catch { throw new Error(scanner + ' latest imported chunk is invalid; retention cleanup cancelled.'); }
     const eligibleSymbols = new Set((Array.isArray(latestRows) ? latestRows : [])
-      .filter(row => String(row.series || '').toUpperCase() === 'EQ' && Number(row.close) >= 1000 && Number(row.close) <= 2900)
+      .filter(row => String(row.series || '').toUpperCase() === 'EQ')
       .map(row => String(row.symbol || '').toUpperCase()).filter(Boolean));
     if (!eligibleSymbols.size) {
       summary.retentionSkipped = summary.retentionSkipped || [];
