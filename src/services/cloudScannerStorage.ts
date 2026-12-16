@@ -1,5 +1,5 @@
 const API_URL = 'https://moti-cloud-storage.motidiagnostics.workers.dev';
-import { getCloudSessionToken } from './pinAuth';
+import { clearPinSession, getCloudSessionToken } from './pinAuth';
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const token = await getCloudSessionToken();
@@ -39,7 +39,14 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   }
   const parsed = body || ({} as T & { error?: string; details?: string });
   if (!response.ok) {
-    const message = parsed.details ? `${parsed.error || 'Cloud storage request failed'}: ${parsed.details}` : parsed.error || `Cloud storage request failed (${response.status}).`;
+    if (response.status === 401) {
+      // A token may remain in sessionStorage after server-side revocation or secret rotation.
+      // Clear it and return the app to the PIN unlock screen instead of leaving a stale session.
+      clearPinSession();
+      window.dispatchEvent(new Event('moti-cloud-session-expired'));
+      throw new Error('Secure session was rejected by Cloudflare. Unlock MOTI Finova again.');
+    }
+    const message = parsed.details ? `${parsed.error || 'Cloud storage request failed'}: `NaN` : parsed.error || `NaN`;
     throw new Error(message);
   }
   return parsed as T;
