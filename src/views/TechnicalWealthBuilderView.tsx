@@ -9,7 +9,7 @@ const avg=(v:number[])=>v.length?v.reduce((a,b)=>a+b,0)/v.length:0;
 const toNum=(v:unknown):number|undefined=>{if(v===null||v===undefined||v==='')return undefined;const n=Number(v);return Number.isFinite(n)?n:undefined;}
 
 export const TechnicalWealthBuilderView:React.FC=()=>{
- const [rows,setRows]=useState<Row[]>([]); const [loading,setLoading]=useState(true); const [error,setError]=useState(''); const [query,setQuery]=useState(''); const [updated,setUpdated]=useState('');
+ const [rows,setRows]=useState<Row[]>([]); const [diagnostics,setDiagnostics]=useState<Diagnostics>({fetched:0,merged:0,eq:0,valid:0,symbols20:0,priceRange:0}); const [loading,setLoading]=useState(true); const [error,setError]=useState(''); const [query,setQuery]=useState(''); const [updated,setUpdated]=useState('');
  const refresh=async()=>{setLoading(true);setError('');try{
   const [a,b]=await Promise.all([loadScannerData<unknown[]>('swing'),loadScannerData<unknown[]>('smart-money')]);
   const sourceRows=[...(Array.isArray(a)?a:[]),...(Array.isArray(b)?b:[])];
