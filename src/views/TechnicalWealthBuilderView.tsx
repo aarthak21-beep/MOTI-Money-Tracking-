@@ -6,7 +6,7 @@ type Row = { date:string; symbol:string; series:string; close:number; high:numbe
 type Pick = { symbol:string; price:number; sma20:number; sma30:number; rsi:number; macd:number; signal:number; volumeRatio:number; score:number; status:'ACCUMULATE'|'WAIT'|'REVIEW'; reason:string };
 const avg=(v:number[])=>v.length?v.reduce((a,b)=>a+b,0)/v.length:0;
 const ema=(values:number[],period:number)=>{ if(values.length<period)return []; const k=2/(period+1); let e=avg(values.slice(0,period)); const out=[e]; for(const v of values.slice(period)){e=v*k+e*(1-k);out.push(e);} return out; };
-const rsi=(values:number[])=>{ if(values.length<8)return 50; let gain=0,loss=0; for(let i=values.length-7;i<values.length;i++){const d=values[i]-values[i-1];if(d>0)gain+=d;else loss-=d;} if(loss===0)return 100; return 100-1/(1+(gain/7)/(loss/7)); };
+const rsi=(values:number[])=>{ if(values.length<8)return 50; let gain=0,loss=0; for(let i=values.length-7;i<values.length;i++){const d=values[i]-values[i-1];if(d>0)gain+=d;else loss-=d;} if(loss===0)return 100; return 100-100/(1+(gain/7)/(loss/7)); };
 export const TechnicalWealthBuilderView:React.FC=()=>{
  const [rows,setRows]=useState<Row[]>([]); const [loading,setLoading]=useState(true); const [error,setError]=useState(''); const [query,setQuery]=useState(''); const [updated,setUpdated]=useState('');
  const refresh=async()=>{setLoading(true);setError('');try{
