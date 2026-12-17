@@ -886,3 +886,26 @@ nav[aria-label], aside { background-color: rgba(8,13,22,.88); }
   div[class*="rounded-2xl"][class*="border"],
   div[class*="rounded-xl"][class*="border"] { transform: none !important; }
 }
+
+/* Mobile card breathing room: prevent dashboard/scanner panels from touching. */
+@media (max-width: 640px) {
+  main .grid {
+    row-gap: 1rem !important;
+    column-gap: .85rem !important;
+  }
+  main .flex.flex-col {
+    row-gap: 1rem !important;
+  }
+  main .space-y-2 > :not([hidden]) ~ :not([hidden]) { margin-top: .85rem !important; }
+  main .space-y-3 > :not([hidden]) ~ :not([hidden]) { margin-top: 1rem !important; }
+  main .space-y-4 > :not([hidden]) ~ :not([hidden]) { margin-top: 1.1rem !important; }
+  main div[class*="rounded-2xl"][class*="border"],
+  main div[class*="rounded-xl"][class*="border"] {
+    margin-bottom: .15rem;
+    padding: clamp(.85rem, 3.8vw, 1.1rem);
+    border-radius: 1.05rem !important;
+  }
+  main { padding-top: .85rem !important; }
+  main h1 { line-height: 1.2 !important; }
+  main button, main input, main select { min-height: 42px; }
+}
