@@ -762,7 +762,7 @@ export default {
           await env.MOTI_DB.prepare('CREATE TABLE IF NOT EXISTS nifty_pattern_refresh_runs (id INTEGER PRIMARY KEY AUTOINCREMENT, ran_at TEXT NOT NULL, status TEXT NOT NULL, candle_count INTEGER NOT NULL, last_updated_at TEXT)').run();
           const stored = await env.MOTI_DB.prepare("SELECT data_json, updated_at FROM moti_scanner_data WHERE scanner = 'nifty-chart-patterns'").first();
           const candles = stored?.data_json ? JSON.parse(stored.data_json) : [];
-          const candleCount = Array.isArray(candles) ? candles.filter(row => row && /^\\d{4}-\\d{2}-\\d{2}$/.test(String(row.date || '')) && [row.open, row.high, row.low, row.close].every(value => Number.isFinite(Number(value))) && [row.open, row.high, row.low, row.close].every(value => Number.isFinite(Number(value)))).length : 0;
+          const candleCount = Array.isArray(candles) ? candles.filter(row => row && /^\d{4}-\d{2}-\d{2}$/.test(String(row.date || '')) && [row.open, row.high, row.low, row.close].every(value => Number.isFinite(Number(value)))).length : 0;
           const status = candleCount ? 'ready' : 'data_missing';
           await env.MOTI_DB.prepare('INSERT INTO nifty_pattern_refresh_runs (ran_at, status, candle_count, last_updated_at) VALUES (?1, ?2, ?3, ?4)')
             .bind(new Date().toISOString(), status, candleCount, stored?.updated_at || null).run();
@@ -898,7 +898,7 @@ export default {
         const latest = await env.MOTI_DB.prepare('SELECT ran_at, status, candle_count, last_updated_at FROM nifty_pattern_refresh_runs ORDER BY id DESC LIMIT 1').first();
         const history = await env.MOTI_DB.prepare('SELECT ran_at, status, candle_count FROM nifty_pattern_refresh_runs ORDER BY id DESC LIMIT 10').all();
         const candles = stored?.data_json ? JSON.parse(stored.data_json) : [];
-        const validCandles = Array.isArray(candles) ? candles.filter(row => row && /^\d{4}-\\d{2}-\\d{2}$/.test(String(row.date || ''))) : [];
+        const validCandles = Array.isArray(candles) ? candles.filter(row => row && /^\d{4}-\d{2}-\d{2}$/.test(String(row.date || '')) && [row.open, row.high, row.low, row.close].every(value => Number.isFinite(Number(value)))) : [];
         return response({
           status: validCandles.length ? 'ready' : 'data_missing',
           candleCount: validCandles.length,
@@ -921,7 +921,7 @@ export default {
         await env.MOTI_DB.prepare('CREATE TABLE IF NOT EXISTS nifty_pattern_refresh_runs (id INTEGER PRIMARY KEY AUTOINCREMENT, ran_at TEXT NOT NULL, status TEXT NOT NULL, candle_count INTEGER NOT NULL, last_updated_at TEXT)').run();
         const stored = await env.MOTI_DB.prepare("SELECT data_json, updated_at FROM moti_scanner_data WHERE scanner = 'nifty-chart-patterns'").first();
         const candles = stored?.data_json ? JSON.parse(stored.data_json) : [];
-        const validCount = Array.isArray(candles) ? candles.filter(row => row && /^\d{4}-\\d{2}-\\d{2}$/.test(String(row.date || ''))).length : 0;
+        const validCount = Array.isArray(candles) ? candles.filter(row => row && /^\d{4}-\d{2}-\d{2}$/.test(String(row.date || '')) && [row.open, row.high, row.low, row.close].every(value => Number.isFinite(Number(value)))).length : 0;
         const status = validCount ? 'ready' : 'data_missing';
         const ranAt = new Date().toISOString();
         await env.MOTI_DB.prepare('INSERT INTO nifty_pattern_refresh_runs (ran_at, status, candle_count, last_updated_at) VALUES (?1, ?2, ?3, ?4)')
