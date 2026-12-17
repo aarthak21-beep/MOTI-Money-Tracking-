@@ -444,8 +444,10 @@ async function runWeeklyNseImport(env, options = {}) {
   }
   // A batch containing only weekends or NSE holidays is a successful no-op. Return its skipped dates so the caller can advance the resume cursor.
 
-  // Historical backfills must never run retention cleanup or delete existing chunks.
-  if (!options.skipRetention) {
+  // Never run retention cleanup when the NSE fetch/parse was partial or no trading day was imported.
+  // This prevents an empty/failed Cron run from deriving an invalid cutoff date and
+  // prevents a partial NSE response from pruning valid historical chunks.
+  if (!options.skipRetention && summary.datesImported.length > 0 && summary.errors.length === 0) {
   // Retain six weeks of history for every EQ symbol, independent of price.
   // Smart Money may apply its own display-price filter, but source storage must
   // preserve the full NSE EQ universe for Swing and Penny Stock scanners.
