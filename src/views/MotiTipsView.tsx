@@ -31,7 +31,7 @@ export const MotiTipsView: React.FC = () => {
   const [watchlist, setWatchlist] = useState<string[]>(() => {
     try { return JSON.parse(localStorage.getItem(WATCH_KEY) || '[]') as string[]; } catch { return []; }
   });
-  const [showWatchlist, setShowWatchlist] = useState(false);
+  const [showWatchlist, setShowWatchlist] = useState(false);\n  const [backtest, setBacktest] = useState<Backtest>({ signals: 0, wins: 0, avgReturn: 0 });
 
   useEffect(() => { localStorage.setItem(WATCH_KEY, JSON.stringify(watchlist)); }, [watchlist]);
 
@@ -103,6 +103,159 @@ export const MotiTipsView: React.FC = () => {
       latest.push({ ...current, historyCount: previous.length, strength10, strength20, strength30,
         volumeRatio, breakout10, breakout20, breakout30, retest, qualityScore });
     });
+    let btSignals = 0, btWins = 0, btTotalReturn = 0;
+    histories.forEach(history => {
+      history.sort((a, b) => a.date.localeCompare(b.date));
+      for (let i = 10; i + 5 < history.length; i++) {
+        const prior = history.slice(i - 10, i);
+        if (prior.some(item => item.high === undefined)) continue;
+        const ceiling = Math.max(...prior.map(item => item.high as number));
+        const signalClose = history[i].close;
+        if (signalClose <= ceiling) continue;
+        const forwardClose = history[i + 5].close;
+        const ret = (forwardClose / signalClose - 1) * 100;
+        btSignals++; btTotalReturn += ret; if (ret > 0) btWins++;
+      }
+    });
+    setBacktest({ signals: btSignals, wins: btWins, avgReturn: btSignals ? btTotalReturn / btSignals : 0 });
+    setRows(latest.sort((a, b) => a.close - b.close || a.symbol.localeCompare(b.symbol)));
+    if (results.some(result => result.status === 'fulfilled')) setUpdated(new Date().toLocaleString('mr-IN'));
+    setLoading(false);
+  };
+
+  useEffect(() => { void refresh(); }, []);
+
+  const visible = useMemo(() => rows
+    .filter(row => row.close >= 10 && row.close <= 30)
+    .filter(row => row.symbol.includes(query.trim().toUpperCase()))
+    .filter(row => !showWatchlist || watchlist.includes(row.symbol))
+    .sort((a, b) => {
+      const av = sortBy === 'symbol' ? a.symbol : (a[sortBy] ?? Number.NEGATIVE_INFINITY);
+      const bv = sortBy === 'symbol' ? b.symbol : (b[sortBy] ?? Number.NEGATIVE_INFINITY);
+      const result = typeof av === 'string' && typeof bv === 'string' ? av.localeCompare(bv) : Number(av) - Number(bv);
+      return (sortDirection === 'desc' ? -1 : 1) * result || a.symbol.localeCompare(b.symbol);
+    }), [rows, query, sortBy, sortDirection, showWatchlist, watchlist]);
+
+mport React, { useEffect, useMemo, useState } from 'react';
+import { Activity, RefreshCw, Search, Info, Star, Bell, BarChart3 } from 'lucide-react';
+import { loadScannerData } from '../services/cloudScannerStorage';
+
+type Source = 'Swing' | 'Smart Money';
+type Row = {
+  date: string; symbol: string; series?: string; close: number; high?: number; low?: number;
+  breakout10: boolean; breakout20: boolean; breakout30: boolean; historyCount: number;
+  strength10?: number; strength20?: number; strength30?: number; volumeRatio?: number;
+  retest: boolean; qualityScore: number; sector?: string; volume?: number; sources: Source[];
+};
+type Backtest = { signals: number; wins: number; avgReturn: number };
+const WATCH_KEY = 'moti-tips-watchlist-v1';
+const num = (value: unknown): number | undefined => {
+  if (value === null || value === undefined || value === '') return undefined;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : undefined;
+};
+const isEquity = (row: Record<string, unknown>) =>
+  String(row.series || '').trim().toUpperCase() === 'EQ' &&
+  !/(?:ETF|BEES|LIQUID|GILT|GOLD|SILVER|MUTUAL|FUND)/i.test(String(row.symbol || ''));
+
+export const MotiTipsView: React.FC = () => {
+  const [rows, setRows] = useState<Row[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [errors, setErrors] = useState<string[]>([]);
+  const [query, setQuery] = useState('');
+  const [updated, setUpdated] = useState('');
+  const [sortBy, setSortBy] = useState<'qualityScore' | 'strength30' | 'strength20' | 'strength10' | 'volumeRatio' | 'close' | 'symbol'>('qualityScore');
+  const [sortDirection, setSortDirection] = useState<'desc' | 'asc'>('desc');
+  const [watchlist, setWatchlist] = useState<string[]>(() => {
+    try { return JSON.parse(localStorage.getItem(WATCH_KEY) || '[]') as string[]; } catch { return []; }
+  });
+  const [showWatchlist, setShowWatchlist] = useState(false);\n  const [backtest, setBacktest] = useState<Backtest>({ signals: 0, wins: 0, avgReturn: 0 });
+
+  useEffect(() => { localStorage.setItem(WATCH_KEY, JSON.stringify(watchlist)); }, [watchlist]);
+
+  const refresh = async () => {
+    setLoading(true); setErrors([]);
+    const results = await Promise.allSettled([
+      loadScannerData<unknown[]>('swing'), loadScannerData<unknown[]>('smart-money')
+    ]);
+    const names: Source[] = ['Swing', 'Smart Money'];
+    setErrors(results.flatMap((result, index) => result.status === 'rejected'
+      ? [names[index] + ': ' + (result.reason instanceof Error ? result.reason.message : String(result.reason))] : []));
+    const merged = new Map<string, Row>();
+    results.forEach((result, index) => {
+      if (result.status !== 'fulfilled' || !Array.isArray(result.value)) return;
+      result.value.forEach(raw => {
+        if (!raw || typeof raw !== 'object') return;
+        const item = raw as Record<string, unknown>;
+        const symbol = String(item.symbol || '').trim().toUpperCase();
+        const date = String(item.date || '').trim();
+        const close = num(item.close);
+        if (!symbol || !/^\d{4}-\d{2}-\d{2}$/.test(date) || close === undefined || !isEquity(item)) return;
+        const key = symbol + '|' + date;
+        const old = merged.get(key);
+        const source = names[index];
+        merged.set(key, {
+          date, symbol, series: 'EQ', close,
+          high: num(item.high) ?? old?.high, low: num(item.low) ?? old?.low,
+          breakout10: false, breakout20: false, breakout30: false, historyCount: 0,
+          retest: false, qualityScore: 0,
+          volume: num(item.volume) ?? old?.volume,
+          sector: String(item.sector || item.industry || old?.sector || '').trim() || undefined,
+          sources: Array.from(new Set([...(old?.sources || []), source]))
+        });
+      });
+    });
+
+    const histories = new Map<string, Row[]>();
+    merged.forEach(row => { const h = histories.get(row.symbol) || []; h.push(row); histories.set(row.symbol, h); });
+    const latest: Row[] = [];
+    histories.forEach(history => {
+      history.sort((a, b) => a.date.localeCompare(b.date));
+      const current = history[history.length - 1];
+      const previous = history.slice(0, -1);
+      const strength = (days: number): number | undefined => {
+        if (previous.length < days) return undefined;
+        const window = previous.slice(-days);
+        if (window.some(item => item.high === undefined)) return undefined;
+        const ceiling = Math.max(...window.map(item => item.high as number));
+        return ceiling > 0 ? (current.close / ceiling - 1) * 100 : undefined;
+      };
+      const strength10 = strength(10), strength20 = strength(20), strength30 = strength(30);
+      const volumeWindow = previous.slice(-20);
+      const avgVolume = volumeWindow.length === 20 && volumeWindow.every(item => item.volume !== undefined)
+        ? volumeWindow.reduce((sum, item) => sum + (item.volume || 0), 0) / 20 : undefined;
+      const volumeRatio = avgVolume && current.volume !== undefined ? current.volume / avgVolume : undefined;
+      const resistanceWindow = previous.slice(-10);
+      const resistance = resistanceWindow.length === 10 && resistanceWindow.every(item => item.high !== undefined)
+        ? Math.max(...resistanceWindow.map(item => item.high as number)) : undefined;
+      const retest = resistance !== undefined && current.low !== undefined &&
+        current.low <= resistance * 1.02 && current.close >= resistance;
+      const breakout10 = strength10 !== undefined && strength10 > 0;
+      const breakout20 = strength20 !== undefined && strength20 > 0;
+      const breakout30 = strength30 !== undefined && strength30 > 0;
+      const bothSources = current.sources.includes('Swing') && current.sources.includes('Smart Money');
+      const qualityScore = Math.min(100,
+        (breakout10 ? 15 : 0) + (breakout20 ? 15 : 0) + (breakout30 ? 15 : 0) +
+        (volumeRatio !== undefined && volumeRatio >= 1.5 ? 20 : 0) +
+        (bothSources ? 15 : 0) + (retest ? 20 : 0));
+      latest.push({ ...current, historyCount: previous.length, strength10, strength20, strength30,
+        volumeRatio, breakout10, breakout20, breakout30, retest, qualityScore });
+    });
+    let btSignals = 0, btWins = 0, btTotalReturn = 0;
+    histories.forEach(history => {
+      history.sort((a, b) => a.date.localeCompare(b.date));
+      for (let i = 10; i + 5 < history.length; i++) {
+        const prior = history.slice(i - 10, i);
+        if (prior.some(item => item.high === undefined)) continue;
+        const ceiling = Math.max(...prior.map(item => item.high as number));
+        const signalClose = history[i].close;
+        if (signalClose <= ceiling) continue;
+        const forwardClose = history[i + 5].close;
+        const ret = (forwardClose / signalClose - 1) * 100;
+        btSignals++; btTotalReturn += ret; if (ret > 0) btWins++;
+      }
+    });
+    setBacktest({ signals: btSignals, wins: btWins, avgReturn: btSignals ? btTotalReturn / btSignals : 0 });
     setRows(latest.sort((a, b) => a.close - b.close || a.symbol.localeCompare(b.symbol)));
     if (results.some(result => result.status === 'fulfilled')) setUpdated(new Date().toLocaleString('mr-IN'));
     setLoading(false);
@@ -199,7 +352,7 @@ export const MotiTipsView: React.FC = () => {
     <div className="grid gap-4 lg:grid-cols-2">
       <section className="rounded-xl border border-white/10 bg-[#0b1421] p-4">
         <div className="mb-2 flex items-center gap-2"><BarChart3 className="h-4 w-4 text-sky-300" /><h3 className="text-sm font-bold text-white">Historical Backtest</h3></div>
-        <p className="text-xs leading-5 text-slate-400">या डेटासेटमध्ये backtest साठी ऐतिहासिक daily rows तपासले जातील. सध्या summary उपलब्ध नाही; केवळ latest snapshot या view मध्ये ठेवल्यामुळे ऐतिहासिक signal/forward-return मोजमाप दाखवलेले नाही.</p>
+        <div className="grid grid-cols-3 gap-2 text-center"><div><p className="text-lg font-black text-white">{backtest.signals}</p><p className="text-[11px] text-slate-400">10D signals</p></div><div><p className="text-lg font-black text-emerald-300">{backtest.signals ? ((backtest.wins / backtest.signals) * 100).toFixed(1) + '%' : '—'}</p><p className="text-[11px] text-slate-400">5-session win rate</p></div><div><p className="text-lg font-black text-white">{backtest.signals ? (backtest.avgReturn > 0 ? '+' : '') + backtest.avgReturn.toFixed(2) + '%' : '—'}</p><p className="text-[11px] text-slate-400">Avg. 5-session return</p></div></div><p className="mt-2 text-[11px] leading-5 text-slate-500">मागील 10 sessions च्या highest high पेक्षा close वर गेलेला signal; पुढील 5 उपलब्ध sessions नंतरचा close-to-close return. Costs/slippage वजा नाहीत; overlapping signals असू शकतात. पुरेसा history नसेल तर संख्या कमी/शून्य दिसेल.</p>
       </section>
       <section className="rounded-xl border border-white/10 bg-[#0b1421] p-4">
         <h3 className="mb-2 text-sm font-bold text-white">Sector Strength</h3>
