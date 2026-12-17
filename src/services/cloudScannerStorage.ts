@@ -167,6 +167,20 @@ export const saveScannerData = async <T,>(scanner: string, data: T): Promise<voi
     if (scannerSaveQueues.get(scanner) === next) scannerSaveQueues.delete(scanner);
   }
 };
+export const deleteScannerSymbol = async (scanner: string, symbol: string): Promise<void> => {
+  const normalized = symbol.trim().toUpperCase();
+  if (!/^[A-Z0-9&.-]{1,30}$/.test(normalized)) throw new Error('Invalid NSE symbol.');
+  const previous = scannerSaveQueues.get(scanner) || Promise.resolve();
+  const next = previous.catch(() => undefined).then(() => request('/api/data', {
+    method: 'PUT',
+    body: JSON.stringify({ scanner, symbol: normalized, data: [], mode: 'delete-symbol' }),
+  })).then(() => undefined);
+  scannerSaveQueues.set(scanner, next);
+  try { await next; } finally {
+    if (scannerSaveQueues.get(scanner) === next) scannerSaveQueues.delete(scanner);
+  }
+};
+
 export const deleteScannerData = async (scanner: string): Promise<void> => {
   const previous = scannerSaveQueues.get(scanner) || Promise.resolve();
   const next = previous.catch(() => undefined).then(() => saveScannerDataInternal(scanner, [], false));
