@@ -75,7 +75,7 @@ export const loadScannerData = async <T,>(scanner: string): Promise<T | null> =>
     return rows as unknown as T;
   }
 
-  if (scanner === 'swing' || scanner === 'smart-money') {
+  if (scanner === 'swing' || scanner === 'smart-money' || scanner === 'technical-wealth') {
     const rows: unknown[] = [];
     const basePath = `/api/data?scanner=${encodeURIComponent(scanner)}&offset=`;
     const first = await request<{ data: unknown[] | null; nextOffset?: number | null; totalChunks?: number; legacyMigrationBlocked?: boolean }>(basePath + '0');
@@ -287,4 +287,9 @@ export const loadNiftyFuturesEod = async <T,>(): Promise<T | null> => {
 
 export const saveNiftyFuturesEod = async <T,>(data: T): Promise<void> => {
   await request('/api/nifty-futures-eod', { method: 'PUT', body: JSON.stringify({ data }) });
+};
+
+
+export const backfillTechnicalWealthBatch = async (startDate: string, endDate: string): Promise<{ status: string; summary: { datesImported?: string[]; rowsImported?: number; skipped?: string[]; errors?: string[] } }> => {
+  return request('/api/technical-wealth-backfill', { method: 'POST', body: JSON.stringify({ startDate, endDate }) });
 };
