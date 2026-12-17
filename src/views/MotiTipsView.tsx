@@ -137,16 +137,6 @@ export const MotiTipsView: React.FC = () => {
       return (sortDirection === 'desc' ? -1 : 1) * result || a.symbol.localeCompare(b.symbol);
     }), [rows, query, sortBy, sortDirection, showWatchlist, watchlist]);
 
-  const backtest = useMemo<Backtest>(() => {
-    let signals = 0, wins = 0, total = 0;
-    const bySymbol = new Map<string, Row[]>();
-    rows.forEach(row => { const h = bySymbol.get(row.symbol) || []; h.push(row); bySymbol.set(row.symbol, h); });
-    // Use the full loaded history reconstructed from the current row list only where available.
-    // The actual backtest is calculated below from a separate history snapshot.
-    void bySymbol;
-    return { signals, wins, avgReturn: total };
-  }, [rows]);
-
   const sectorStats = useMemo(() => {
     const groups = new Map<string, { count: number; breakouts: number; score: number }>();
     rows.filter(row => row.close >= 10 && row.close <= 30).forEach(row => {
