@@ -952,12 +952,6 @@ export default {
         const latest = await env.MOTI_DB.prepare('SELECT ran_at, summary_json FROM moti_nse_weekly_import_log ORDER BY id DESC LIMIT 1').first();
         let summary = null;
         if (latest?.summary_json) { try { summary = JSON.parse(latest.summary_json); } catch { summary = { errors: ['Saved import summary is invalid JSON'] }; } }
-        const now = new Date();
-        const todayUtc = new Date(new Date(now.toLocaleString('en-US', { timeZone: 'Asia/Kolkata' })).toISOString());
-        const daysUntilSaturday = (6 - todayUtc.getDay() + 7) % 7 || 7;
-        const nextSaturday = new Date(todayUtc);
-        nextSaturday.setDate(todayUtc.getDate() + daysUntilSaturday);
-        nextSaturday.setHours(7, 30, 0, 0);
         if (summary) {
           const imported = new Set(Array.isArray(summary.datesImported) ? summary.datesImported : []);
           const weekStart = new Date(todayUtc);
@@ -969,7 +963,7 @@ export default {
           });
           summary.weeklyProgress = weekDates.filter(day => imported.has(day)).length;
         }
-        return response({ status: summary?.errors?.length ? 'warning' : latest ? 'success' : 'pending', lastRunAt: latest?.ran_at || null, nextRunAt: nextSaturday.toISOString(), summary }, 200, origin);
+        return response({ status: summary?.errors?.length ? 'warning' : latest ? 'success' : 'pending', lastRunAt: latest?.ran_at || null, automation: 'manual-only', summary }, 200, origin);
       } catch (error) { return response({ status: 'error', error: String(error?.message || error) }, 500, origin); }
     }
 
