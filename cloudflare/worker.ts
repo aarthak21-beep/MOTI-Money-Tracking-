@@ -960,7 +960,7 @@ export default {
         const range = await request.json();
         const startDate = String(range?.startDate || '');
         const endDate = String(range?.endDate || '');
-        if (!/^2026-\\d{2}-\\d{2}$/.test(startDate) || !/^2026-\\d{2}-\\d{2}$/.test(endDate)) return response({ error: 'Invalid 2026 date range.' }, 400, origin);
+        if (!/^2026-\d{2}-\d{2}$/.test(startDate) || !/^2026-\d{2}-\d{2}$/.test(endDate)) return response({ error: 'Invalid 2026 date range.' }, 400, origin);
         const start = new Date(startDate + 'T00:00:00Z'); const end = new Date(endDate + 'T00:00:00Z');
         if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || start > end || (end - start) / 86400000 > 6) return response({ error: 'Batches are limited to 7 calendar days.' }, 400, origin);
         const summary = await runWeeklyNseImport(env, { startDate, endDate, skipRetention: true, targetScanner: 'technical-wealth' });
