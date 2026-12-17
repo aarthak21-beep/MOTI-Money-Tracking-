@@ -952,6 +952,12 @@ export default {
         const latest = await env.MOTI_DB.prepare('SELECT ran_at, summary_json FROM moti_nse_weekly_import_log ORDER BY id DESC LIMIT 1').first();
         let summary = null;
         if (latest?.summary_json) { try { summary = JSON.parse(latest.summary_json); } catch { summary = { errors: ['Saved import summary is invalid JSON'] }; } }
+        // Compute today's calendar date in India locally for weekly progress.
+        const indiaToday = new Intl.DateTimeFormat('en-CA', {
+          timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit'
+        }).format(new Date());
+        const [year, month, day] = indiaToday.split('-').map(Number);
+        const todayUtc = new Date(Date.UTC(year, month - 1, day));
         if (summary) {
           const imported = new Set(Array.isArray(summary.datesImported) ? summary.datesImported : []);
           const weekStart = new Date(todayUtc);
