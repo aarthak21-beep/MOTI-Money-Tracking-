@@ -239,6 +239,7 @@ export const Navbar: React.FC<NavbarProps> = ({
         <div className="mx-auto flex max-w-[1600px] items-center gap-1 overflow-x-auto px-5 py-2 [scrollbar-width:none]">
           {[
             { id: 'dashboard', label: 'Home', icon: LayoutDashboard },
+            { id: 'motiTips', label: 'MOTI Tips', icon: Activity },
             { id: 'swingScanner', label: 'Swing Scanner', icon: Activity },
             { id: 'niftyOptionsCsv', label: 'NIFTY Options', icon: Activity },
             { id: 'smartMoney', label: 'Smart Money', icon: Activity },
