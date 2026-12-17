@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Activity, RefreshCw, Search, Info, Star, Bell, BarChart3, Trash2 } from 'lucide-react';
-import { loadScannerData, saveScannerData } from '../services/cloudScannerStorage';
+import { loadScannerData, deleteScannerSymbol } from '../services/cloudScannerStorage';
 
 type Source = 'Swing' | 'Smart Money';
 type Row = {
@@ -219,14 +219,7 @@ export const MotiTipsView: React.FC = () => {
     if (!window.confirm(symbol + ' चा Swing Scanner आणि Smart Money मधील सर्व दिवसांचा इतिहास delete करायचा? ही कृती परत undo करता येणार नाही.')) return;
     setLoading(true);
     try {
-      const [swingRows, smartRows] = await Promise.all([
-        loadScannerData<Record<string, unknown>[]>('swing'),
-        loadScannerData<Record<string, unknown>[]>('smart-money')
-      ]);
-      const updatedSwing = (Array.isArray(swingRows) ? swingRows : []).filter(row => String(row.symbol || '').trim().toUpperCase() !== symbol);
-      const updatedSmart = (Array.isArray(smartRows) ? smartRows : []).filter(row => String(row.symbol || '').trim().toUpperCase() !== symbol);
-      await saveScannerData('swing', updatedSwing);
-      await saveScannerData('smart-money', updatedSmart);
+      await Promise.all([deleteScannerSymbol('swing', symbol), deleteScannerSymbol('smart-money', symbol)]);
       setRows(old => old.filter(row => row.symbol !== symbol));
       setWatchlist(old => old.filter(item => item !== symbol));
       setMessage(symbol + ' चा Swing Scanner आणि Smart Money मधील संपूर्ण इतिहास delete केला.');
