@@ -1,6 +1,6 @@
 import { buildFyersNiftyHsmModeFrame, buildFyersNiftyHsmSubscribeFrame, extractFyersHsmKey, parseFyersHsmAcknowledgement, parseFyersNiftyIndexSnapshot, resolveFyersNiftyHsmToken } from "./fyers-hsm";
 
-const SCANNERS = new Set(['swing', 'nifty-options', 'nifty-options-csv', 'smart-money', 'nifty-chart-patterns']);
+const SCANNERS = new Set(['swing', 'nifty-options', 'nifty-options-csv', 'smart-money', 'nifty-chart-patterns', 'technical-wealth']);
 
 // NSE F&O holidays from NSE circular NSE/FAOP/71777 (2026).
 // Append future dates with Worker variable NSE_FO_HOLIDAYS=YYYY-MM-DD,...
@@ -416,7 +416,7 @@ async function runWeeklyNseImport(env, options = {}) {
       continue;
     }
 
-    for (const [scanner, incoming] of [['swing', swingRows], ['smart-money', smartRows]]) {
+    for (const [scanner, incoming] of (options.targetScanner ? [[options.targetScanner, swingRows.filter(row => row.series === 'EQ')]] : [['swing', swingRows], ['smart-money', smartRows]])) {
       const existing = await env.MOTI_DB.prepare(
         'SELECT data_json FROM moti_scanner_data_chunks WHERE scanner = ?1 AND chunk_key = ?2'
       ).bind(scanner, date).first();
@@ -440,7 +440,7 @@ async function runWeeklyNseImport(env, options = {}) {
       ).bind(scanner, date, json, updatedAt).run();
     }
     summary.datesImported.push(date);
-    summary.rowsImported += swingRows.length + smartRows.length;
+    summary.rowsImported += options.targetScanner ? swingRows.filter(row => row.series === 'EQ').length : swingRows.length + smartRows.length;
   }
   if (!summary.datesImported.length) throw new Error('Weekly NSE import saved no dates. ' + JSON.stringify(summary));
 
@@ -951,6 +951,21 @@ export default {
       } catch (error) {
         return response({ status: 'error', error: String(error?.message || error) }, 502, origin);
       }
+    }
+
+    if (url.pathname === '/api/technical-wealth-backfill' && request.method === 'POST') {
+      const authorizedUserId = await authorizeFinovaUser(request, env);
+      if (!authorizedUserId) return response({ error: 'Sign in with an approved MOTI Finova account to continue.' }, 401, origin);
+      try {
+        const range = await request.json();
+        const startDate = String(range?.startDate || '');
+        const endDate = String(range?.endDate || '');
+        if (!/^2026-\\d{2}-\\d{2}$/.test(startDate) || !/^2026-\\d{2}-\\d{2}$/.test(endDate)) return response({ error: 'Invalid 2026 date range.' }, 400, origin);
+        const start = new Date(startDate + 'T00:00:00Z'); const end = new Date(endDate + 'T00:00:00Z');
+        if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || start > end || (end - start) / 86400000 > 6) return response({ error: 'Batches are limited to 7 calendar days.' }, 400, origin);
+        const summary = await runWeeklyNseImport(env, { startDate, endDate, skipRetention: true, targetScanner: 'technical-wealth' });
+        return response({ status: summary.errors.length ? 'warning' : 'success', summary }, 200, origin);
+      } catch (error) { return response({ status: 'error', error: String(error?.message || error) }, 502, origin); }
     }
 
     if (url.pathname === '/api/nse-weekly-import' && request.method === 'POST') {
