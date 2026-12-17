@@ -442,7 +442,7 @@ async function runWeeklyNseImport(env, options = {}) {
     summary.datesImported.push(date);
     summary.rowsImported += options.targetScanner ? swingRows.filter(row => row.series === 'EQ').length : swingRows.length + smartRows.length;
   }
-  if (!summary.datesImported.length) throw new Error('Weekly NSE import saved no dates. ' + JSON.stringify(summary));
+  // A batch containing only weekends or NSE holidays is a successful no-op. Return its skipped dates so the caller can advance the resume cursor.
 
   // Historical backfills must never run retention cleanup or delete existing chunks.
   if (!options.skipRetention) {
