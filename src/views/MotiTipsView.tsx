@@ -44,6 +44,8 @@ export const MotiTipsView: React.FC = () => {
   const [errors, setErrors] = useState<string[]>([]);
   const [query, setQuery] = useState('');
   const [updated, setUpdated] = useState('');
+  const [sortBy, setSortBy] = useState<'strength30' | 'strength20' | 'strength10' | 'volumeRatio' | 'close' | 'match' | 'symbol'>('strength30');
+  const [sortDirection, setSortDirection] = useState<'desc' | 'asc'>('desc');
 
   const refresh = async () => {
     setLoading(true);
@@ -144,9 +146,22 @@ export const MotiTipsView: React.FC = () => {
 
   useEffect(() => { void refresh(); }, []);
 
-  const visible = useMemo(() => rows
-    .filter(row => row.close >= 10 && row.close <= 30)
-    .filter(row => row.symbol.includes(query.trim().toUpperCase())), [rows, query]);
+  const visible = useMemo(() => {
+    const filtered = rows
+      .filter(row => row.close >= 10 && row.close <= 30)
+      .filter(row => row.symbol.includes(query.trim().toUpperCase()));
+    return filtered.sort((a, b) => {
+      let result = 0;
+      if (sortBy === 'symbol') result = a.symbol.localeCompare(b.symbol);
+      else if (sortBy === 'match') result = Number(a.sources.includes('Swing') && a.sources.includes('Smart Money')) - Number(b.sources.includes('Swing') && b.sources.includes('Smart Money'));
+      else {
+        const av = a[sortBy] ?? Number.NEGATIVE_INFINITY;
+        const bv = b[sortBy] ?? Number.NEGATIVE_INFINITY;
+        result = av - bv;
+      }
+      return (sortDirection === 'desc' ? -1 : 1) * result || a.symbol.localeCompare(b.symbol);
+    });
+  }, [rows, query, sortBy, sortDirection]);
   const money = (value: number) => '₹' + value.toLocaleString('en-IN', { maximumFractionDigits: 2 });
   const dateLabel = (value: string) => new Date(value + 'T00:00:00').toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
 
@@ -177,9 +192,21 @@ export const MotiTipsView: React.FC = () => {
       <p className="mt-1 text-amber-100/70">खालील यादी उपलब्ध स्रोतांवर आधारित आहे.</p>
     </div>}
 
-    <div className="relative">
+    <div className="flex flex-col gap-2 sm:flex-row">
+    <div className="relative flex-1">
       <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
       <input value={query} onChange={event => setQuery(event.target.value)} placeholder="शेअरचे नाव शोधा..." className="w-full rounded-xl border border-white/10 bg-[#0b1421] py-3 pl-10 pr-3 text-sm text-white outline-none focus:border-emerald-300/40" />
+    </div>
+    <select value={sortBy} onChange={event => setSortBy(event.target.value as typeof sortBy)} aria-label="Sort stocks" className="rounded-xl border border-white/10 bg-[#0b1421] px-3 py-3 text-sm text-white outline-none">
+      <option value="strength30">30D Breakout strength</option>
+      <option value="strength20">20D Breakout strength</option>
+      <option value="strength10">10D Breakout strength</option>
+      <option value="volumeRatio">Volume ratio</option>
+      <option value="close">Share price</option>
+      <option value="match">Swing + Smart Money match</option>
+      <option value="symbol">Stock name</option>
+    </select>
+    <button onClick={() => setSortDirection(value => value === 'desc' ? 'asc' : 'desc')} className="rounded-xl border border-white/10 bg-[#0b1421] px-4 py-3 text-sm font-semibold text-white">{sortDirection === 'desc' ? 'High → Low' : 'Low → High'}</button>
     </div>
 
     <div className="overflow-hidden rounded-xl border border-white/10 bg-[#0b1421]">
