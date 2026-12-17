@@ -9,10 +9,20 @@ type Row = {
   series?: string;
   close: number;
   high?: number;
+  low?: number;
+  open?: number;
   breakout10: boolean;
   breakout20: boolean;
   breakout30: boolean;
   historyCount: number;
+  strength10?: number;
+  strength20?: number;
+  strength30?: number;
+  volumeRatio?: number;
+  atr?: number;
+  entry?: number;
+  stopLoss?: number;
+  target?: number;
   prevClose?: number;
   volume?: number;
   turnover?: number;
@@ -59,6 +69,8 @@ export const MotiTipsView: React.FC = () => {
         const date = String(item.date || '').trim();
         const close = num(item.close);
         const high = num(item.high);
+        const low = num(item.low);
+        const open = num(item.open);
         if (!symbol || !/^\d{4}-\d{2}-\d{2}$/.test(date) || close === undefined || !isEquity(item)) return;
         const key = symbol + '|' + date;
         const existing = merged.get(key);
@@ -67,6 +79,8 @@ export const MotiTipsView: React.FC = () => {
           date, symbol, series: 'EQ',
           close,
           high: high ?? existing?.high,
+          low: low ?? existing?.low,
+          open: open ?? existing?.open,
           breakout10: false, breakout20: false, breakout30: false, historyCount: 0,
           prevClose: num(item.prevClose ?? item.prevclose) ?? existing?.prevClose,
           volume: num(item.volume) ?? existing?.volume,
@@ -86,15 +100,41 @@ export const MotiTipsView: React.FC = () => {
       history.sort((a, b) => a.date.localeCompare(b.date));
       const current = history[history.length - 1];
       const previous = history.slice(0, -1);
-      const rangeBreak = (days: number) => {
-        if (previous.length < days) return false;
+      const rangeStrength = (days: number): number | undefined => {
+        if (previous.length < days) return undefined;
         const window = previous.slice(-days);
-        if (window.some(item => item.high === undefined)) return false;
-        return current.close > Math.max(...window.map(item => item.high as number));
+        if (window.some(item => item.high === undefined)) return undefined;
+        const priorHigh = Math.max(...window.map(item => item.high as number));
+        return priorHigh > 0 ? ((current.close / priorHigh) - 1) * 100 : undefined;
       };
+      const strength10 = rangeStrength(10);
+      const strength20 = rangeStrength(20);
+      const strength30 = rangeStrength(30);
+      const volumeWindow = previous.slice(-20);
+      const avgVolume = volumeWindow.length === 20 && volumeWindow.every(item => item.volume !== undefined)
+        ? volumeWindow.reduce((sum, item) => sum + (item.volume || 0), 0) / 20 : undefined;
+      const volumeRatio = avgVolume && current.volume !== undefined ? current.volume / avgVolume : undefined;
+      const atrWindow = history.slice(-15);
+      let atr: number | undefined;
+      if (atrWindow.length === 15 && atrWindow.every(item => item.high !== undefined && item.low !== undefined)) {
+        const trueRanges = atrWindow.map((item, index) => {
+          const priorClose = index > 0 ? atrWindow[index - 1].close : item.prevClose;
+          const ranges = [item.high! - item.low!];
+          if (priorClose !== undefined) ranges.push(Math.abs(item.high! - priorClose), Math.abs(item.low! - priorClose));
+          return Math.max(...ranges);
+        });
+        atr = trueRanges.reduce((sum, value) => sum + value, 0) / trueRanges.length;
+      }
       latestRows.push({
         ...current, historyCount: previous.length,
-        breakout10: rangeBreak(10), breakout20: rangeBreak(20), breakout30: rangeBreak(30)
+        strength10, strength20, strength30,
+        breakout10: strength10 !== undefined && strength10 > 0,
+        breakout20: strength20 !== undefined && strength20 > 0,
+        breakout30: strength30 !== undefined && strength30 > 0,
+        volumeRatio, atr,
+        entry: current.close,
+        stopLoss: atr !== undefined ? Math.max(0, current.close - 1.5 * atr) : undefined,
+        target: atr !== undefined ? current.close + 3 * atr : undefined
       });
     });
     setRows(latestRows.sort((a, b) => a.close - b.close || a.symbol.localeCompare(b.symbol)));
@@ -129,7 +169,7 @@ export const MotiTipsView: React.FC = () => {
 
     <div className="flex items-center gap-2 rounded-xl border border-sky-300/15 bg-[#0b1421] p-3 text-xs leading-5 text-slate-400">
       <Info className="h-4 w-4 shrink-0 text-sky-300" />
-      10D/20D/30D breakout साठी आजचा Close मागील 10/20/30 trading sessions च्या Highest High पेक्षा जास्त असणे आवश्यक. पुरेसा इतिहास किंवा High डेटा नसेल तर breakout दाखवला जाणार नाही. हा scanner buy/sell recommendation नाही.
+      Breakout strength = मागील कालावधीच्या Highest High पेक्षा Close किती % वर आहे. Volume confirmation साठी आजचा Volume मागील 20 sessions च्या सरासरीपेक्षा किमान 1.5x हवा. ATR(14) वर indicative Entry/SL/Target (1.5x ATR risk, 3x ATR target) मोजले आहेत. हे buy/sell recommendation नाही.
     </div>
 
     {errors.length > 0 && <div className="rounded-xl border border-amber-300/20 bg-amber-300/5 p-3 text-xs text-amber-100">
@@ -147,13 +187,15 @@ export const MotiTipsView: React.FC = () => {
       {loading ? <div className="p-8 text-center text-sm text-slate-400">Swing आणि Smart Money डेटा वाचत आहे...</div> :
         visible.length === 0 ? <div className="p-8 text-center text-sm text-slate-400">या किंमत मर्यादेत शेअर्स सापडले नाहीत.</div> :
         <div className="overflow-x-auto"><table className="w-full min-w-[620px] text-left text-xs">
-          <thead className="bg-white/[0.03] text-slate-400"><tr><th className="px-4 py-3">शेअर</th><th className="px-4 py-3">शेवटचा Close</th><th className="px-4 py-3">तारीख</th><th className="px-4 py-3">Breakout</th><th className="px-4 py-3">स्रोत</th><th className="px-4 py-3 text-right">Volume</th></tr></thead>
+          <thead className="bg-white/[0.03] text-slate-400"><tr><th className="px-4 py-3">शेअर</th><th className="px-4 py-3">शेवटचा Close</th><th className="px-4 py-3">तारीख</th><th className="px-4 py-3">Breakout strength</th><th className="px-4 py-3">Volume</th><th className="px-4 py-3">Swing + Smart</th><th className="px-4 py-3">Entry / SL / Target</th></tr></thead>
           <tbody>{visible.map(row => <tr key={row.symbol} className="border-t border-white/[0.06]">
             <td className="px-4 py-3 font-bold text-white">{row.symbol}</td>
             <td className="px-4 py-3 font-bold text-emerald-300">{money(row.close)}</td>
             <td className="px-4 py-3 text-slate-300">{dateLabel(row.date)}</td>
-            <td className="px-4 py-3"><div className="flex flex-wrap gap-1">{([['10D', row.breakout10], ['20D', row.breakout20], ['30D', row.breakout30]] as const).map(([label, active]) => <span key={label} className={`rounded px-2 py-1 text-[10px] font-bold ${active ? 'bg-emerald-400/15 text-emerald-300' : 'bg-white/5 text-slate-500'}`}>{label} {active ? 'BREAKOUT' : '—'}</span>)}</div></td><td className="px-4 py-3 text-slate-300">{row.sources.join(' + ')}</td>
-            <td className="px-4 py-3 text-right tabular-nums text-slate-300">{row.volume === undefined ? '—' : row.volume.toLocaleString('en-IN')}</td>
+            <td className="px-4 py-3"><div className="space-y-1">{([['10D', row.strength10], ['20D', row.strength20], ['30D', row.strength30]] as const).map(([label, strength]) => <div key={label} className={strength !== undefined && strength > 0 ? 'font-bold text-emerald-300' : 'text-slate-500'}>{label}: {strength === undefined ? 'N/A' : (strength > 0 ? '+' : '') + strength.toFixed(2) + '%'}</div>)}</div></td>
+            <td className="px-4 py-3 text-slate-300">{row.volume === undefined ? '—' : row.volume.toLocaleString('en-IN')}<div className={row.volumeRatio !== undefined && row.volumeRatio >= 1.5 ? 'font-bold text-emerald-300' : 'text-slate-500'}>{row.volumeRatio === undefined ? '20D avg N/A' : row.volumeRatio.toFixed(2) + 'x' + (row.volumeRatio >= 1.5 ? ' ✓' : '')}</div></td>
+            <td className="px-4 py-3">{row.sources.includes('Swing') && row.sources.includes('Smart Money') ? <span className="font-bold text-emerald-300">MATCH</span> : <span className="text-slate-500">{row.sources.join(' / ')}</span>}</td>
+            <td className="px-4 py-3 text-slate-300">E {row.entry === undefined ? '—' : money(row.entry)}<br/>SL {row.stopLoss === undefined ? '—' : money(row.stopLoss)}<br/>T {row.target === undefined ? '—' : money(row.target)}</td>
           </tr>)}</tbody>
         </table></div>}
     </div>
