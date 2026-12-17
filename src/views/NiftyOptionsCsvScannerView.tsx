@@ -150,11 +150,11 @@ export const NiftyOptionsCsvScannerView:React.FC=()=>{
  const expiryStrikeMovements=useMemo(()=>expiryDailyHistory.slice(1).flatMap((snapshot,index)=>{
   const previous=expiryDailyHistory[index];const oldMap=new Map(filterRowsBySpot(previous.rows,previous.spotPrice).map(r=>[r.strike+'|'+r.side,r.oi||0]));
   return filterRowsBySpot(snapshot.rows,snapshot.spotPrice).map(r=>{const old=oldMap.get(r.strike+'|'+r.side)||0;return {date:snapshot.date,uploadedAt:snapshot.uploadedAt,strike:r.strike,side:r.side,old,current:r.oi||0,delta:(r.oi||0)-old};});
- }).sort((a,b)=>b.uploadedAt.localeCompare(a.uploadedAt)||Math.abs(b.delta)-Math.abs(a.delta)),[expiryHistory]);
+ }).sort((a,b)=>b.uploadedAt.localeCompare(a.uploadedAt)||Math.abs(b.delta)-Math.abs(a.delta)),[expiryDailyHistory]);
 
  const eodBacktest=useMemo(()=>{
-  const pairs=expiryHistory.slice(0,-1).map((snapshot,index)=>{
-   const next=expiryHistory[index+1];const spot=number(snapshot.spotPrice),nextSpot=number(next.spotPrice);
+  const pairs=expiryDailyHistory.slice(0,-1).map((snapshot,index)=>{
+   const next=expiryDailyHistory[index+1];const spot=number(snapshot.spotPrice),nextSpot=number(next.spotPrice);
    if(spot===undefined||nextSpot===undefined||spot<=0||nextSpot===spot)return null;
    const scopedRows=filterRowsBySpot(snapshot.rows,snapshot.spotPrice);const ce=scopedRows.filter(r=>r.side==='CE'),pe=scopedRows.filter(r=>r.side==='PE');
    const sum=(list:OptionRow[],key:'oi'|'oiChange'|'volume')=>list.reduce((n,r)=>n+(r[key]||0),0);
