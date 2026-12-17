@@ -2613,6 +2613,7 @@ export default {
           'SELECT chunk_key, data_json FROM moti_scanner_data_chunks WHERE scanner = ?1'
         ).bind(scanner).all();
         let rowsRemoved = 0;
+        const writes = [];
         for (const chunk of chunks.results || []) {
           let rows = [];
           try {
@@ -2625,13 +2626,13 @@ export default {
           rowsRemoved += rows.length - kept.length;
           if (kept.length === rows.length) continue;
           if (kept.length) {
-            await env.MOTI_DB.prepare(
+            writes.push(env.MOTI_DB.prepare(
               'UPDATE moti_scanner_data_chunks SET data_json = ?1, updated_at = ?2 WHERE scanner = ?3 AND chunk_key = ?4'
-            ).bind(JSON.stringify(kept), updatedAt, scanner, chunk.chunk_key).run();
+            ).bind(JSON.stringify(kept), updatedAt, scanner, chunk.chunk_key));
           } else {
-            await env.MOTI_DB.prepare(
+            writes.push(env.MOTI_DB.prepare(
               'DELETE FROM moti_scanner_data_chunks WHERE scanner = ?1 AND chunk_key = ?2'
-            ).bind(scanner, chunk.chunk_key).run();
+            ).bind(scanner, chunk.chunk_key));
           }
         }
         const legacy = await env.MOTI_DB.prepare(
@@ -2644,20 +2645,24 @@ export default {
               const kept = parsed.filter(item => String(item?.symbol || '').trim().toUpperCase() !== symbol);
               rowsRemoved += parsed.length - kept.length;
               if (kept.length) {
-                await env.MOTI_DB.prepare(
+                writes.push(env.MOTI_DB.prepare(
                   'UPDATE moti_scanner_data SET data_json = ?1, updated_at = ?2 WHERE scanner = ?3'
-                ).bind(JSON.stringify(kept), updatedAt, scanner).run();
+                ).bind(JSON.stringify(kept), updatedAt, scanner));
               } else {
-                await env.MOTI_DB.prepare('DELETE FROM moti_scanner_data WHERE scanner = ?1').bind(scanner).run();
+                writes.push(env.MOTI_DB.prepare('DELETE FROM moti_scanner_data WHERE scanner = ?1').bind(scanner));
               }
             }
           } catch {
             return response({ error: 'Legacy scanner history is invalid; refusing to delete.' }, 500, origin);
           }
         }
+        // D1 batch applies the prepared mutations in a single transaction and avoids
+        // a slow network round-trip for every affected trading-day chunk.
+        for (let offset = 0; offset < writes.length; offset += 50) {
+          await env.MOTI_DB.batch(writes.slice(offset, offset + 50));
+        }
         return response({ ok: true, scanner, symbol, rowsRemoved, updatedAt }, 200, origin);
       }
-
       // An empty Swing replace is the explicit Clear History action.
       // Clear only Swing rows from both storage layers so GET cannot resurrect
       // the legacy snapshot after the date chunks have been removed.
