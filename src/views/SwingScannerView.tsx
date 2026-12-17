@@ -1,7 +1,7 @@
 import { ChartPatternPanel } from '../components/ChartPatternPanel';
 import React, { useEffect, useMemo, useState } from 'react';
 import { Activity, Upload, RefreshCw, FileSpreadsheet, Info, Download, Trash2 } from 'lucide-react';
-import { loadScannerData, saveScannerData, compactScannerRows, saveScannerDataSnapshot } from '../services/cloudScannerStorage';
+import { loadScannerData, saveScannerData, deleteScannerSymbol, compactScannerRows, saveScannerDataSnapshot } from '../services/cloudScannerStorage';
 
 type DailyRow = {
   date: string; symbol: string; series?: string; open?: number; close?: number; prevClose?: number;
@@ -686,7 +686,7 @@ export const SwingScannerView: React.FC = () => {
     setLoading(true);
     try {
       const updated = records.filter(row => row.symbol !== symbol);
-      await saveScannerData('swing', updated);
+      await deleteScannerSymbol('swing', symbol);
       setRecords(updated);
       setMessage(symbol + ' ची Swing Scanner मधील सर्व इतिहासासह नोंद delete केली.');
     } catch (e) {
