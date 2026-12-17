@@ -1,7 +1,7 @@
 import { ChartPatternPanel } from '../components/ChartPatternPanel';
 import React, { useEffect, useMemo, useState } from 'react';
 import { loadScannerData } from '../services/cloudScannerStorage';
-import { Activity, RefreshCw, Search, Info, Download } from 'lucide-react';
+import { Activity, RefreshCw, Search, Info, Download, Trash2 } from 'lucide-react';
 
 type StockRow = {
   date: string; symbol: string; series: string; open?: number; high?: number; low?: number;
@@ -51,6 +51,20 @@ export const WeeklyStrongStocksView: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [updated, setUpdated] = useState('');
+  const [deletedSymbols, setDeletedSymbols] = useState<string[]>(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem('moti-weekly-strong-hidden-symbols') || '[]');
+      return Array.isArray(saved) ? saved.filter((item): item is string => typeof item === 'string') : [];
+    } catch { return []; }
+  });
+  const deleteWeeklyStock = (symbol: string) => {
+    if (!window.confirm(symbol + ' Weekly Strong Stocks यादीतून hide करायचा? Swing Scanner आणि Smart Money मधील मूळ इतिहास delete होणार नाही.')) return;
+    setDeletedSymbols(current => {
+      const next = [...new Set([...current, symbol])];
+      try { localStorage.setItem('moti-weekly-strong-hidden-symbols', JSON.stringify(next)); } catch { /* state still updates for this session */ }
+      return next;
+    });
+  };
   const refresh = async () => {
     setLoading(true); setError('');
     try {
@@ -208,7 +222,7 @@ export const WeeklyStrongStocksView: React.FC = () => {
   }, [rows]);
   const earlyCandidates = stocks.filter(s => (s.earlyDistancePct ?? Infinity) > 0 && (s.earlyDistancePct ?? Infinity) <= 3 && (s.earlyScore ?? 0) >= 35)
     .sort((a, b) => (b.earlyScore ?? 0) - (a.earlyScore ?? 0) || (a.earlyDistancePct ?? Infinity) - (b.earlyDistancePct ?? Infinity)).slice(0, 30);
-  const visible = stocks.filter(s => (filter === 'ALL' || (filter === 'DOJI' || filter === 'SPINNING TOP' ? s.candlePattern === filter : s.status === filter)) && s.symbol.includes(query.trim().toUpperCase()));
+  const visible = stocks.filter(s => !deletedSymbols.includes(s.symbol)).filter(s => (filter === 'ALL' || (filter === 'DOJI' || filter === 'SPINNING TOP' ? s.candlePattern === filter : s.status === filter)) && s.symbol.includes(query.trim().toUpperCase()));
   const badge = (status: WeeklyStock['status']) => status === 'STRONG' ? 'bg-emerald-400/10 text-emerald-300 border-emerald-300/20' : status === 'WATCH' ? 'bg-amber-400/10 text-amber-300 border-amber-300/20' : 'bg-slate-500/10 text-slate-400 border-slate-500/20';
   const exportFyersCsv = () => {
     const strongStocks = stocks.filter(stock => stock.status === 'STRONG');
@@ -276,9 +290,10 @@ export const WeeklyStrongStocksView: React.FC = () => {
     </div>
     <div className="overflow-hidden rounded-xl border border-white/10 bg-[#0b1421]">
       <div className="overflow-x-auto"><table className="min-w-[1050px] w-full text-left text-xs">
-        <thead className="bg-white/[0.04] text-slate-400"><tr>{['Symbol','Last complete week','Weekly O','Weekly H','Weekly L','Weekly C','Candle Pattern','Weekly Change','4W Breakout','Breakout Quality','Strong Weeks','Universe RS','Volume vs 4W avg','Delivery %','Status'].map(h => <th key={h} className="whitespace-nowrap px-3 py-3 font-semibold">{h}</th>)}</tr></thead>
+        <thead className="bg-white/[0.04] text-slate-400"><tr>{['Symbol','Last complete week','Weekly O','Weekly H','Weekly L','Weekly C','Candle Pattern','Weekly Change','4W Breakout','Breakout Quality','Strong Weeks','Universe RS','Volume vs 4W avg','Delivery %','Status','Delete'].map(h => <th key={h} className="whitespace-nowrap px-3 py-3 font-semibold">{h}</th>)}</tr></thead>
         <tbody className="divide-y divide-white/[0.06]">{visible.map(s => <tr key={s.symbol} className="hover:bg-white/[0.025]">
           <td className="px-3 py-3 font-bold text-white">{s.symbol}</td><td className="px-3 py-3 text-slate-400">{s.week}</td><td className="px-3 py-3 text-slate-300">{fmt(s.weeklyOpen)}</td><td className="px-3 py-3 text-slate-300">{fmt(s.weeklyHigh)}</td><td className="px-3 py-3 text-slate-300">{fmt(s.weeklyLow)}</td><td className="px-3 py-3 font-semibold text-white">{fmt(s.close)}</td><td className={`px-3 py-3 font-semibold ${s.candlePattern === 'DOJI' ? 'text-amber-300' : s.candlePattern === 'SPINNING TOP' ? 'text-sky-300' : 'text-slate-500'}`}>{s.candlePattern}</td><td className={`px-3 py-3 font-semibold ${(s.weeklyChange ?? 0) >= 0 ? 'text-emerald-300' : 'text-rose-300'}`}>{pct(s.weeklyChange)}</td><td className="px-3 py-3">{s.breakout ? <span className="text-emerald-300">Yes</span> : <span className="text-slate-500">No</span>}</td><td className="px-3 py-3 font-semibold"><span className={s.breakoutQuality === 'EXCELLENT' ? 'text-emerald-300' : s.breakoutQuality === 'STRONG' ? 'text-sky-300' : s.breakoutQuality === 'WEAK' ? 'text-amber-300' : 'text-slate-500'}>{s.breakoutQuality}</span></td><td className="px-3 py-3 text-slate-200">{s.consecutiveStrongWeeks}</td><td className="px-3 py-3 text-slate-300">{s.relativeStrengthPct === undefined ? '—' : 'RS ' + s.relativeStrengthPct + '/100'}</td><td className="px-3 py-3 text-slate-300">{s.volumeRatio === undefined ? '—' : s.volumeRatio.toFixed(2) + 'x'}</td><td className="px-3 py-3 text-slate-300">{s.deliveryPct === undefined ? '—' : s.deliveryPct.toFixed(1) + '%'}</td><td className="px-3 py-3"><span className={`rounded-md border px-2 py-1 text-[10px] font-bold ${badge(s.status)}`}>{s.status}</span></td>
+          <td className="px-3 py-3"><button type="button" onClick={() => deleteWeeklyStock(s.symbol)} className="inline-flex items-center gap-1 rounded-md border border-rose-300/20 px-2 py-1 text-[10px] font-semibold text-rose-300 hover:bg-rose-300/10"><Trash2 className="h-3.5 w-3.5"/>Delete</button></td>
         </tr>)}</tbody>
       </table></div>
       {!loading && !error && visible.length === 0 && <div className="p-8 text-center text-sm text-slate-500">या filter साठी weekly stock उपलब्ध नाही. Smart Money Screener मध्ये पुरेसा NSE Bhavcopy history upload झाला आहे का तपासा.</div>}
