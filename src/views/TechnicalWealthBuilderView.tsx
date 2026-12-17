@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Activity, RefreshCw, Search, Info } from 'lucide-react';
 import { backfillTechnicalWealthBatch, loadScannerData } from '../services/cloudScannerStorage';
 
-type Row = { date:string; symbol:string; series:string; close:number; high:number; low:number; open?:number; volume:number };
+type Row = { date:string; symbol:string; series:string; close:number; high:number; low:number; open?:number; volume:number; turnover?:number };
 type Diagnostics = { pennySwing:number; pennySmart:number; technical:number; fetched:number; merged:number; eq:number; valid:number; symbols20:number; priceRange:number };
 type Pick = { symbol:string; price:number; priceDate:string; volumeRatio:number; avgTurnover:number; score:number; status:'STRONG'|'WATCH'|'WAIT'; reason:string; pattern:string; structure:boolean; breakout:boolean; monthlyTrend:boolean; monthlyBreakout:boolean };
 const avg=(v:number[])=>v.length?v.reduce((a,b)=>a+b,0)/v.length:0;
@@ -18,7 +18,7 @@ const toWeeklyCandles=(daily:Row[]):Row[]=>{
  });
  return Array.from(weeks.values()).map(items=>{
   const bars=items.slice().sort((a,b)=>a.date.localeCompare(b.date));const first=bars[0],last=bars[bars.length-1];
-  return {date:last.date,symbol:last.symbol,series:'EQ',open:first.open,close:last.close,high:Math.max(...bars.map(x=>x.high)),low:Math.min(...bars.map(x=>x.low)),volume:bars.reduce((sum,x)=>sum+x.volume,0)};
+  return {date:last.date,symbol:last.symbol,series:'EQ',open:first.open,close:last.close,high:Math.max(...bars.map(x=>x.high)),low:Math.min(...bars.map(x=>x.low)),volume:bars.reduce((sum,x)=>sum+x.volume,0),turnover:bars.reduce((sum,x)=>sum+(x.turnover??x.close*x.volume),0)};
  }).sort((a,b)=>a.symbol.localeCompare(b.symbol)||a.date.localeCompare(b.date));
 };
 
@@ -44,13 +44,13 @@ export const UniversalBreakoutScannerView:React.FC=()=>{
    const previous=merged.get(key)||{};
    const next={...previous,...Object.fromEntries(Object.entries(r).filter(([,v])=>v!==undefined&&v!==null&&v!==''))};
    next.symbol=symbol;next.date=date;next.series=String(next.series??'').trim().toUpperCase();
-   for(const field of ['open','close','high','low','volume'] as const){const n=toNum(next[field]);if(n!==undefined)next[field]=n;}
+   for(const field of ['open','close','high','low','volume','turnover'] as const){const n=toNum(next[field]);if(n!==undefined)next[field]=n;}
    merged.set(key,next);
   });
   const mergedRows=Array.from(merged.values());
   const eqRows=mergedRows.filter(r=>String(r.series||'').toUpperCase()==='EQ'&&!/(?:ETF|BEES|LIQUID|GILT|GOLD|SILVER|MUTUAL|FUND)/i.test(String(r.symbol||'')));
   const validRows=eqRows.filter(r=>['close','high','low','volume'].every(k=>typeof r[k]==='number'&&Number.isFinite(r[k] as number))&&Number(r.close)>0&&Number(r.high)>=Number(r.low));
-  const normalized=validRows as unknown as Row[];
+  const normalized=(validRows as unknown as Row[]).filter(r=>{const d=new Date(r.date+'T00:00:00Z');return Number.isFinite(d.getTime())&&d.getUTCDay()!==0&&d.getUTCDay()!==6;});
   const weeklyRows=toWeeklyCandles(normalized.sort((x,y)=>x.date.localeCompare(y.date)));
   const grouped=new Map<string,Row[]>();weeklyRows.forEach(r=>{const list=grouped.get(r.symbol)||[];list.push(r);grouped.set(r.symbol,list);});
   const eligible20=Array.from(grouped.values()).filter(h=>h.length>=21);
@@ -65,13 +65,16 @@ export const UniversalBreakoutScannerView:React.FC=()=>{
  const picks=useMemo(()=>{
   const grouped=new Map<string,Row[]>();rows.forEach(r=>{const list=grouped.get(r.symbol)||[];list.push(r);grouped.set(r.symbol,list);});
   const latestDaily=new Map<string,Row>();dailyRows.forEach(r=>{const prev=latestDaily.get(r.symbol);if(!prev||r.date>prev.date)latestDaily.set(r.symbol,r);});
+  const marketLatestDate=dailyRows.reduce((latest,r)=>r.date>latest?r.date:latest,'');
+  const marketLatestTime=marketLatestDate?new Date(marketLatestDate+'T00:00:00Z').getTime():0;
   const out:Pick[]=[];
   grouped.forEach((history,symbol)=>{const h=history.sort((a,b)=>a.date.localeCompare(b.date));if(h.length<21)return;
    const latestBar=h.at(-1)!;const dailyClose=latestDaily.get(symbol);if(!dailyClose)return;const latest=dailyClose.close;
    if(latest<10||latest>50)return;
+   const ageDays=(marketLatestTime-new Date(dailyClose.date+'T00:00:00Z').getTime())/86400000;if(ageDays>7)return;
    const last10=h.slice(-10);
    if(last10.length<10)return;
-   const avgTurnover=avg(last10.map(x=>x.close*x.volume));
+   const avgTurnover=avg(last10.map(x=>x.turnover??x.close*x.volume));
    const lockedLikeSessions=last10.filter(x=>x.high===x.low).length;
    const liquidityOk=avgTurnover>=1_000_000;
    const circuitRisk=lockedLikeSessions>=2;
@@ -80,19 +83,19 @@ export const UniversalBreakoutScannerView:React.FC=()=>{
    const recent=h.slice(-6,-1), prior=h.slice(-11,-6);
    const structure=recent.length===5&&prior.length===5&&Math.max(...recent.map(x=>x.high))>Math.max(...prior.map(x=>x.high))&&Math.min(...recent.map(x=>x.low))>Math.min(...prior.map(x=>x.low));
    const resistance=Math.max(...h.slice(-21,-1).map(x=>x.high));
-   const breakout=latest>resistance;
-   const body=Math.abs(latest-(latestBar.open??latest));
+   const breakout=latestBar.close>resistance;
+   const body=Math.abs(latestBar.close-(latestBar.open??latestBar.close));
    const range=Math.max(0.0001,latestBar.high-latestBar.low);
-   const lowerWick=Math.min(latestBar.open??latest,latest)-latestBar.low;
-   const bullishEngulfing=latestBar.open!==undefined&&previous.open!==undefined&&latestBar.close>latestBar.open&&previous.close<previous.open&&latestBar.open<=previous.close&&latestBar.close>=previous.open;
-   const hammer=lowerWick>=body*2&&((latestBar.high-Math.max(latestBar.open??latest,latest))/range)<=0.25&&latest>=(latestBar.open??latest);
-   const pattern=bullishEngulfing?'Bullish Engulfing':hammer?'Hammer / Pin Bar':latestBar.close>(latestBar.open??latest)?'Bullish candle (not qualifying pattern)':'No clear bullish pattern';
+   const lowerWick=Math.min(latestBar.open??latestBar.close,latestBar.close)-latestBar.low;
+   const bullishEngulfing=latestBar.open!==undefined&&previous.open!==undefined&&latestBar.close>(latestBar.open??latestBar.close)&&previous.close<previous.open&&latestBar.open!==undefined&&latestBar.open<=previous.close&&latestBar.close>=previous.open;
+   const hammer=lowerWick>=body*2&&((latestBar.high-Math.max(latestBar.open??latestBar.close,latestBar.close))/range)<=0.25&&latestBar.close>=(latestBar.open??latestBar.close);
+   const pattern=bullishEngulfing?'Bullish Engulfing':hammer?'Hammer / Pin Bar':latestBar.close>(latestBar.open??latestBar.close)?'Bullish candle (not qualifying pattern)':'No clear bullish pattern';
    const patternOk=bullishEngulfing||hammer;
    const volumeRatio=avg(h.slice(-3).map(x=>x.volume))/(avg(h.slice(-13,-3).map(x=>x.volume))||1);
    const volumeConfirm=volumeRatio>=1.2;
    const monthlyMap=new Map<string,Row[]>();
-   h.forEach(bar=>{const month=bar.date.slice(0,7);const list=monthlyMap.get(month)||[];list.push(bar);monthlyMap.set(month,list);});
-   const months=[...monthlyMap.entries()].sort(([a],[b])=>a.localeCompare(b)).map(([,bars])=>bars.slice().sort((a,b)=>a.date.localeCompare(b.date)).reduce((acc,bar,index)=>({date:bar.date,symbol,series:'EQ',open:index===0?(bar.open??bar.close):acc.open,close:bar.close,high:Math.max(acc.high,bar.high),low:Math.min(acc.low,bar.low),volume:acc.volume+bar.volume}),{date:'',symbol,series:'EQ',open:0,close:0,high:0,low:Number.POSITIVE_INFINITY,volume:0} as Row));
+   dailyRows.filter(bar=>bar.symbol===symbol).forEach(bar=>{const month=bar.date.slice(0,7);const list=monthlyMap.get(month)||[];list.push(bar);monthlyMap.set(month,list);});
+   const months=[...monthlyMap.entries()].sort(([a],[b])=>a.localeCompare(b)).map(([,bars])=>bars.slice().sort((a,b)=>a.date.localeCompare(b.date)).reduce((acc,bar,index)=>({date:bar.date,symbol,series:'EQ',open:index===0?(bar.open??bar.close):acc.open,close:bar.close,high:Math.max(acc.high,bar.high),low:Math.min(acc.low,bar.low),volume:acc.volume+bar.volume,turnover:(acc.turnover??0)+(bar.turnover??bar.close*bar.volume)}),{date:'',symbol,series:'EQ',open:0,close:0,high:0,low:Number.POSITIVE_INFINITY,volume:0,turnover:0} as Row));
    if(months.length<7)return;
    const recentMonths=months.slice(-3), priorMonths=months.slice(-6,-3);
    const monthlyTrend=recentMonths.length===3&&priorMonths.length===3&&Math.max(...recentMonths.map(x=>x.high))>Math.max(...priorMonths.map(x=>x.high))&&Math.min(...recentMonths.map(x=>x.low))>Math.min(...priorMonths.map(x=>x.low));
@@ -100,7 +103,7 @@ export const UniversalBreakoutScannerView:React.FC=()=>{
    const monthlyBreakout=months.at(-1)!.close>monthlyResistance;
    const score=(structure?20:0)+(breakout?25:0)+(patternOk?10:0)+(volumeConfirm?15:0)+(monthlyBreakout?20:0)+(monthlyTrend?10:0);
    const status:Pick['status']=score>=75?'STRONG':score>=55?'WATCH':'WAIT';
-   const reason=[monthlyBreakout?'६ महिन्यांचा Monthly resistance breakout':'Monthly resistance breakout नाही',monthlyTrend?'Monthly Higher High + Higher Low':'Monthly trend अजून पुष्टी नाही',structure?'Weekly Higher High + Higher Low':'Weekly रचना स्पष्ट नाही',breakout?'२० आठवड्यांचा Weekly breakout':'२० आठवड्यांचा breakout नाही',patternOk?'Bullish '+(bullishEngulfing?'Engulfing':'Hammer / Pin Bar'):'Bullish candle pattern नाही',volumeConfirm?'Weekly volume confirmation':'Volume confirmation नाही'].join(' · ');
+   const reason=[monthlyBreakout?'६ महिन्यांचा Monthly resistance breakout':'Monthly resistance breakout नाही',monthlyTrend?'Monthly Higher High + Higher Low':'Monthly trend अजून पुष्टी नाही',structure?'Weekly Higher High + Higher Low':'Weekly रचना स्पष्ट नाही',breakout?'२० आठवड्यांचा Weekly breakout':'२० आठवड्यांचा breakout नाही',patternOk?'Bullish '+(bullishEngulfing?'Engulfing':'Hammer / Pin Bar'):'Qualifying bullish pattern नाही',volumeConfirm?'Weekly volume confirmation':'Volume confirmation नाही'].join(' · ');
    out.push({symbol,price:latest,priceDate:dailyClose.date,volumeRatio,avgTurnover,score,status,reason,pattern,structure,breakout,monthlyTrend,monthlyBreakout});
   });
   const rank={STRONG:0,WATCH:1,WAIT:2};return out.sort((a,b)=>rank[a.status]-rank[b.status]||b.score-a.score);
