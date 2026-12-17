@@ -3,15 +3,39 @@ import { Activity, RefreshCw, Search, Info } from 'lucide-react';
 import { loadScannerData } from '../services/cloudScannerStorage';
 
 type Row = { date:string; symbol:string; series:string; close:number; high:number; low:number; open?:number; volume:number };
+type Diagnostics = { fetched:number; merged:number; eq:number; valid:number; symbols20:number; priceRange:number };
 type Pick = { symbol:string; price:number; volumeRatio:number; score:number; status:'STRONG'|'WATCH'|'WAIT'; reason:string; pattern:string; structure:boolean; breakout:boolean };
 const avg=(v:number[])=>v.length?v.reduce((a,b)=>a+b,0)/v.length:0;
+const toNum=(v:unknown):number|undefined=>{if(v===null||v===undefined||v==='')return undefined;const n=Number(v);return Number.isFinite(n)?n:undefined;}
 
 export const TechnicalWealthBuilderView:React.FC=()=>{
  const [rows,setRows]=useState<Row[]>([]); const [loading,setLoading]=useState(true); const [error,setError]=useState(''); const [query,setQuery]=useState(''); const [updated,setUpdated]=useState('');
  const refresh=async()=>{setLoading(true);setError('');try{
-  const [a,b]=await Promise.all([loadScannerData<Row[]>('swing'),loadScannerData<Row[]>('smart-money')]);
-  const map=new Map<string,Row>(); [...(Array.isArray(a)?a:[]),...(Array.isArray(b)?b:[])].forEach(r=>{if(r&&r.series==='EQ'&&/^\\d{4}-\\d{2}-\\d{2}$/.test(r.date)&&Number.isFinite(r.close)&&Number.isFinite(r.high)&&Number.isFinite(r.low)&&Number.isFinite(r.volume)){map.set(r.date+'|'+r.symbol,{...map.get(r.date+'|'+r.symbol),...r});}});
-  setRows([...map.values()].sort((x,y)=>x.date.localeCompare(y.date)));setUpdated(new Date().toLocaleString('mr-IN'));
+  const [a,b]=await Promise.all([loadScannerData<unknown[]>('swing'),loadScannerData<unknown[]>('smart-money')]);
+  const sourceRows=[...(Array.isArray(a)?a:[]),...(Array.isArray(b)?b:[])];
+  const merged=new Map<string,Record<string,unknown>>();
+  sourceRows.forEach(raw=>{
+   if(!raw||typeof raw!=='object')return;
+   const r=raw as Record<string,unknown>;
+   const symbol=String(r.symbol??'').trim().toUpperCase();
+   const date=String(r.date??'').trim();
+   if(!symbol||!/^\\d{4}-\\d{2}-\\d{2}$/.test(date))return;
+   const key=date+'|'+symbol;
+   const previous=merged.get(key)||{};
+   const next={...previous,...Object.fromEntries(Object.entries(r).filter(([,v])=>v!==undefined&&v!==null&&v!==''))};
+   next.symbol=symbol;next.date=date;next.series=String(next.series??'').trim().toUpperCase();
+   for(const field of ['open','close','high','low','volume'] as const){const n=toNum(next[field]);if(n!==undefined)next[field]=n;}
+   merged.set(key,next);
+  });
+  const mergedRows=Array.from(merged.values());
+  const eqRows=mergedRows.filter(r=>String(r.series||'').toUpperCase()==='EQ');
+  const validRows=eqRows.filter(r=>['close','high','low','volume'].every(k=>typeof r[k]==='number'&&Number.isFinite(r[k] as number))&&Number(r.close)>0&&Number(r.high)>=Number(r.low));
+  const normalized=validRows as unknown as Row[];
+  const grouped=new Map<string,Row[]>();normalized.forEach(r=>{const list=grouped.get(r.symbol)||[];list.push(r);grouped.set(r.symbol,list);});
+  const eligible20=Array.from(grouped.values()).filter(h=>h.length>=20);
+  const priceRange=eligible20.filter(h=>{const latest=h.slice().sort((x,y)=>x.date.localeCompare(y.date)).at(-1);return !!latest&&latest.close>=10&&latest.close<=50;}).length;
+  setDiagnostics({fetched:sourceRows.length,merged:mergedRows.length,eq:eqRows.length,valid:validRows.length,symbols20:eligible20.length,priceRange});
+  setRows(normalized.sort((x,y)=>x.date.localeCompare(y.date)));setUpdated(new Date().toLocaleString('mr-IN'));
  }catch(e){setError(e instanceof Error?e.message:'जतन केलेला बाजार डेटा वाचता आला नाही.');}finally{setLoading(false);}};
  useEffect(()=>{void refresh();},[]);
  const picks=useMemo(()=>{
@@ -48,6 +72,7 @@ export const TechnicalWealthBuilderView:React.FC=()=>{
    <button onClick={()=>void refresh()} disabled={loading} className="inline-flex items-center gap-2 rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-xs font-semibold text-slate-200 disabled:opacity-50"><RefreshCw className={`h-4 w-4 ${loading?'animate-spin':''}`}/> डेटा पुन्हा वाचा</button></div>
   <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">{[['STRONG',picks.filter(x=>x.status==='STRONG').length],['WATCH',picks.filter(x=>x.status==='WATCH').length],['WAIT',picks.filter(x=>x.status==='WAIT').length],['एकूण शेअर्स',picks.length]].map(([label,value])=><div key={String(label)} className="rounded-xl border border-white/10 bg-[#0b1421] p-3"><p className="text-xs text-slate-400">{label}</p><p className="mt-1 text-2xl font-black text-white">{value}</p></div>)}</div>
   <div className="rounded-xl border border-sky-300/15 bg-[#0b1421] p-4"><div className="flex items-center gap-2 text-sm font-bold text-white"><Info className="h-4 w-4 text-sky-300"/> स्कॅनरचे निकष</div><p className="mt-2 text-xs leading-5 text-slate-400">शेअर किंमत ₹१०–₹५०; Price Action मध्ये Higher High–Higher Low, मागील २० सत्रांचा Resistance breakout, Bullish Engulfing / Hammer / Pin Bar आणि मागील ३ दिवसांचे सरासरी Volume विरुद्ध आधीचे १० दिवस. किमान २० ट्रेडिंग सत्रांचा जतन केलेला डेटा आवश्यक. SMA, RSI किंवा MACD वापरले जात नाहीत. हा प्राथमिक तांत्रिक अभ्यास आहे; खरेदीची शिफारस नाही.</p><p className="mt-1 text-[11px] text-slate-500">डेटा अपडेट: {updated||'—'} · उपलब्ध जतन केलेल्या NSE Bhavcopy वर आधारित; थेट बाजारभाव नाही.</p></div>
+  <div className="rounded-xl border border-white/10 bg-[#0b1421] p-4"><p className="text-xs font-bold text-slate-300">डेटा तपासणी</p><div className="mt-2 grid grid-cols-2 gap-2 text-xs sm:grid-cols-3"><p className="text-slate-400">Fetch rows: <span className="text-white">{diagnostics.fetched.toLocaleString('en-IN')}</span></p><p className="text-slate-400">Merged rows: <span className="text-white">{diagnostics.merged.toLocaleString('en-IN')}</span></p><p className="text-slate-400">EQ rows: <span className="text-white">{diagnostics.eq.toLocaleString('en-IN')}</span></p><p className="text-slate-400">Valid OHLCV: <span className="text-white">{diagnostics.valid.toLocaleString('en-IN')}</span></p><p className="text-slate-400">20+ session symbols: <span className="text-white">{diagnostics.symbols20.toLocaleString('en-IN')}</span></p><p className="text-slate-400">₹10–₹50 symbols: <span className="text-white">{diagnostics.priceRange.toLocaleString('en-IN')}</span></p></div></div>
   <div className="flex items-center gap-2 rounded-lg border border-white/10 bg-[#0b1421] px-3"><Search className="h-4 w-4 text-slate-400"/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="शेअरचे नाव शोधा..." className="w-full bg-transparent py-3 text-sm text-white outline-none"/></div>
   {error&&<p className="rounded-lg border border-rose-400/20 bg-rose-400/5 p-3 text-sm text-rose-300">{error}</p>}
   {loading?<p className="py-8 text-center text-sm text-slate-400">जतन केलेला डेटा तपासत आहे...</p>:visible.length===0?<p className="py-8 text-center text-sm text-slate-400">₹१०–₹५० किंमत आणि किमान २० सत्रांचा इतिहास असलेला पात्र शेअर सापडला नाही. उपलब्ध Bhavcopy इतिहास तपासा.</p>:
