@@ -9,9 +9,11 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 
   // Keep the timeout active until the complete response body has been read.
   // fetch() alone only waits for headers; large D1 JSON responses can stall later.
-  for (let attempt = 0; attempt < 3; attempt++) {
+  const isRead = !init.method || init.method.toUpperCase() === 'GET';
+  const maxAttempts = isRead ? 2 : 3;
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 20000);
+    const timeout = setTimeout(() => controller.abort(), 45000);
     try {
       response = await fetch(`${API_URL}${path}`, {
         ...init,
@@ -24,11 +26,13 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     } catch (error) {
       lastError = error;
       if (error instanceof Error && error.name === 'AbortError') {
-        throw new Error(`Cloud request timed out after 20 seconds while reading ${path}. Check connection or unlock session and retry.`);
+        if (!isRead || attempt + 1 >= maxAttempts) {
+          throw new Error(`Cloud request timed out after 45 seconds while reading ${path}. Check connection or unlock session and retry.`);
+        }
       }
       response = undefined;
       body = undefined;
-      if (attempt < 2) await new Promise(resolve => setTimeout(resolve, 400 * (attempt + 1)));
+      if (attempt + 1 < maxAttempts) await new Promise(resolve => setTimeout(resolve, 500 * (attempt + 1)));
     } finally {
       clearTimeout(timeout);
     }
@@ -87,8 +91,8 @@ export const loadScannerData = async <T,>(scanner: string): Promise<T | null> =>
     const offsets: number[] = [];
     const totalChunks = Number(first.totalChunks || 0);
     for (let offset = first.nextOffset ?? -1; offset >= 0 && offset < totalChunks; offset += 3) offsets.push(offset);
-    for (let index = 0; index < offsets.length; index += 3) {
-      const pages = await Promise.all(offsets.slice(index, index + 3).map(offset =>
+    for (let index = 0; index < offsets.length; index += 2) {
+      const pages = await Promise.all(offsets.slice(index, index + 2).map(offset =>
         request<{ data: unknown[] | null }>(basePath + String(offset))
       ));
       for (const page of pages) if (Array.isArray(page.data)) rows.push(...page.data);
