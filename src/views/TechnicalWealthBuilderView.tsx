@@ -4,7 +4,7 @@ import { backfillTechnicalWealthBatch, loadScannerData } from '../services/cloud
 
 type Row = { date:string; symbol:string; series:string; close:number; high:number; low:number; open?:number; volume:number };
 type Diagnostics = { fetched:number; merged:number; eq:number; valid:number; symbols20:number; priceRange:number };
-type Pick = { symbol:string; price:number; volumeRatio:number; avgTurnover:number; score:number; status:'STRONG'|'WATCH'|'WAIT'; reason:string; pattern:string; structure:boolean; breakout:boolean };
+type Pick = { symbol:string; price:number; priceDate:string; volumeRatio:number; avgTurnover:number; score:number; status:'STRONG'|'WATCH'|'WAIT'; reason:string; pattern:string; structure:boolean; breakout:boolean };
 const avg=(v:number[])=>v.length?v.reduce((a,b)=>a+b,0)/v.length:0;
 const toNum=(v:unknown):number|undefined=>{if(v===null||v===undefined||v==='')return undefined;const n=Number(v);return Number.isFinite(n)?n:undefined;}
 const toWeeklyCandles=(daily:Row[]):Row[]=>{
@@ -84,12 +84,13 @@ export const TechnicalWealthBuilderView:React.FC=()=>{
    const score=(structure?30:0)+(breakout?30:0)+(patternOk?20:0)+(volumeConfirm?20:0);
    const status:Pick['status']=score>=70?'STRONG':score>=40?'WATCH':'WAIT';
    const reason=[structure?'Higher High + Higher Low दिसत आहेत':'Higher High–Higher Low रचना स्पष्ट नाही',breakout?'मागील २० आठवड्यांचा Resistance breakout':'२० आठवड्यांचा Resistance अजून पार नाही',patternOk?'Bullish '+(bullishEngulfing?'Engulfing':'Hammer / Pin Bar'):'ठळक bullish candle pattern नाही',volumeConfirm?'Volume सरासरीपेक्षा वाढले':'Volume confirmation नाही'].join(' · ');
-   out.push({symbol,price:latest,volumeRatio,avgTurnover,score,status,reason,pattern,structure,breakout});
+   out.push({symbol,price:latest,priceDate:latestBar.date,volumeRatio,avgTurnover,score,status,reason,pattern,structure,breakout});
   });
   const rank={STRONG:0,WATCH:1,WAIT:2};return out.sort((a,b)=>rank[a.status]-rank[b.status]||b.score-a.score);
  },[rows]);
  const visible=picks.filter(p=>p.symbol.toUpperCase().includes(query.trim().toUpperCase()));
  const money=(n:number)=>'₹'+n.toLocaleString('en-IN',{maximumFractionDigits:2});
+ const formatPriceDate=(date:string)=>{const d=new Date(date+'T00:00:00');return Number.isFinite(d.getTime())?d.toLocaleDateString('mr-IN',{day:'2-digit',month:'short',year:'numeric'}):date;};
  return <div className="mx-auto max-w-7xl space-y-5">
   <div className="flex flex-wrap items-start justify-between gap-3"><div><div className="flex items-center gap-2"><Activity className="h-5 w-5 text-emerald-300"/><h1 className="text-xl font-black text-white">Technical Wealth Builder</h1></div><p className="mt-1 text-sm text-slate-400">₹१०–₹५० किंमत श्रेणीतील NSE EQ शेअर्स · Price Action + Volume.</p></div>
    <button onClick={()=>void runYearBackfill()} disabled={backfilling||loading} className="inline-flex items-center gap-2 rounded-lg border border-emerald-300/20 bg-emerald-300/10 px-3 py-2 text-xs font-semibold text-emerald-100 disabled:opacity-50">{backfilling?"पूर्ण वर्षाचा डेटा आणत आहे...":"डेटा पुढे सुरू करा"}</button><button onClick={()=>void refresh()} disabled={loading||backfilling} className="inline-flex items-center gap-2 rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-xs font-semibold text-slate-200 disabled:opacity-50"><RefreshCw className={`h-4 w-4 ${loading?'animate-spin':''}`}/> डेटा पुन्हा वाचा</button></div>
@@ -99,7 +100,7 @@ export const TechnicalWealthBuilderView:React.FC=()=>{
   <div className="flex items-center gap-2 rounded-lg border border-white/10 bg-[#0b1421] px-3"><Search className="h-4 w-4 text-slate-400"/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="शेअरचे नाव शोधा..." className="w-full bg-transparent py-3 text-sm text-white outline-none"/></div>
   {backfillMessage&&<p className="rounded-lg border border-emerald-300/15 bg-emerald-300/5 p-3 text-xs text-emerald-200">{backfillMessage}</p>}{error&&<p className="rounded-lg border border-rose-400/20 bg-rose-400/5 p-3 text-sm text-rose-300">{error}</p>}
   {loading?<p className="py-8 text-center text-sm text-slate-400">जतन केलेला डेटा तपासत आहे...</p>:visible.length===0?<p className="py-8 text-center text-sm text-slate-400">₹१०–₹५० किंमत आणि किमान २० आठवड्यांचा इतिहास असलेला पात्र शेअर सापडला नाही. उपलब्ध Bhavcopy इतिहास तपासा.</p>:
-   <div className="space-y-3">{visible.map(p=><div key={p.symbol} className="rounded-xl border border-white/10 bg-[#0b1421] p-4"><div className="flex flex-wrap items-center justify-between gap-2"><div><h3 className="font-black text-white">{p.symbol}</h3><p className="text-sm text-slate-300">{money(p.price)} · Price Action गुण {p.score}/100</p></div><span className={`rounded-md border px-2 py-1 text-[10px] font-bold ${p.status==='STRONG'?'border-emerald-300/20 bg-emerald-300/10 text-emerald-200':p.status==='WATCH'?'border-amber-300/20 bg-amber-300/10 text-amber-200':'border-slate-500/20 bg-slate-500/10 text-slate-300'}`}>{p.status==='STRONG'?'मजबूत सेटअप':p.status==='WATCH'?'लक्ष ठेवा':'थांबा'}</span></div>
+   <div className="space-y-3">{visible.map(p=><div key={p.symbol} className="rounded-xl border border-white/10 bg-[#0b1421] p-4"><div className="flex flex-wrap items-center justify-between gap-2"><div><h3 className="font-black text-white">{p.symbol}</h3><p className="text-sm text-slate-300">{money(p.price)} · Price Action गुण {p.score}/100</p><p className="mt-1 text-[11px] text-slate-500">NSE Bhavcopy Close · {formatPriceDate(p.priceDate)}</p></div><span className={`rounded-md border px-2 py-1 text-[10px] font-bold ${p.status==='STRONG'?'border-emerald-300/20 bg-emerald-300/10 text-emerald-200':p.status==='WATCH'?'border-amber-300/20 bg-amber-300/10 text-amber-200':'border-slate-500/20 bg-slate-500/10 text-slate-300'}`}>{p.status==='STRONG'?'मजबूत सेटअप':p.status==='WATCH'?'लक्ष ठेवा':'थांबा'}</span></div>
     <div className="mt-3 grid grid-cols-2 gap-2 text-xs sm:grid-cols-3"><div><p className="text-slate-500">Candlestick</p><p className="text-white">{p.pattern}</p></div><div><p className="text-slate-500">Volume विरुद्ध सरासरी</p><p className="text-white">{p.volumeRatio.toFixed(2)}x</p></div><div><p className="text-slate-500">सरासरी साप्ताहिक उलाढाल</p><p className="text-white">{money(p.avgTurnover)}</p></div><div><p className="text-slate-500">Price Structure</p><p className="text-white">{p.structure?'HH + HL':'स्पष्ट नाही'}</p></div></div><p className="mt-3 text-[11px] leading-5 text-slate-400">{p.reason}</p>
    </div>)}</div>}
  </div>;
