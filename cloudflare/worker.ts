@@ -2594,7 +2594,7 @@ export default {
       }
       const updatedAt = new Date().toISOString();
 
-      if ((scanner === 'swing' || scanner === 'smart-money' || scanner === 'technical-wealth') && (payload.mode === 'replace' || payload.mode === 'merge' || payload.mode === 'replace-date' || payload.mode === 'prune')) {
+      if ((scanner === 'swing' || scanner === 'smart-money' || scanner === 'technical-wealth') && (payload.mode === 'replace' || payload.mode === 'merge' || payload.mode === 'replace-date' || payload.mode === 'prune' || payload.mode === 'delete-symbol')) {
         await env.MOTI_DB.prepare(`
           CREATE TABLE IF NOT EXISTS moti_scanner_data_chunks (
             scanner TEXT NOT NULL,
@@ -2604,6 +2604,58 @@ export default {
             PRIMARY KEY (scanner, chunk_key)
           )
         `).run();
+      }
+
+      if ((scanner === 'swing' || scanner === 'smart-money' || scanner === 'technical-wealth') && payload.mode === 'delete-symbol') {
+        const symbol = String(payload.symbol || '').trim().toUpperCase();
+        if (!/^[A-Z0-9&.-]{1,30}$/.test(symbol)) return response({ error: 'Invalid NSE symbol.' }, 400, origin);
+        const chunks = await env.MOTI_DB.prepare(
+          'SELECT chunk_key, data_json FROM moti_scanner_data_chunks WHERE scanner = ?1'
+        ).bind(scanner).all();
+        let rowsRemoved = 0;
+        for (const chunk of chunks.results || []) {
+          let rows = [];
+          try {
+            const parsed = JSON.parse(chunk.data_json || '[]');
+            if (Array.isArray(parsed)) rows = parsed;
+          } catch {
+            return response({ error: 'Existing scanner history is invalid; refusing to delete.' }, 500, origin);
+          }
+          const kept = rows.filter(item => String(item?.symbol || '').trim().toUpperCase() !== symbol);
+          rowsRemoved += rows.length - kept.length;
+          if (kept.length === rows.length) continue;
+          if (kept.length) {
+            await env.MOTI_DB.prepare(
+              'UPDATE moti_scanner_data_chunks SET data_json = ?1, updated_at = ?2 WHERE scanner = ?3 AND chunk_key = ?4'
+            ).bind(JSON.stringify(kept), updatedAt, scanner, chunk.chunk_key).run();
+          } else {
+            await env.MOTI_DB.prepare(
+              'DELETE FROM moti_scanner_data_chunks WHERE scanner = ?1 AND chunk_key = ?2'
+            ).bind(scanner, chunk.chunk_key).run();
+          }
+        }
+        const legacy = await env.MOTI_DB.prepare(
+          'SELECT data_json FROM moti_scanner_data WHERE scanner = ?1'
+        ).bind(scanner).first();
+        if (legacy?.data_json) {
+          try {
+            const parsed = JSON.parse(legacy.data_json);
+            if (Array.isArray(parsed)) {
+              const kept = parsed.filter(item => String(item?.symbol || '').trim().toUpperCase() !== symbol);
+              rowsRemoved += parsed.length - kept.length;
+              if (kept.length) {
+                await env.MOTI_DB.prepare(
+                  'UPDATE moti_scanner_data SET data_json = ?1, updated_at = ?2 WHERE scanner = ?3'
+                ).bind(JSON.stringify(kept), updatedAt, scanner).run();
+              } else {
+                await env.MOTI_DB.prepare('DELETE FROM moti_scanner_data WHERE scanner = ?1').bind(scanner).run();
+              }
+            }
+          } catch {
+            return response({ error: 'Legacy scanner history is invalid; refusing to delete.' }, 500, origin);
+          }
+        }
+        return response({ ok: true, scanner, symbol, rowsRemoved, updatedAt }, 200, origin);
       }
 
       // An empty Swing replace is the explicit Clear History action.
