@@ -12,12 +12,14 @@ const toWeeklyCandles=(daily:Row[]):Row[]=>{
  daily.forEach(r=>{
   const d=new Date(r.date+'T00:00:00Z');if(!Number.isFinite(d.getTime()))return;
   const day=(d.getUTCDay()+6)%7;d.setUTCDate(d.getUTCDate()-day);
-  const key=d.toISOString().slice(0,10);const list=weeks.get(key)||[];list.push(r);weeks.set(key,list);
+  const weekStart=d.toISOString().slice(0,10);
+  // A weekly candle must be isolated by BOTH symbol and week.
+  const key=r.symbol+'|'+weekStart;const list=weeks.get(key)||[];list.push(r);weeks.set(key,list);
  });
  return Array.from(weeks.values()).map(items=>{
   const bars=items.slice().sort((a,b)=>a.date.localeCompare(b.date));const first=bars[0],last=bars[bars.length-1];
   return {date:last.date,symbol:last.symbol,series:'EQ',open:first.open,close:last.close,high:Math.max(...bars.map(x=>x.high)),low:Math.min(...bars.map(x=>x.low)),volume:bars.reduce((sum,x)=>sum+x.volume,0)};
- }).sort((a,b)=>a.date.localeCompare(b.date));
+ }).sort((a,b)=>a.symbol.localeCompare(b.symbol)||a.date.localeCompare(b.date));
 };
 
 export const TechnicalWealthBuilderView:React.FC=()=>{
