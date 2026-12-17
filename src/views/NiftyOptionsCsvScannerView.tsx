@@ -76,7 +76,8 @@ export const NiftyOptionsCsvScannerView:React.FC=()=>{
   const strikes=Array.from(new Set(analysisRows.map(r=>r.strike))).sort((x,y)=>x-y);
   const painByStrike=strikes.map(settle=>({strike:settle,pain:analysisRows.reduce((total,r)=>total+(r.side==='CE'?Math.max(0,settle-r.strike):Math.max(0,r.strike-settle))*(r.oi||0),0)}));const pain=[...painByStrike].sort((x,y)=>x.pain-y.pain)[0];const topLevels=(list:OptionRow[],key:'oi'|'oiChange')=>[...list].filter(r=>(r[key]||0)>0).sort((a,b)=>(b[key]||0)-(a[key]||0)).slice(0,3).map(r=>({strike:r.strike,value:r[key]||0}));
   const spot=number(appliedSpotPrice),atm=spot===undefined?undefined:strikes.reduce((best,s)=>Math.abs(s-spot)<Math.abs(best-spot)?s:best,strikes[0]||0);
-  return {painByStrike,ceLevels:topLevels(ce,'oi'),peLevels:topLevels(pe,'oi'),ceAddLevels:topLevels(ce,'oiChange'),peAddLevels:topLevels(pe,'oiChange'),ceOi:sum(ce,'oi'),peOi:sum(pe,'oi'),ceVol:sum(ce,'volume'),peVol:sum(pe,'volume'),pcr:sum(ce,'oi')?sum(pe,'oi')/sum(ce,'oi'):undefined,volPcr:sum(ce,'volume')?sum(pe,'volume')/sum(ce,'volume'):undefined,callOi:maxBy(ce,'oi'),putOi:maxBy(pe,'oi'),callAdd:maxBy(ce,'oiChange'),putAdd:maxBy(pe,'oiChange'),maxPain:pain?.strike,atm,support:maxBy(pe,'oi')?.strike,resistance:maxBy(ce,'oi')?.strike};
+  const nearSupport=spot===undefined?undefined:maxBy(pe.filter(r=>r.strike<spot&&r.strike>=spot-500),'oi');const nearResistance=spot===undefined?undefined:maxBy(ce.filter(r=>r.strike>spot&&r.strike<=spot+500),'oi');
+  return {painByStrike,ceLevels:topLevels(ce,'oi'),peLevels:topLevels(pe,'oi'),ceAddLevels:topLevels(ce,'oiChange'),peAddLevels:topLevels(pe,'oiChange'),ceOi:sum(ce,'oi'),peOi:sum(pe,'oi'),ceVol:sum(ce,'volume'),peVol:sum(pe,'volume'),pcr:sum(ce,'oi')?sum(pe,'oi')/sum(ce,'oi'):undefined,volPcr:sum(ce,'volume')?sum(pe,'volume')/sum(ce,'volume'):undefined,callOi:maxBy(ce,'oi'),putOi:maxBy(pe,'oi'),callAdd:maxBy(ce,'oiChange'),putAdd:maxBy(pe,'oiChange'),maxPain:pain?.strike,atm,support:nearSupport?.strike,resistance:nearResistance?.strike,majorSupport:maxBy(pe,'oi')?.strike,majorResistance:maxBy(ce,'oi')?.strike};
  },[analysisRows,appliedSpotPrice]);
  const tradeDecision=useMemo(()=>{
   const spot=number(appliedSpotPrice);
@@ -195,14 +196,15 @@ export const NiftyOptionsCsvScannerView:React.FC=()=>{
     <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
      <div className="rounded-xl bg-black/20 p-3"><p className="text-[11px] text-slate-400">Max Pain Strike</p><p className="mt-1 text-lg font-black text-amber-200">{fmt(analytics.maxPain)}</p></div>
      <div className="rounded-xl bg-black/20 p-3"><p className="text-[11px] text-slate-400">ATM Strike</p><p className="mt-1 text-lg font-black text-white">{fmt(analytics.atm)}</p></div>
-     <div className="rounded-xl bg-black/20 p-3"><p className="text-[11px] text-slate-400">Support · Highest PE OI</p><p className="mt-1 text-lg font-black text-emerald-300">{fmt(analytics.support)}</p></div>
-     <div className="rounded-xl bg-black/20 p-3"><p className="text-[11px] text-slate-400">Resistance · Highest CE OI</p><p className="mt-1 text-lg font-black text-rose-300">{fmt(analytics.resistance)}</p></div>
+     <div className="rounded-xl bg-black/20 p-3"><p className="text-[11px] text-slate-400">Near Support · within 500 pts</p><p className="mt-1 text-lg font-black text-emerald-300">{fmt(analytics.support)}</p></div>
+     <div className="rounded-xl bg-black/20 p-3"><p className="text-[11px] text-slate-400">Near Resistance · within 500 pts</p><p className="mt-1 text-lg font-black text-rose-300">{fmt(analytics.resistance)}</p></div>
     </div>
     <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
      <div className="rounded-xl bg-black/20 p-3"><p className="text-xs font-bold text-rose-200">Call-side concentration</p><p className="mt-2 text-sm text-white">Highest CE OI: <b>{fmt(analytics.callOi?.strike)}</b> · {fmt(analytics.callOi?.oi)}</p><p className="mt-1 text-xs text-slate-400">Highest CE OI addition: {fmt(analytics.callAdd?.strike)} · {fmt(analytics.callAdd?.oiChange)}</p></div>
      <div className="rounded-xl bg-black/20 p-3"><p className="text-xs font-bold text-emerald-200">Put-side concentration</p><p className="mt-2 text-sm text-white">Highest PE OI: <b>{fmt(analytics.putOi?.strike)}</b> · {fmt(analytics.putOi?.oi)}</p><p className="mt-1 text-xs text-slate-400">Highest PE OI addition: {fmt(analytics.putAdd?.strike)} · {fmt(analytics.putAdd?.oiChange)}</p></div>
     </div>
-    <p className="mt-3 text-[10px] leading-relaxed text-slate-500">Max Pain uploaded OI वरून theoretical calculation आहे. Support/Resistance highest OI strikes वर आधारित indicative levels आहेत. हा live market feed नाही.</p>
+    <p className="mt-2 text-[10px] text-slate-500">Near levels साठी Spot च्या ±500 points मधील strikes वापरले आहेत. Major OI concentration स्वतंत्रपणे खाली दाखवले आहे.</p>
+   <p className="mt-3 text-[10px] leading-relaxed text-slate-500">Max Pain uploaded OI वरून theoretical calculation आहे. Support/Resistance highest OI strikes वर आधारित indicative levels आहेत. हा live market feed नाही.</p>
    </section>
    <section className="rounded-2xl border border-violet-300/20 bg-gradient-to-br from-[#17152c] to-[#0b1421] p-4 sm:p-5">
     <div className="flex flex-wrap items-center justify-between gap-2"><div><p className="text-[11px] font-bold tracking-[.18em] text-violet-200">MOTI · EOD TRADE DECISION ENGINE</p><h2 className="mt-1 text-lg font-black text-white">Market Bias & Confirmation</h2></div><span className={"rounded-lg bg-black/25 px-3 py-2 text-sm font-black "+tradeDecision.tone}>{tradeDecision.label}</span></div>
