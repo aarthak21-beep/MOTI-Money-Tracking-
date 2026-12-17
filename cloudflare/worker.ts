@@ -486,64 +486,7 @@ async function runWeeklyNseImportAttempt(env, options = {}) {
   }
   // A batch containing only weekends or NSE holidays is a successful no-op. Return its skipped dates so the caller can advance the resume cursor.
 
-  // Never run retention cleanup when the NSE fetch/parse was partial or no trading day was imported.
-  // This prevents an empty/failed Cron run from deriving an invalid cutoff date and
-  // prevents a partial NSE response from pruning valid historical chunks.
-  if (!options.skipRetention && summary.datesImported.length > 0 && summary.errors.length === 0) {
-  // Retain six weeks of history for every EQ symbol, independent of price.
-  // Smart Money may apply its own display-price filter, but source storage must
-  // preserve the full NSE EQ universe for Swing and Penny Stock scanners.
-  const latestImportedDate = summary.datesImported.slice().sort().pop();
-  const cutoffDate = new Date(latestImportedDate + 'T00:00:00Z');
-  cutoffDate.setUTCDate(cutoffDate.getUTCDate() - 42);
-  const retentionCutoff = cutoffDate.toISOString().slice(0, 10);
-  for (const scanner of ['swing', 'smart-money']) {
-    const recentChunkKeys = await runNseD1Operation(scanner + ' list retention dates', () => env.MOTI_DB.prepare(
-      'SELECT chunk_key FROM moti_scanner_data_chunks WHERE scanner = ?1 AND chunk_key >= ?2 AND chunk_key <= ?3 ORDER BY chunk_key'
-    ).bind(scanner, retentionCutoff, latestImportedDate).all());
-    const latestChunk = await runNseD1Operation(scanner + ' read latest ' + latestImportedDate, () => env.MOTI_DB.prepare(
-      'SELECT data_json FROM moti_scanner_data_chunks WHERE scanner = ?1 AND chunk_key = ?2'
-    ).bind(scanner, latestImportedDate).first());
-    if (!latestChunk?.data_json) continue;
-    let latestRows;
-    try { latestRows = JSON.parse(latestChunk.data_json); } catch { throw new Error(scanner + ' latest imported chunk is invalid; retention cleanup cancelled.'); }
-    const eligibleSymbols = new Set((Array.isArray(latestRows) ? latestRows : [])
-      .filter(row => String(row.series || '').toUpperCase() === 'EQ')
-      .map(row => String(row.symbol || '').toUpperCase()).filter(Boolean));
-    if (!eligibleSymbols.size) {
-      summary.retentionSkipped = summary.retentionSkipped || [];
-      summary.retentionSkipped.push(scanner + ': no EQ stocks in ₹1,000–₹2,900 on ' + latestImportedDate + '; existing history preserved.');
-      continue;
-    }
-    const retainedDates = [];
-    for (const chunkRef of (recentChunkKeys.results || [])) {
-      const chunk = await runNseD1Operation(scanner + ' read retention chunk ' + chunkRef.chunk_key, () => env.MOTI_DB.prepare(
-        'SELECT data_json FROM moti_scanner_data_chunks WHERE scanner = ?1 AND chunk_key = ?2'
-      ).bind(scanner, chunkRef.chunk_key).first());
-      if (!chunk?.data_json) continue;
-      let chunkRows;
-      try { chunkRows = JSON.parse(chunk.data_json); } catch { throw new Error(scanner + ' chunk ' + chunkRef.chunk_key + ' is invalid; retention cleanup cancelled.'); }
-      const filtered = (Array.isArray(chunkRows) ? chunkRows : []).filter(row =>
-        String(row.series || '').toUpperCase() === 'EQ' && eligibleSymbols.has(String(row.symbol || '').toUpperCase())
-      );
-      if (!filtered.length) {
-        await runNseD1Operation(scanner + ' delete empty retention chunk ' + chunkRef.chunk_key, () => env.MOTI_DB.prepare('DELETE FROM moti_scanner_data_chunks WHERE scanner = ?1 AND chunk_key = ?2').bind(scanner, chunkRef.chunk_key).run());
-        continue;
-      }
-      const json = JSON.stringify(filtered);
-      await runNseD1Operation(scanner + ' update retention chunk ' + chunkRef.chunk_key, () => env.MOTI_DB.prepare(
-        'UPDATE moti_scanner_data_chunks SET data_json = ?3, updated_at = ?4 WHERE scanner = ?1 AND chunk_key = ?2'
-      ).bind(scanner, chunkRef.chunk_key, json, updatedAt).run());
-      retainedDates.push(chunkRef.chunk_key);
-    }
-    await runNseD1Operation(scanner + ' prune outside retention window', () => env.MOTI_DB.prepare(
-      'DELETE FROM moti_scanner_data_chunks WHERE scanner = ?1 AND (chunk_key < ?2 OR chunk_key > ?3)'
-    ).bind(scanner, retentionCutoff, latestImportedDate).run());
-    await runNseD1Operation(scanner + ' clear legacy scanner row', () => env.MOTI_DB.prepare('DELETE FROM moti_scanner_data WHERE scanner = ?1').bind(scanner).run());
-    summary.retention = summary.retention || {};
-    summary.retention[scanner] = { eligibleSymbols: eligibleSymbols.size, retainedDates: retainedDates.length, cutoff: retentionCutoff, latestDate: latestImportedDate };
-  }
-  }
+  // Historical NSE chunks are retained; imports must never prune the user's saved history.
   await runNseD1Operation('create import log table', () => env.MOTI_DB.prepare(`CREATE TABLE IF NOT EXISTS moti_nse_weekly_import_log (
     id INTEGER PRIMARY KEY AUTOINCREMENT, ran_at TEXT NOT NULL, summary_json TEXT NOT NULL
   )`).run());
