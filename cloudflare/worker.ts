@@ -756,6 +756,24 @@ export default {
         }
         return;
       }
+      try {
+        // Saturday 07:30 IST imports NSE Bhavcopy.
+        await runWeeklyNseImport(env);
+      } catch (error) {
+        try {
+          await env.MOTI_DB.prepare('CREATE TABLE IF NOT EXISTS moti_nse_weekly_import_log (id INTEGER PRIMARY KEY AUTOINCREMENT, ran_at TEXT NOT NULL, summary_json TEXT NOT NULL)').run();
+          await env.MOTI_DB.prepare('INSERT INTO moti_nse_weekly_import_log (ran_at, summary_json) VALUES (?1, ?2)').bind(new Date().toISOString(), JSON.stringify({ errors: [String(error?.message || error)], datesImported: [], rowsImported: 0 })).run();
+        } catch (logError) { console.error('NSE weekly import status logging failed:', logError); }
+        console.error('NSE weekly import failed:', error);
+      }
+    })());
+  },
+  async fetch(request, env) {
+    const url = new URL(request.url);
+    const requestOrigin = request.headers.get('Origin') || '';
+    const origin = requestOrigin && isAllowedOrigin(requestOrigin, env) ? requestOrigin : 'https://moti-money-tracking.pages.dev';
+
+    if (request.method === 'OPTIONS') {
       if (requestOrigin && !isAllowedOrigin(requestOrigin, env)) return new Response(null, { status: 403 });
       return new Response(null, {
         status: 204,
