@@ -133,7 +133,7 @@ export const UniversalBreakoutScannerView:React.FC=()=>{
    const monthlyTrend=recentMonths.length===3&&priorMonths.length===3&&Math.max(...recentMonths.map(x=>x.high))>Math.max(...priorMonths.map(x=>x.high))&&Math.min(...recentMonths.map(x=>x.low))>Math.min(...priorMonths.map(x=>x.low));
    const monthlyResistance=Math.max(...months.slice(-7,-1).map(x=>x.high));
    const monthlyBreakout=months.at(-1)!.close>monthlyResistance;
-   const score=(structure?20:0)+(breakout?15:0)+(anyDailyBreakout?10:0)+(patternOk?10:0)+(volumeConfirm?15:0)+(monthlyBreakout?20:0)+(monthlyTrend?10:0);
+   const score=(structure?20:0)+(breakout?15:0)+(allDailyBreakouts?10:0)+(patternOk?10:0)+(volumeConfirm?15:0)+(monthlyBreakout?20:0)+(monthlyTrend?10:0);
    const status:Pick['status']=score>=75?'STRONG':score>=55?'WATCH':'WAIT';
    const dailyBreakoutText=dailyBreakouts.map(item=>item.breakout?`${item.days}D Breakout`:item.enough?`${item.days}D नाही`:`${item.days}D डेटा अपुरा`).join(' / ');
    const reason=[dailyBreakoutText,monthlyBreakout?'६ महिन्यांचा Monthly resistance breakout':'Monthly resistance breakout नाही',monthlyTrend?'Monthly Higher High + Higher Low':'Monthly trend अजून पुष्टी नाही',structure?'Weekly Higher High + Higher Low':'Weekly रचना स्पष्ट नाही',breakout?'२० आठवड्यांचा Weekly breakout':'२० आठवड्यांचा breakout नाही',patternOk?'Bullish '+(bullishEngulfing?'Engulfing':'Hammer / Pin Bar'):'Qualifying bullish pattern नाही',volumeConfirm?'Weekly volume confirmation':'Volume confirmation नाही'].join(' · ');
