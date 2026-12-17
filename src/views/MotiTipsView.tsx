@@ -53,7 +53,7 @@ export const MotiTipsView: React.FC = () => {
         const symbol = String(item.symbol || '').trim().toUpperCase();
         const date = String(item.date || '').trim();
         const close = num(item.close);
-        if (!symbol || !/^\\d{4}-\\d{2}-\\d{2}$/.test(date) || close === undefined || !isEquity(item)) return;
+        if (!symbol || !/^\d{4}-\d{2}-\d{2}$/.test(date) || close === undefined || !isEquity(item)) return;
         const key = symbol + '|' + date;
         const existing = merged.get(key);
         const source = names[index];
