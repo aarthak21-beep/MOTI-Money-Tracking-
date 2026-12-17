@@ -222,7 +222,7 @@ export const MotiTipsView: React.FC = () => {
       await Promise.all([deleteScannerSymbol('swing', symbol), deleteScannerSymbol('smart-money', symbol)]);
       setRows(old => old.filter(row => row.symbol !== symbol));
       setWatchlist(old => old.filter(item => item !== symbol));
-      setMessage(symbol + ' चा Swing Scanner आणि Smart Money मधील संपूर्ण इतिहास delete केला.');
+      setErrors(old => old.filter(item => !item.startsWith(symbol + ' delete अयशस्वी:')));
     } catch (error) {
       setErrors(old => [...old, symbol + ' delete अयशस्वी: ' + (error instanceof Error ? error.message : String(error))]);
     } finally {
