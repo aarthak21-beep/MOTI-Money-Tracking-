@@ -42,6 +42,11 @@ function parse(text:string):OptionRow[]{
   }
  }
  if(!rows.length) throw new Error('CSV मधून CE/PE option rows वाचता आले नाहीत. NSE Option Chain CSV वापरा.');
+ const ceRows=rows.filter(r=>r.side==='CE'),peRows=rows.filter(r=>r.side==='PE');
+ if(!ceRows.length||!peRows.length) throw new Error('CSV मध्ये CE आणि PE दोन्ही बाजूंचा डेटा आवश्यक आहे. योग्य NIFTY Option Chain CSV निवडा.');
+ if(!ceRows.some(r=>r.oi!==undefined)||!peRows.some(r=>r.oi!==undefined)) throw new Error('CSV मधील CE/PE Open Interest columns योग्यरीत्या वाचता आले नाहीत. Upload थांबवला आहे.');
+ const seen=new Set<string>();
+ for(const row of rows){const key=row.strike+'|'+row.side;if(seen.has(key))throw new Error('CSV मध्ये '+row.side+' '+row.strike+' हा strike एकापेक्षा जास्त वेळा आहे. Duplicate rows तपासा.');seen.add(key);}
  return rows.sort((a,b)=>a.strike-b.strike||(a.side=== 'CE'?-1:1));
 }
 
@@ -59,7 +64,7 @@ function expiryTime(value?:string):number {
 export const NiftyOptionsCsvScannerView:React.FC=()=>{
  const [rows,setRows]=useState<OptionRow[]>([]);const [history,setHistory]=useState<CsvSnapshot[]>([]);const [historyLoading,setHistoryLoading]=useState(true);const [fileName,setFileName]=useState('');const [error,setError]=useState('');const [side,setSide]=useState<'ALL'|Side>('ALL');const [query,setQuery]=useState('');const [expiry,setExpiry]=useState('');const [spotPrice,setSpotPrice]=useState('');const [appliedSpotPrice,setAppliedSpotPrice]=useState('');const [snapshotDate,setSnapshotDate]=useState(indiaDate());
  useEffect(()=>{let active=true;(async()=>{try{let saved=await loadScannerData<CsvSnapshot[]>('nifty-options-csv')||[];if(!saved.length){try{const legacy=JSON.parse(localStorage.getItem('moti-nifty-options-csv-history-v1')||'[]') as CsvSnapshot[];if(Array.isArray(legacy)&&legacy.length){await saveScannerData('nifty-options-csv',legacy);saved=legacy;localStorage.removeItem('moti-nifty-options-csv-history-v1');}}catch{/* legacy browser data remains untouched unless cloud migration succeeds */}}if(!active)return;setHistory(saved);const latest=[...saved].sort((a,b)=>a.date.localeCompare(b.date)||a.uploadedAt.localeCompare(b.uploadedAt)).at(-1);if(latest){setRows((latest.rows||[]).map(r=>({...r,expiry:latest.expiry||r.expiry})));setFileName(latest.fileName||'');setExpiry(latest.expiry==='Unknown'?'':latest.expiry);setSpotPrice(latest.spotPrice||'');setAppliedSpotPrice(latest.spotPrice||'');}}catch(e){if(active)setError('D1 history load failed: '+(e instanceof Error?e.message:'Cloud storage error'));}finally{if(active)setHistoryLoading(false);}})();return()=>{active=false;};},[]);
- const onFile=async(file?:File)=>{if(!file)return;if(historyLoading){setError('D1 history load पूर्ण होईपर्यंत थांबा आणि CSV पुन्हा upload करा.');return;}const chosenSpot=spotPrice.trim();const numericSpot=number(chosenSpot);if(numericSpot===undefined||numericSpot<=0){setError('CSV upload करण्यापूर्वी वैध NIFTY Spot Price (0 पेक्षा जास्त) टाका.');return;}if(!snapshotDate){setError('CSV मधील डेटाची तारीख निवडा.');return;}setError('');try{const csvText=await file.text();const parsed=parse(csvText);const match=file.name.match(/(\d{1,2}[-_ ](?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[-_ ]\d{4})/i);const filenameExpiry=match?.[1]?.replace(/[_ ]/g,'-');const savedExpiry=filenameExpiry||parsed.find(r=>r.expiry?.trim())?.expiry?.trim()||'Unknown';const finalRows=parsed.map(r=>({...r,expiry:savedExpiry==='Unknown'?(r.expiry||undefined):savedExpiry}));setRows(finalRows);setExpiry(savedExpiry==='Unknown'?'':savedExpiry);setFileName(file.name);setSpotPrice(chosenSpot);setAppliedSpotPrice(chosenSpot);const uploadedAt=new Date().toISOString();const snapshot:CsvSnapshot={id:uploadedAt+'-'+file.name+'-'+snapshotDate,date:snapshotDate,uploadedAt,fileName:file.name,expiry:savedExpiry,spotPrice:chosenSpot,rows:finalRows};const next=[...history.filter(item=>item.id!==snapshot.id),snapshot].sort((a,b)=>a.date.localeCompare(b.date)||a.uploadedAt.localeCompare(b.uploadedAt));await saveScannerData('nifty-options-csv',next);setHistory(next);setExpiry(savedExpiry==='Unknown'?'':savedExpiry);}catch(e){setError(e instanceof Error?e.message:'CSV parse किंवा D1 save अयशस्वी.');}};
+ const onFile=async(file?:File)=>{if(!file)return;if(historyLoading){setError('D1 history load पूर्ण होईपर्यंत थांबा आणि CSV पुन्हा upload करा.');return;}const chosenSpot=spotPrice.trim();const numericSpot=number(chosenSpot);if(numericSpot===undefined||numericSpot<=0){setError('CSV upload करण्यापूर्वी वैध NIFTY Spot Price (0 पेक्षा जास्त) टाका.');return;}if(!snapshotDate){setError('CSV मधील डेटाची तारीख निवडा.');return;}setError('');try{const csvText=await file.text();const parsed=parse(csvText);const match=file.name.match(/(\d{1,2}[-_ ](?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[-_ ]\d{4})/i);const filenameExpiry=match?.[1]?.replace(/[_ ]/g,'-');const savedExpiry=filenameExpiry||parsed.find(r=>r.expiry?.trim())?.expiry?.trim()||'Unknown';const duplicate=history.find(item=>item.date===snapshotDate&&item.expiry===savedExpiry&&item.fileName===file.name);if(duplicate&&!window.confirm('या Date + Expiry + File Name ची snapshot आधीपासून आहे.\nDate: '+snapshotDate+'\nExpiry: '+savedExpiry+'\nFile: '+file.name+'\nतरीही स्वतंत्र नवीन snapshot save करायची का?'))return;const finalRows=parsed.map(r=>({...r,expiry:savedExpiry==='Unknown'?(r.expiry||undefined):savedExpiry}));setRows(finalRows);setExpiry(savedExpiry==='Unknown'?'':savedExpiry);setFileName(file.name);setSpotPrice(chosenSpot);setAppliedSpotPrice(chosenSpot);const uploadedAt=new Date().toISOString();const snapshot:CsvSnapshot={id:uploadedAt+'-'+file.name+'-'+snapshotDate,date:snapshotDate,uploadedAt,fileName:file.name,expiry:savedExpiry,spotPrice:chosenSpot,rows:finalRows};const next=[...history.filter(item=>item.id!==snapshot.id),snapshot].sort((a,b)=>a.date.localeCompare(b.date)||a.uploadedAt.localeCompare(b.uploadedAt));await saveScannerData('nifty-options-csv',next);setHistory(next);setExpiry(savedExpiry==='Unknown'?'':savedExpiry);}catch(e){setError(e instanceof Error?e.message:'CSV parse किंवा D1 save अयशस्वी.');}};
  const deleteSnapshot=async(id:string)=>{const target=history.find(s=>s.id===id);if(!target)return;const ok=window.confirm('ही snapshot नोंद delete करायची?\nDate: '+target.date+'\nFile: '+target.fileName+'\nUpload: '+new Date(target.uploadedAt).toLocaleString('en-IN')+'\nफक्त ही एक नोंद delete होईल.');if(!ok)return;try{const next=history.filter(s=>s.id!==id);await saveScannerData('nifty-options-csv',next);setHistory(next);setError('');}catch(e){setError(e instanceof Error?e.message:'Snapshot delete अयशस्वी.');}};
  const todayIndia=indiaDate();
  const expiries=useMemo(()=>Array.from(new Set([...history.map(s=>s.expiry?.trim()),...rows.map(r=>r.expiry?.trim())].filter((x):x is string=>!!x&&x!=='Unknown'&&Number.isFinite(expiryTime(x))&&new Date(expiryTime(x)).toISOString().slice(0,10)>=todayIndia))).sort((a,b)=>expiryTime(a)-expiryTime(b)),[history,rows,todayIndia]);
@@ -111,12 +116,14 @@ export const NiftyOptionsCsvScannerView:React.FC=()=>{
   return {supportOi:supportRow?.oi,supportAdd:supportRow?.oiChange,resistanceOi:resistanceRow?.oi,resistanceAdd:resistanceRow?.oiChange,bullish,bearish};
  },[analysisRows,analytics,appliedSpotPrice]);
  const expiryHistory=useMemo(()=>history.filter(s=>s.expiry===activeExpiry).sort((a,b)=>a.date.localeCompare(b.date)||a.uploadedAt.localeCompare(b.uploadedAt)),[history,activeExpiry]);
- const previousSnapshot=expiryHistory.length>1?expiryHistory[expiryHistory.length-2]:undefined;
- const latestSnapshot=expiryHistory.length?expiryHistory[expiryHistory.length-1]:undefined;
+ // Daily analytics use the latest upload for each market date; duplicate uploads remain visible in the full history table.
+ const expiryDailyHistory=useMemo(()=>{const byDate=new Map<string,CsvSnapshot>();for(const snapshot of expiryHistory){const current=byDate.get(snapshot.date);if(!current||current.uploadedAt.localeCompare(snapshot.uploadedAt)<0)byDate.set(snapshot.date,snapshot);}return [...byDate.values()].sort((a,b)=>a.date.localeCompare(b.date));},[expiryHistory]);
+ const previousSnapshot=expiryDailyHistory.length>1?expiryDailyHistory[expiryDailyHistory.length-2]:undefined;
+ const latestSnapshot=expiryDailyHistory.length?expiryDailyHistory[expiryDailyHistory.length-1]:undefined;
  const compareTotals=useMemo(()=>{if(!previousSnapshot||!latestSnapshot)return null;const sum=(list:OptionRow[],side:Side)=>list.filter(r=>r.side===side).reduce((n,r)=>n+(r.oi||0),0);const oldRows=filterRowsBySpot(previousSnapshot.rows,previousSnapshot.spotPrice),newRows=filterRowsBySpot(latestSnapshot.rows,latestSnapshot.spotPrice);const ceOld=sum(oldRows,'CE'),peOld=sum(oldRows,'PE'),ceNew=sum(newRows,'CE'),peNew=sum(newRows,'PE');return {ceDelta:ceNew-ceOld,peDelta:peNew-peOld};},[previousSnapshot,latestSnapshot]);
- const historyTrend=useMemo(()=>expiryHistory.map(s=>{const scoped=filterRowsBySpot(s.rows,s.spotPrice),ce=scoped.filter(r=>r.side==='CE').reduce((n,r)=>n+(r.oi||0),0),pe=scoped.filter(r=>r.side==='PE').reduce((n,r)=>n+(r.oi||0),0);return {date:s.date,ce,pe,pcr:ce?pe/ce:0};}),[expiryHistory]);
- const expiryDailyMetrics=useMemo(()=>expiryHistory.map((snapshot,index)=>{
-  const previous=expiryHistory[index-1];
+ const historyTrend=useMemo(()=>expiryDailyHistory.map(s=>{const scoped=filterRowsBySpot(s.rows,s.spotPrice),ce=scoped.filter(r=>r.side==='CE').reduce((n,r)=>n+(r.oi||0),0),pe=scoped.filter(r=>r.side==='PE').reduce((n,r)=>n+(r.oi||0),0);return {date:s.date,ce,pe,pcr:ce?pe/ce:0};}),[expiryDailyHistory]);
+ const expiryDailyMetrics=useMemo(()=>expiryHistory.map(snapshot=>{
+  const previous=expiryDailyHistory.filter(s=>s.date<snapshot.date).at(-1);
   const scopedRows=filterRowsBySpot(snapshot.rows,snapshot.spotPrice);
   const ce=scopedRows.filter(r=>r.side==='CE'),pe=scopedRows.filter(r=>r.side==='PE');
   const sum=(list:OptionRow[],key:'oi'|'oiChange'|'volume')=>list.reduce((n,r)=>n+(r[key]||0),0);
@@ -139,9 +146,9 @@ export const NiftyOptionsCsvScannerView:React.FC=()=>{
   if(volumePcr!==undefined){if(volumePcr>=1.1)score++;else if(volumePcr<=0.9)score--;}
   if(spot!==undefined&&pain!==undefined){if(spot>pain)score++;else if(spot<pain)score--;}
   return {id:snapshot.id,date:snapshot.date,uploadedAt:snapshot.uploadedAt,ceOi,peOi,ceAdd,peAdd,ceVol,peVol,pcr,volumePcr,ceIv,peIv,ceLtp,peLtp,ceIvChange:ceIv!==undefined&&ceIvPrev!==undefined?ceIv-ceIvPrev:undefined,peIvChange:peIv!==undefined&&peIvPrev!==undefined?peIv-peIvPrev:undefined,ceLtpChange:ceLtp!==undefined&&ceLtpPrev!==undefined?ceLtp-ceLtpPrev:undefined,peLtpChange:peLtp!==undefined&&peLtpPrev!==undefined?peLtp-peLtpPrev:undefined,maxPain:pain,support:nearSupport,resistance:nearResistance,spot,bias:score>=3?'BULLISH':score<=-3?'BEARISH':'SIDEWAYS'};
- }),[expiryHistory]);
- const expiryStrikeMovements=useMemo(()=>expiryHistory.slice(1).flatMap((snapshot,index)=>{
-  const previous=expiryHistory[index];const oldMap=new Map(filterRowsBySpot(previous.rows,previous.spotPrice).map(r=>[r.strike+'|'+r.side,r.oi||0]));
+ }),[expiryHistory,expiryDailyHistory]);
+ const expiryStrikeMovements=useMemo(()=>expiryDailyHistory.slice(1).flatMap((snapshot,index)=>{
+  const previous=expiryDailyHistory[index];const oldMap=new Map(filterRowsBySpot(previous.rows,previous.spotPrice).map(r=>[r.strike+'|'+r.side,r.oi||0]));
   return filterRowsBySpot(snapshot.rows,snapshot.spotPrice).map(r=>{const old=oldMap.get(r.strike+'|'+r.side)||0;return {date:snapshot.date,uploadedAt:snapshot.uploadedAt,strike:r.strike,side:r.side,old,current:r.oi||0,delta:(r.oi||0)-old};});
  }).sort((a,b)=>b.uploadedAt.localeCompare(a.uploadedAt)||Math.abs(b.delta)-Math.abs(a.delta)),[expiryHistory]);
 
@@ -163,7 +170,7 @@ export const NiftyOptionsCsvScannerView:React.FC=()=>{
   }).filter((x):x is NonNullable<typeof x>=>x!==null);
   const trades=pairs.filter(x=>x.signal!=='WAIT');
   return {pairs,trades,correct:trades.filter(x=>x.correct).length,accuracy:trades.length?trades.filter(x=>x.correct).length/trades.length*100:undefined};
- },[expiryHistory]);
+ },[expiryDailyHistory]);
  const backtestAnalytics=useMemo(()=>{
   const evaluated=eodBacktest.trades;
   const accuracy=(items:typeof evaluated)=>items.length?items.filter(x=>x.correct).length/items.length*100:undefined;
