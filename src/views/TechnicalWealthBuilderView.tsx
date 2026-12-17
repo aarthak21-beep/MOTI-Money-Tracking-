@@ -76,8 +76,18 @@ export const UniversalBreakoutScannerView:React.FC=()=>{
  useEffect(()=>{void refresh();},[]);
  const picks=useMemo(()=>{
   const grouped=new Map<string,Row[]>();rows.forEach(r=>{const list=grouped.get(r.symbol)||[];list.push(r);grouped.set(r.symbol,list);});
-  const latestDaily=new Map<string,Row>();dailyRows.forEach(r=>{const prev=latestDaily.get(r.symbol);if(!prev||r.date>prev.date)latestDaily.set(r.symbol,r);});
-  const marketLatestDate=dailyRows.reduce((latest,r)=>r.date>latest?r.date:latest,'');
+  // Build reusable indexes once. Avoid rescanning the full 700k+ daily rows
+  // separately for every symbol (the previous O(symbols × rows) hot path).
+  const latestDaily=new Map<string,Row>();
+  const dailyBySymbol=new Map<string,Row[]>();
+  const marketSessions=new Set<string>();
+  dailyRows.forEach(r=>{
+   const prev=latestDaily.get(r.symbol);if(!prev||r.date>prev.date)latestDaily.set(r.symbol,r);
+   const list=dailyBySymbol.get(r.symbol)||[];list.push(r);dailyBySymbol.set(r.symbol,list);
+   marketSessions.add(r.date);
+  });
+  const sortedMarketSessions=Array.from(marketSessions).sort();
+  const marketLatestDate=sortedMarketSessions.at(-1)||'';
   const marketLatestTime=marketLatestDate?new Date(marketLatestDate+'T00:00:00Z').getTime():0;
   const out:Pick[]=[];
   grouped.forEach((history,symbol)=>{const h=history.sort((a,b)=>a.date.localeCompare(b.date));if(h.length<21)return;
@@ -85,9 +95,9 @@ export const UniversalBreakoutScannerView:React.FC=()=>{
    // Match Swing Scanner's daily breakout method: latest close must exceed the
    // highest high across the immediately preceding 10/20/30 NSE sessions.
    // Require a complete row for every market session; never treat missing data as a breakout.
-   const symbolDaily=dailyRows.filter(bar=>bar.symbol===symbol).sort((a,b)=>a.date.localeCompare(b.date));
+   const symbolDaily=dailyBySymbol.get(symbol)||[];
    const symbolByDate=new Map(symbolDaily.map(bar=>[bar.date,bar]));
-   const priorMarketSessions=Array.from(new Set(dailyRows.map(bar=>bar.date))).filter(date=>date<dailyClose.date).sort();
+   const priorMarketSessions=sortedMarketSessions.filter(date=>date<dailyClose.date);
    const dailyBreakouts=[10,20,30].map(days=>{const sessionDates=priorMarketSessions.slice(-days);const sample=sessionDates.map(date=>symbolByDate.get(date)).filter((bar):bar is Row=>!!bar);const enough=sessionDates.length===days&&sample.length===days;const resistance=enough?Math.max(...sample.map(bar=>bar.high)):undefined;return {days,enough,resistance,breakout:enough&&resistance!==undefined&&dailyClose.close>resistance};});
    const allDailyBreakouts=dailyBreakouts.length===3&&dailyBreakouts.every(item=>item.enough&&item.breakout);
    // Strict shortlist rule: a symbol must break above all three prior-session resistances (10D, 20D and 30D).
@@ -116,7 +126,7 @@ export const UniversalBreakoutScannerView:React.FC=()=>{
    const volumeRatio=avg(h.slice(-3).map(x=>x.volume))/(avg(h.slice(-13,-3).map(x=>x.volume))||1);
    const volumeConfirm=volumeRatio>=1.2;
    const monthlyMap=new Map<string,Row[]>();
-   dailyRows.filter(bar=>bar.symbol===symbol).forEach(bar=>{const month=bar.date.slice(0,7);const list=monthlyMap.get(month)||[];list.push(bar);monthlyMap.set(month,list);});
+   symbolDaily.forEach(bar=>{const month=bar.date.slice(0,7);const list=monthlyMap.get(month)||[];list.push(bar);monthlyMap.set(month,list);});
    const months=[...monthlyMap.entries()].sort(([a],[b])=>a.localeCompare(b)).map(([,bars])=>bars.slice().sort((a,b)=>a.date.localeCompare(b.date)).reduce((acc,bar,index)=>({date:bar.date,symbol,series:'EQ',open:index===0?(bar.open??bar.close):acc.open,close:bar.close,high:Math.max(acc.high,bar.high),low:Math.min(acc.low,bar.low),volume:acc.volume+bar.volume,turnover:(acc.turnover??0)+(bar.turnover??bar.close*bar.volume)}),{date:'',symbol,series:'EQ',open:0,close:0,high:0,low:Number.POSITIVE_INFINITY,volume:0,turnover:0} as Row));
    if(months.length<7)return;
    const recentMonths=months.slice(-3), priorMonths=months.slice(-6,-3);
