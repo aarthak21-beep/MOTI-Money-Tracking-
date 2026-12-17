@@ -4,7 +4,7 @@ import { loadScannerData } from '../services/cloudScannerStorage';
 
 type Row = { date:string; symbol:string; series:string; close:number; high:number; low:number; open?:number; volume:number };
 type Diagnostics = { fetched:number; merged:number; eq:number; valid:number; symbols20:number; priceRange:number };
-type Pick = { symbol:string; price:number; volumeRatio:number; score:number; status:'STRONG'|'WATCH'|'WAIT'; reason:string; pattern:string; structure:boolean; breakout:boolean };
+type Pick = { symbol:string; price:number; volumeRatio:number; avgTurnover:number; score:number; status:'STRONG'|'WATCH'|'WAIT'; reason:string; pattern:string; structure:boolean; breakout:boolean };
 const avg=(v:number[])=>v.length?v.reduce((a,b)=>a+b,0)/v.length:0;
 const toNum=(v:unknown):number|undefined=>{if(v===null||v===undefined||v==='')return undefined;const n=Number(v);return Number.isFinite(n)?n:undefined;}
 
@@ -44,6 +44,13 @@ export const TechnicalWealthBuilderView:React.FC=()=>{
   grouped.forEach((history,symbol)=>{const h=history.sort((a,b)=>a.date.localeCompare(b.date));if(h.length<20)return;
    const latestBar=h.at(-1)!;const latest=latestBar.close;
    if(latest<10||latest>50)return;
+   const last10=h.slice(-10);
+   if(last10.length<10)return;
+   const avgTurnover=avg(last10.map(x=>x.close*x.volume));
+   const lockedLikeSessions=last10.filter(x=>x.high===x.low).length;
+   const liquidityOk=avgTurnover>=1_000_000;
+   const circuitRisk=lockedLikeSessions>=2;
+   if(!liquidityOk||circuitRisk)return;
    const previous=h.at(-2)!;
    const recent=h.slice(-6,-1), prior=h.slice(-11,-6);
    const structure=recent.length===5&&prior.length===5&&Math.max(...recent.map(x=>x.high))>Math.max(...prior.map(x=>x.high))&&Math.min(...recent.map(x=>x.low))>Math.min(...prior.map(x=>x.low));
@@ -61,7 +68,7 @@ export const TechnicalWealthBuilderView:React.FC=()=>{
    const score=(structure?30:0)+(breakout?30:0)+(patternOk?20:0)+(volumeConfirm?20:0);
    const status:Pick['status']=score>=70?'STRONG':score>=40?'WATCH':'WAIT';
    const reason=[structure?'Higher High + Higher Low दिसत आहेत':'Higher High–Higher Low रचना स्पष्ट नाही',breakout?'मागील २० सत्रांचा Resistance breakout':'२० सत्रांचा Resistance अजून पार नाही',patternOk?'Bullish '+(bullishEngulfing?'Engulfing':'Hammer / Pin Bar'):'ठळक bullish candle pattern नाही',volumeConfirm?'Volume सरासरीपेक्षा वाढले':'Volume confirmation नाही'].join(' · ');
-   out.push({symbol,price:latest,volumeRatio,score,status,reason,pattern,structure,breakout});
+   out.push({symbol,price:latest,volumeRatio,avgTurnover,score,status,reason,pattern,structure,breakout});
   });
   const rank={STRONG:0,WATCH:1,WAIT:2};return out.sort((a,b)=>rank[a.status]-rank[b.status]||b.score-a.score);
  },[rows]);
@@ -71,13 +78,13 @@ export const TechnicalWealthBuilderView:React.FC=()=>{
   <div className="flex flex-wrap items-start justify-between gap-3"><div><div className="flex items-center gap-2"><Activity className="h-5 w-5 text-emerald-300"/><h1 className="text-xl font-black text-white">Technical Wealth Builder</h1></div><p className="mt-1 text-sm text-slate-400">₹१०–₹५० किंमत श्रेणीतील NSE EQ शेअर्स · Price Action + Volume.</p></div>
    <button onClick={()=>void refresh()} disabled={loading} className="inline-flex items-center gap-2 rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-xs font-semibold text-slate-200 disabled:opacity-50"><RefreshCw className={`h-4 w-4 ${loading?'animate-spin':''}`}/> डेटा पुन्हा वाचा</button></div>
   <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">{[['STRONG',picks.filter(x=>x.status==='STRONG').length],['WATCH',picks.filter(x=>x.status==='WATCH').length],['WAIT',picks.filter(x=>x.status==='WAIT').length],['एकूण शेअर्स',picks.length]].map(([label,value])=><div key={String(label)} className="rounded-xl border border-white/10 bg-[#0b1421] p-3"><p className="text-xs text-slate-400">{label}</p><p className="mt-1 text-2xl font-black text-white">{value}</p></div>)}</div>
-  <div className="rounded-xl border border-sky-300/15 bg-[#0b1421] p-4"><div className="flex items-center gap-2 text-sm font-bold text-white"><Info className="h-4 w-4 text-sky-300"/> स्कॅनरचे निकष</div><p className="mt-2 text-xs leading-5 text-slate-400">शेअर किंमत ₹१०–₹५०; Price Action मध्ये Higher High–Higher Low, मागील २० सत्रांचा Resistance breakout, Bullish Engulfing / Hammer / Pin Bar आणि मागील ३ दिवसांचे सरासरी Volume विरुद्ध आधीचे १० दिवस. किमान २० ट्रेडिंग सत्रांचा जतन केलेला डेटा आवश्यक. SMA, RSI किंवा MACD वापरले जात नाहीत. हा प्राथमिक तांत्रिक अभ्यास आहे; खरेदीची शिफारस नाही.</p><p className="mt-1 text-[11px] text-slate-500">डेटा अपडेट: {updated||'—'} · उपलब्ध जतन केलेल्या NSE Bhavcopy वर आधारित; थेट बाजारभाव नाही.</p></div>
+  <div className="rounded-xl border border-sky-300/15 bg-[#0b1421] p-4"><div className="flex items-center gap-2 text-sm font-bold text-white"><Info className="h-4 w-4 text-sky-300"/> स्कॅनरचे निकष</div><p className="mt-2 text-xs leading-5 text-slate-400">शेअर किंमत ₹१०–₹५०; Price Action मध्ये Higher High–Higher Low, मागील २० सत्रांचा Resistance breakout, Bullish Engulfing / Hammer / Pin Bar आणि मागील ३ दिवसांचे सरासरी Volume विरुद्ध आधीचे १० दिवस. Liquidity साठी मागील १० सत्रांची सरासरी दैनिक उलाढाल किमान ₹१० लाख. मागील १० सत्रांत High = Low असलेल्या २ किंवा अधिक candles असल्यास संभाव्य circuit/अडकलेल्या व्यवहाराचा धोका म्हणून शेअर वगळला जातो (हा फक्त डेटा-आधारित proxy आहे; अधिकृत circuit-status नाही). किमान २० ट्रेडिंग सत्रांचा जतन केलेला डेटा आवश्यक. SMA, RSI किंवा MACD वापरले जात नाहीत. हा प्राथमिक तांत्रिक अभ्यास आहे; खरेदीची शिफारस नाही.</p><p className="mt-1 text-[11px] text-slate-500">डेटा अपडेट: {updated||'—'} · उपलब्ध जतन केलेल्या NSE Bhavcopy वर आधारित; थेट बाजारभाव नाही.</p></div>
   <div className="rounded-xl border border-white/10 bg-[#0b1421] p-4"><p className="text-xs font-bold text-slate-300">डेटा तपासणी</p><div className="mt-2 grid grid-cols-2 gap-2 text-xs sm:grid-cols-3"><p className="text-slate-400">Fetch rows: <span className="text-white">{diagnostics.fetched.toLocaleString('en-IN')}</span></p><p className="text-slate-400">Merged rows: <span className="text-white">{diagnostics.merged.toLocaleString('en-IN')}</span></p><p className="text-slate-400">EQ rows: <span className="text-white">{diagnostics.eq.toLocaleString('en-IN')}</span></p><p className="text-slate-400">Valid OHLCV: <span className="text-white">{diagnostics.valid.toLocaleString('en-IN')}</span></p><p className="text-slate-400">20+ session symbols: <span className="text-white">{diagnostics.symbols20.toLocaleString('en-IN')}</span></p><p className="text-slate-400">₹10–₹50 symbols: <span className="text-white">{diagnostics.priceRange.toLocaleString('en-IN')}</span></p></div></div>
   <div className="flex items-center gap-2 rounded-lg border border-white/10 bg-[#0b1421] px-3"><Search className="h-4 w-4 text-slate-400"/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="शेअरचे नाव शोधा..." className="w-full bg-transparent py-3 text-sm text-white outline-none"/></div>
   {error&&<p className="rounded-lg border border-rose-400/20 bg-rose-400/5 p-3 text-sm text-rose-300">{error}</p>}
   {loading?<p className="py-8 text-center text-sm text-slate-400">जतन केलेला डेटा तपासत आहे...</p>:visible.length===0?<p className="py-8 text-center text-sm text-slate-400">₹१०–₹५० किंमत आणि किमान २० सत्रांचा इतिहास असलेला पात्र शेअर सापडला नाही. उपलब्ध Bhavcopy इतिहास तपासा.</p>:
    <div className="space-y-3">{visible.map(p=><div key={p.symbol} className="rounded-xl border border-white/10 bg-[#0b1421] p-4"><div className="flex flex-wrap items-center justify-between gap-2"><div><h3 className="font-black text-white">{p.symbol}</h3><p className="text-sm text-slate-300">{money(p.price)} · Price Action गुण {p.score}/100</p></div><span className={`rounded-md border px-2 py-1 text-[10px] font-bold ${p.status==='STRONG'?'border-emerald-300/20 bg-emerald-300/10 text-emerald-200':p.status==='WATCH'?'border-amber-300/20 bg-amber-300/10 text-amber-200':'border-slate-500/20 bg-slate-500/10 text-slate-300'}`}>{p.status==='STRONG'?'मजबूत सेटअप':p.status==='WATCH'?'लक्ष ठेवा':'थांबा'}</span></div>
-    <div className="mt-3 grid grid-cols-2 gap-2 text-xs sm:grid-cols-3"><div><p className="text-slate-500">Candlestick</p><p className="text-white">{p.pattern}</p></div><div><p className="text-slate-500">Volume विरुद्ध सरासरी</p><p className="text-white">{p.volumeRatio.toFixed(2)}x</p></div><div><p className="text-slate-500">Price Structure</p><p className="text-white">{p.structure?'HH + HL':'स्पष्ट नाही'}</p></div></div><p className="mt-3 text-[11px] leading-5 text-slate-400">{p.reason}</p>
+    <div className="mt-3 grid grid-cols-2 gap-2 text-xs sm:grid-cols-3"><div><p className="text-slate-500">Candlestick</p><p className="text-white">{p.pattern}</p></div><div><p className="text-slate-500">Volume विरुद्ध सरासरी</p><p className="text-white">{p.volumeRatio.toFixed(2)}x</p></div><div><p className="text-slate-500">सरासरी दैनिक उलाढाल</p><p className="text-white">{money(p.avgTurnover)}</p></div><div><p className="text-slate-500">Price Structure</p><p className="text-white">{p.structure?'HH + HL':'स्पष्ट नाही'}</p></div></div><p className="mt-3 text-[11px] leading-5 text-slate-400">{p.reason}</p>
    </div>)}</div>}
  </div>;
 };
