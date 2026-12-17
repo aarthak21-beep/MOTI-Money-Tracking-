@@ -371,6 +371,9 @@ async function runWeeklyNseImportAttempt(env, options = {}) {
     const parts = nseDateParts(date);
     const url = 'https://nsearchives.nseindia.com/products/content/sec_bhavdata_full_' + parts.ddmmyyyy + '.csv';
     let response;
+    let csv = '';
+    const nseController = new AbortController();
+    const nseTimeout = setTimeout(() => nseController.abort(), 12000);
     try {
       response = await fetch(url, {
         headers: {
@@ -378,15 +381,20 @@ async function runWeeklyNseImportAttempt(env, options = {}) {
           'accept': 'text/csv,*/*',
           'referer': 'https://www.nseindia.com/all-reports'
         },
-        cf: { cacheTtl: 0 }
+        cf: { cacheTtl: 0 },
+        signal: nseController.signal
       });
+      if (response.ok) csv = await response.text();
     } catch (error) {
-      summary.errors.push(date + ': ' + String(error?.message || error));
+      const detail = nseController.signal.aborted ? 'NSE request timed out after 12 seconds' : String(error?.message || error);
+      summary.errors.push(date + ': ' + detail);
       continue;
+    } finally {
+      clearTimeout(nseTimeout);
     }
+    if (!response) { summary.errors.push(date + ': NSE returned no response'); continue; }
     if (response.status === 404 || response.status === 400) { summary.skipped.push(date + ': no NSE report (holiday/non-trading day)'); continue; }
     if (!response.ok) { summary.errors.push(date + ': NSE HTTP ' + response.status); continue; }
-    const csv = await response.text();
     const lines = csv.replace(/^\uFEFF/, '').split(/\r?\n/).filter(line => line.trim());
     if (lines.length < 100) { summary.errors.push(date + ': NSE CSV too short; rejected'); continue; }
     const headers = nseCsvCells(lines[0]).map(value => value.toLowerCase().replace(/[^a-z0-9]/g, ''));
