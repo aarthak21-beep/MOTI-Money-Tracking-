@@ -747,29 +747,6 @@ async function pruneExpiredNiftyCsvSnapshots(env, now = new Date()) {
 }
 
 export default {
-  async scheduled(controller, env, ctx) {
-    ctx.waitUntil((async () => {
-      if (controller.cron === '30 18 * * *') {
-        try {
-          const result = await pruneExpiredNiftyCsvSnapshots(env);
-          if (result.deleted) console.log('NIFTY CSV expiry retention cleanup:', result);
-        } catch (error) {
-          console.error('NIFTY CSV expiry retention cleanup failed:', error);
-        }
-        return;
-      }
-      try {
-        // Saturday 07:30 IST imports NSE Bhavcopy.
-        await runWeeklyNseImport(env);
-      } catch (error) {
-        try {
-          await env.MOTI_DB.prepare('CREATE TABLE IF NOT EXISTS moti_nse_weekly_import_log (id INTEGER PRIMARY KEY AUTOINCREMENT, ran_at TEXT NOT NULL, summary_json TEXT NOT NULL)').run();
-          await env.MOTI_DB.prepare('INSERT INTO moti_nse_weekly_import_log (ran_at, summary_json) VALUES (?1, ?2)').bind(new Date().toISOString(), JSON.stringify({ errors: [String(error?.message || error)], datesImported: [], rowsImported: 0 })).run();
-        } catch (logError) { console.error('NSE weekly import status logging failed:', logError); }
-        console.error('NSE weekly import failed:', error);
-      }
-    })());
-  },
   async fetch(request, env) {
     const url = new URL(request.url);
     const requestOrigin = request.headers.get('Origin') || '';
