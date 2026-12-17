@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { ChartPatternPanel, PatternOHLC } from '../components/ChartPatternPanel';
+import { ChartPatternPanel } from '../components/ChartPatternPanel';
+import type { PatternOHLC } from '../components/ChartPatternPanel';
 import { loadScannerData, saveScannerData } from '../services/cloudScannerStorage';
 
 type StoredCandle = PatternOHLC & { open: number; high: number; low: number; close: number };
@@ -111,7 +112,7 @@ export const NiftyOhlcPatternScanner: React.FC = () => {
   return <section className="rounded-2xl border border-violet-300/20 bg-[#0b1421] p-4 sm:p-5 space-y-4">
     <div className="flex flex-wrap items-center justify-between gap-3">
       <div><p className="text-xs font-bold uppercase tracking-[.16em] text-violet-300">NIFTY OHLC · PATTERN SCANNER</p><h2 className="mt-1 text-lg font-bold text-white">NIFTY Index Candlestick & Chart Patterns</h2><p className="mt-1 text-xs text-slate-400">स्वतंत्र NIFTY Index daily OHLC history · CSV upload वर आधारित</p></div>
-      <label className="cursor-pointer rounded-lg bg-violet-300 px-4 py-2 text-sm font-bold text-slate-950">{uploading ? 'Uploading…' : 'Upload NIFTY OHLC CSV'}<input type="file" accept=".csv,text/csv" className="hidden" disabled={uploading} onChange={e => { const file = e.target.files?.[0]; void upload(file); e.currentTarget.value = ''; }} /></label>
+      <label className="cursor-pointer rounded-lg bg-violet-300 px-4 py-2 text-sm font-bold text-slate-950">{uploading ? 'Uploading…' : 'Upload NIFTY OHLC CSV'}<input type="file" accept=".csv,text/csv" className="hidden" disabled={uploading || loading} onChange={e => { const file = e.target.files?.[0]; void upload(file); e.currentTarget.value = ''; }} /></label>
     </div>
     <div className="grid gap-3 sm:grid-cols-3">
       <div className="rounded-xl bg-white/[0.04] p-3"><p className="text-xs text-slate-400">वैध Daily candles</p><p className="mt-1 text-2xl font-black text-violet-300">{loading ? '…' : rows.length.toLocaleString('en-IN')}</p></div>
