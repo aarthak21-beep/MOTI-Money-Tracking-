@@ -10,6 +10,8 @@ type Row = {
   retest: boolean; qualityScore: number; sector?: string; volume?: number; sources: Source[];
 };
 type Backtest = { signals: number; wins: number; avgReturn: number };
+type WalletEntry = { symbol: string; entryPrice: number; entryDate: string; addedAt: string };
+const WALLET_KEY = 'moti-tips-wallet-v1';
 const WATCH_KEY = 'moti-tips-watchlist-v1';
 const num = (value: unknown): number | undefined => {
   if (value === null || value === undefined || value === '') return undefined;
@@ -32,9 +34,14 @@ export const MotiTipsView: React.FC = () => {
     try { return JSON.parse(localStorage.getItem(WATCH_KEY) || '[]') as string[]; } catch { return []; }
   });
   const [showWatchlist, setShowWatchlist] = useState(false);
+  const [wallet, setWallet] = useState<WalletEntry[]>(() => {
+    try { return JSON.parse(localStorage.getItem(WALLET_KEY) || '[]') as WalletEntry[]; } catch { return []; }
+  });
+  const [showWallet, setShowWallet] = useState(true);
   const [backtest, setBacktest] = useState<Backtest>({ signals: 0, wins: 0, avgReturn: 0 });
 
   useEffect(() => { localStorage.setItem(WATCH_KEY, JSON.stringify(watchlist)); }, [watchlist]);
+  useEffect(() => { localStorage.setItem(WALLET_KEY, JSON.stringify(wallet)); }, [wallet]);
 
   const refresh = async () => {
     setLoading(true); setErrors([]);
@@ -137,6 +144,13 @@ export const MotiTipsView: React.FC = () => {
       return (sortDirection === 'desc' ? -1 : 1) * result || a.symbol.localeCompare(b.symbol);
     }), [rows, query, sortBy, sortDirection, showWatchlist, watchlist]);
 
+  const walletRows = useMemo(() => wallet.map(entry => {
+    const latest = rows.find(row => row.symbol === entry.symbol);
+    const currentPrice = latest?.close ?? entry.entryPrice;
+    const pnlPct = entry.entryPrice > 0 ? ((currentPrice / entry.entryPrice) - 1) * 100 : 0;
+    return { ...entry, currentPrice, pnlPct, latestDate: latest?.date };
+  }).sort((a, b) => b.pnlPct - a.pnlPct), [wallet, rows]);
+
   const sectorStats = useMemo(() => {
     const groups = new Map<string, { count: number; breakouts: number; score: number }>();
     rows.filter(row => row.close >= 10 && row.close <= 30).forEach(row => {
@@ -152,6 +166,8 @@ export const MotiTipsView: React.FC = () => {
   const money = (value: number) => '₹' + value.toLocaleString('en-IN', { maximumFractionDigits: 2 });
   const dateLabel = (value: string) => new Date(value + 'T00:00:00').toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
   const toggleWatch = (symbol: string) => setWatchlist(old => old.includes(symbol) ? old.filter(item => item !== symbol) : [...old, symbol]);
+  const addToWallet = (row: Row) => setWallet(old => old.some(item => item.symbol === row.symbol) ? old : [...old, { symbol: row.symbol, entryPrice: row.close, entryDate: row.date, addedAt: new Date().toISOString() }]);
+  const removeFromWallet = (symbol: string) => setWallet(old => old.filter(item => item.symbol !== symbol));
 
   return <div className="mx-auto max-w-7xl space-y-5">
     <div className="flex flex-wrap items-start justify-between gap-3">
@@ -167,6 +183,24 @@ export const MotiTipsView: React.FC = () => {
       <div className="rounded-xl border border-white/10 bg-[#0b1421] p-3"><p className="text-xs text-slate-400">शेवटचे वाचन</p><p className="mt-1 text-sm font-bold text-white">{updated || '—'}</p></div>
     </div>
 
+    <section className="overflow-hidden rounded-xl border border-emerald-300/20 bg-[#0b1421]">
+      <button onClick={() => setShowWallet(value => !value)} className="flex w-full items-center justify-between px-4 py-3 text-left">
+        <div><h2 className="text-sm font-black text-white">MOTI Wallet <span className="ml-2 rounded-full bg-emerald-300/10 px-2 py-1 text-[10px] font-bold text-emerald-300">VIRTUAL</span></h2><p className="mt-1 text-xs text-slate-400">तुमचे निवडलेले Best Stocks · {wallet.length} stocks</p></div>
+        <span className="text-xs font-semibold text-emerald-300">{showWallet ? "Hide −" : "Open +"}</span>
+      </button>
+      {showWallet && <div className="border-t border-white/10">
+        {wallet.length === 0 ? <p className="p-5 text-center text-xs text-slate-400">अजून Wallet रिकामे आहे. खालील यादीतून “+ Wallet” वापरून चांगले स्टॉक्स जोडा.</p> :
+          <div className="overflow-x-auto"><table className="w-full min-w-[650px] text-left text-xs">
+            <thead className="bg-white/[0.03] text-slate-400"><tr><th className="px-3 py-3">Stock</th><th className="px-3 py-3">Entry Price</th><th className="px-3 py-3">Latest Close</th><th className="px-3 py-3">P/L %</th><th className="px-3 py-3">Added Date</th><th className="px-3 py-3">Action</th></tr></thead>
+            <tbody>{walletRows.map(item => <tr key={item.symbol} className="border-t border-white/[0.06]">
+              <td className="px-3 py-3 font-bold text-white">{item.symbol}</td><td className="px-3 py-3 text-slate-300">{money(item.entryPrice)}</td><td className="px-3 py-3 text-slate-300">{money(item.currentPrice)}</td>
+              <td className={"px-3 py-3 font-bold " + (item.pnlPct >= 0 ? "text-emerald-300" : "text-rose-300")}>{item.pnlPct > 0 ? "+" : ""}{item.pnlPct.toFixed(2)}%</td>
+              <td className="px-3 py-3 text-slate-400">{dateLabel(item.entryDate)}</td><td className="px-3 py-3"><button onClick={() => removeFromWallet(item.symbol)} className="rounded-md border border-rose-300/20 px-2 py-1 text-rose-200">Remove</button></td>
+            </tr>)}</tbody>
+          </table></div>}
+        <p className="border-t border-white/[0.06] px-3 py-2 text-[10px] leading-4 text-slate-500">Entry = Wallet मध्ये add करतानाचा उपलब्ध Close. Latest Close = शेवटचा उपलब्ध scanner data. P/L मध्ये quantity, brokerage, taxes किंवा slippage धरलेले नाहीत. Wallet या browser/device मध्येच सेव्ह आहे.</p>
+      </div>}
+    </section>
     <div className="flex items-start gap-2 rounded-xl border border-sky-300/15 bg-[#0b1421] p-3 text-xs leading-5 text-slate-400">
       <Info className="mt-0.5 h-4 w-4 shrink-0 text-sky-300" />
       Quality Score (100): 10D/20D/30D breakout प्रत्येकी 15, 1.5x volume 20, दोन्ही स्रोतांत match 15, retest 20. Retest = मागील 10-session high जवळ low आणि close त्या पातळीवर/वर. Alerts हे स्क्रीनवरील संकेत आहेत; push notifications नाहीत. हे buy/sell recommendation नाही.
@@ -188,10 +222,11 @@ export const MotiTipsView: React.FC = () => {
       {loading ? <div className="p-8 text-center text-sm text-slate-400">Swing आणि Smart Money डेटा वाचत आहे...</div> :
         visible.length === 0 ? <div className="p-8 text-center text-sm text-slate-400">या फिल्टरमध्ये शेअर्स सापडले नाहीत.</div> :
         <div className="overflow-x-auto"><table className="w-full min-w-[850px] text-left text-xs">
-          <thead className="bg-white/[0.03] text-slate-400"><tr><th className="px-3 py-3">★</th><th className="px-3 py-3">शेअर / Close</th><th className="px-3 py-3">तारीख</th><th className="px-3 py-3">Score</th><th className="px-3 py-3">Breakout</th><th className="px-3 py-3">Volume alert</th><th className="px-3 py-3">Retest / Alert</th><th className="px-3 py-3">Sources</th></tr></thead>
+          <thead className="bg-white/[0.03] text-slate-400"><tr><th className="px-3 py-3">★</th><th className="px-3 py-3">शेअर / Close</th><th className="px-3 py-3">Wallet</th><th className="px-3 py-3">तारीख</th><th className="px-3 py-3">Score</th><th className="px-3 py-3">Breakout</th><th className="px-3 py-3">Volume alert</th><th className="px-3 py-3">Retest / Alert</th><th className="px-3 py-3">Sources</th></tr></thead>
           <tbody>{visible.map(row => <tr key={row.symbol} className="border-t border-white/[0.06]">
             <td className="px-3 py-3"><button onClick={() => toggleWatch(row.symbol)} aria-label={watchlist.includes(row.symbol) ? 'Remove from watchlist' : 'Add to watchlist'} className={watchlist.includes(row.symbol) ? 'text-amber-300' : 'text-slate-500'}><Star className="h-4 w-4" fill={watchlist.includes(row.symbol) ? 'currentColor' : 'none'} /></button></td>
             <td className="px-3 py-3"><div className="font-bold text-white">{row.symbol}</div><div className="font-semibold text-emerald-300">{money(row.close)}</div></td>
+            <td className="px-3 py-3">{wallet.some(item => item.symbol === row.symbol) ? <span className="font-bold text-emerald-300">In Wallet ✓</span> : <button onClick={() => addToWallet(row)} className="rounded-md border border-emerald-300/30 px-2 py-1 font-semibold text-emerald-200">+ Wallet</button>}</td>
             <td className="px-3 py-3 text-slate-300">{dateLabel(row.date)}</td>
             <td className="px-3 py-3"><span className={row.qualityScore >= 70 ? 'font-black text-emerald-300' : row.qualityScore >= 40 ? 'font-bold text-amber-200' : 'text-slate-300'}>{row.qualityScore}/100</span></td>
             <td className="px-3 py-3 text-slate-300">{(['10D','20D','30D'] as const).map((label, i) => { const ok = [row.breakout10,row.breakout20,row.breakout30][i]; return <div key={label} className={ok ? 'font-bold text-emerald-300' : 'text-slate-500'}>{label} {ok ? '✓' : '—'}</div>; })}</td>
