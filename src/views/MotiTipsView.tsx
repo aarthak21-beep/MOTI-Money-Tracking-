@@ -11,7 +11,7 @@ type Row = {
 };
 type Backtest = { signals: number; wins: number; avgReturn: number };
 type WalletEntry = { symbol: string; entryPrice: number; entryDate: string; addedAt: string };
-type LedgerEntry = { id: string; type: 'deposit' | 'buy' | 'sell'; symbol?: string; qty?: number; price?: number; amount: number; date: string };
+type LedgerEntry = { id: string; type: 'deposit' | 'buy'; symbol?: string; qty?: number; price?: number; amount: number; date: string };
 const LEDGER_KEY = 'moti-investment-ledger-v1';
 const WALLET_KEY = 'moti-tips-wallet-v1';
 const WATCH_KEY = 'moti-tips-watchlist-v1';
@@ -41,7 +41,7 @@ export const MotiTipsView: React.FC = () => {
   });
   const [showWallet, setShowWallet] = useState(true);
   const [ledger, setLedger] = useState<LedgerEntry[]>(() => { try { return JSON.parse(localStorage.getItem(LEDGER_KEY) || '[]'); } catch { return []; } });
-  const [kind, setKind] = useState<'deposit' | 'buy' | 'sell'>('deposit');
+  const [kind, setKind] = useState<'deposit' | 'buy'>('deposit');
   const [symbolInput, setSymbolInput] = useState('');
   const [qtyInput, setQtyInput] = useState('1');
   const [priceInput, setPriceInput] = useState('');
@@ -156,6 +156,13 @@ export const MotiTipsView: React.FC = () => {
       return (sortDirection === 'desc' ? -1 : 1) * result || a.symbol.localeCompare(b.symbol);
     }), [rows, query, sortBy, sortDirection, showWatchlist, watchlist]);
 
+  const getHoldLabel = (row: Row) => {
+    if (row.qualityScore >= 70 && row.breakout20 && (row.volumeRatio ?? 0) >= 1.5) return 'TOP TECHNICAL CANDIDATE';
+    if (row.qualityScore >= 45 && (row.breakout20 || row.retest)) return 'WATCH FOR ENTRY';
+    return 'WAIT';
+  };
+  const buyCandidates = visible.filter(row => getHoldLabel(row) === 'TOP TECHNICAL CANDIDATE').sort((a,b) => b.qualityScore - a.qualityScore);
+
   const walletRows = useMemo(() => wallet.map(entry => {
     const latest = rows.find(row => row.symbol === entry.symbol);
     const currentPrice = latest?.close ?? entry.entryPrice;
@@ -164,7 +171,7 @@ export const MotiTipsView: React.FC = () => {
   }).sort((a, b) => b.pnlPct - a.pnlPct), [wallet, rows]);
 
 
-  const cashBalance = ledger.reduce((sum, x) => sum + (x.type === 'deposit' ? x.amount : x.type === 'sell' ? x.amount : -x.amount), 0);
+  const cashBalance = ledger.reduce((sum, x) => sum + (x.type === 'deposit' ? x.amount : -x.amount), 0);
   const deposits = ledger.filter(x => x.type === 'deposit').reduce((s,x) => s + x.amount, 0);
   const buys = ledger.filter(x => x.type === 'buy').reduce((s,x) => s + x.amount, 0);
   const holdings = useMemo(() => {
@@ -173,7 +180,6 @@ export const MotiTipsView: React.FC = () => {
       if (!x.symbol || !x.qty || !x.price) return;
       const v = m.get(x.symbol) || { qty: 0, cost: 0 };
       if (x.type === 'buy') { v.qty += x.qty; v.cost += x.amount; }
-      if (x.type === 'sell' && v.qty > 0) { const n = Math.min(x.qty,v.qty); v.cost -= (v.cost/v.qty)*n; v.qty -= n; }
       m.set(x.symbol,v);
     });
     return Array.from(m.entries()).filter(([,v]) => v.qty > 0).map(([symbol,v]) => {
@@ -187,10 +193,6 @@ export const MotiTipsView: React.FC = () => {
     const amount = kind === 'deposit' ? Number(amountInput) : qty * price;
     if (!ledgerDate || !Number.isFinite(amount) || amount <= 0 || (kind !== 'deposit' && (!symbolInput.trim() || qty <= 0 || price <= 0))) { setLedgerMsg('योग्य रक्कम / शेअर / Quantity / Price भरा.'); return; }
     if (kind === 'buy' && amount > cashBalance) { setLedgerMsg('Cash Balance कमी आहे. आधी Deposit नोंदवा.'); return; }
-    if (kind === 'sell') {
-      const held = holdings.find(x => x.symbol === symbolInput.trim().toUpperCase())?.qty || 0;
-      if (qty > held) { setLedgerMsg('विक्रीची Quantity उपलब्ध Holdings पेक्षा जास्त आहे.'); return; }
-    }
     setLedger(old => [...old,{id:String(Date.now()),type:kind,symbol:kind === 'deposit' ? undefined : symbolInput.trim().toUpperCase(),qty:kind === 'deposit' ? undefined : qty,price:kind === 'deposit' ? undefined : price,amount,date:ledgerDate}]);
     setLedgerMsg('व्यवहाराची नोंद सेव्ह झाली.'); setAmountInput(''); setSymbolInput(''); setQtyInput('1'); setPriceInput('');
   };
@@ -230,7 +232,7 @@ export const MotiTipsView: React.FC = () => {
 
     <section className="overflow-hidden rounded-xl border border-emerald-300/20 bg-[#0b1421]">
       <button onClick={() => setShowWallet(v => !v)} className="flex w-full items-center justify-between px-4 py-3 text-left">
-        <div><h2 className="text-sm font-black text-white">MOTI Investment Wallet</h2><p className="mt-1 text-xs text-slate-400">तुझी जमा रक्कम, खरेदी-विक्री आणि Portfolio</p></div>
+        <div><h2 className="text-sm font-black text-white">MOTI Investment Wallet</h2><p className="mt-1 text-xs text-slate-400">तुझी जमा रक्कम, Buy & Hold Holdings आणि Portfolio</p></div>
         <span className="text-xs text-emerald-300">{showWallet ? 'Hide −' : 'Open +'}</span>
       </button>
       {showWallet && <div className="space-y-4 border-t border-white/10 p-3">
@@ -243,7 +245,7 @@ export const MotiTipsView: React.FC = () => {
         <div className="rounded-lg border border-white/10 p-3">
           <h3 className="mb-2 text-sm font-bold text-white">नवीन व्यवहार</h3>
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-            <select value={kind} onChange={e => setKind(e.target.value as typeof kind)} className="rounded-lg bg-[#07101c] p-2 text-sm text-white"><option value="deposit">पैसे जमा</option><option value="buy">शेअर खरेदी</option><option value="sell">शेअर विक्री</option></select>
+            <select value={kind} onChange={e => setKind(e.target.value as typeof kind)} className="rounded-lg bg-[#07101c] p-2 text-sm text-white"><option value="deposit">पैसे जमा</option><option value="buy">शेअर खरेदी</option></select>
             <input type="date" value={ledgerDate} onChange={e => setLedgerDate(e.target.value)} className="rounded-lg bg-[#07101c] p-2 text-sm text-white" />
             {kind === 'deposit' ? <input type="number" min="0.01" value={amountInput} onChange={e => setAmountInput(e.target.value)} placeholder="जमा रक्कम ₹" className="rounded-lg bg-[#07101c] p-2 text-sm text-white" /> : <>
               <input value={symbolInput} onChange={e => setSymbolInput(e.target.value.toUpperCase())} placeholder="NSE Symbol" className="rounded-lg bg-[#07101c] p-2 text-sm text-white" />
@@ -258,14 +260,14 @@ export const MotiTipsView: React.FC = () => {
           {holdings.length ? <div className="overflow-x-auto"><table className="w-full min-w-[600px] text-left text-xs"><thead className="text-slate-400"><tr><th className="p-2">शेअर</th><th className="p-2">Qty</th><th className="p-2">Avg Buy</th><th className="p-2">Latest Close</th><th className="p-2">Value</th><th className="p-2">P/L</th></tr></thead><tbody>{holdings.map(h => <tr key={h.symbol} className="border-t border-white/[0.06]"><td className="p-2 font-bold text-white">{h.symbol}</td><td className="p-2">{h.qty}</td><td className="p-2">{money(h.avg)}</td><td className="p-2">{money(h.close)}</td><td className="p-2">{money(h.value)}</td><td className={"p-2 font-bold " + (h.pnl >= 0 ? "text-emerald-300" : "text-rose-300")}>{money(h.pnl)}</td></tr>)}</tbody></table></div> : <p className="text-xs text-slate-400">खरेदी नोंदवल्यावर Holdings दिसतील.</p>}
         </div>
         <div><h3 className="mb-2 text-sm font-bold text-white">Transaction History</h3>
-          {ledger.length ? [...ledger].sort((a,b) => b.date.localeCompare(a.date)).map(x => <div key={x.id} className="flex justify-between gap-2 border-t border-white/[0.06] py-2 text-xs"><span className="text-slate-300">{x.date} · {x.type === 'deposit' ? 'जमा' : x.type === 'buy' ? 'खरेदी' : 'विक्री'} {x.symbol || ''} {x.qty ? '× ' + x.qty : ''}</span><b className="text-white">{money(x.amount)}</b></div>) : <p className="text-xs text-slate-400">अजून नोंदी नाहीत.</p>}
+          {ledger.length ? [...ledger].sort((a,b) => b.date.localeCompare(a.date)).map(x => <div key={x.id} className="flex justify-between gap-2 border-t border-white/[0.06] py-2 text-xs"><span className="text-slate-300">{x.date} · {x.type === 'deposit' ? 'जमा' : 'खरेदी'} {x.symbol || ''} {x.qty ? '× ' + x.qty : ''}</span><b className="text-white">{money(x.amount)}</b></div>) : <p className="text-xs text-slate-400">अजून नोंदी नाहीत.</p>}
         </div>
-        <p className="text-[10px] leading-4 text-slate-500">ही व्यवहार नोंदवही आहे; MOTI मधून थेट ऑर्डर execute होत नाही. Latest Close हा उपलब्ध scanner data आहे, live quote नाही. Brokerage/taxes समाविष्ट नाहीत. डेटा सध्या या browser/device मध्ये localStorage मध्ये सेव्ह होतो; cloud sync नाही. आधीचा Scanner/D1 डेटा बदललेला नाही.</p>
+        <p className="text-[10px] leading-4 text-slate-500">ही Buy & Hold व्यवहार नोंदवही आहे; MOTI मधून थेट ऑर्डर execute होत नाही. Latest Close हा उपलब्ध scanner data आहे, live quote नाही. Brokerage/taxes समाविष्ट नाहीत. डेटा सध्या या browser/device मध्ये localStorage मध्ये सेव्ह होतो; cloud sync नाही. आधीचा Scanner/D1 डेटा बदललेला नाही.</p>
       </div>}
     </section>
     <div className="flex items-start gap-2 rounded-xl border border-sky-300/15 bg-[#0b1421] p-3 text-xs leading-5 text-slate-400">
       <Info className="mt-0.5 h-4 w-4 shrink-0 text-sky-300" />
-      Quality Score (100): 10D/20D/30D breakout प्रत्येकी 15, 1.5x volume 20, दोन्ही स्रोतांत match 15, retest 20. Retest = मागील 10-session high जवळ low आणि close त्या पातळीवर/वर. Alerts हे स्क्रीनवरील संकेत आहेत; push notifications नाहीत. हे buy/sell recommendation नाही.
+      Buy & Hold shortlist हा तांत्रिक momentum filter आहे: Score 70+, 20D breakout आणि 1.5x volume. हा fundamental analysis किंवा खात्रीशीर परताव्याचा दावा नाही. Retest = मागील 10-session high जवळ low आणि close त्या पातळीवर/वर. Alerts हे स्क्रीनवरील संकेत आहेत; push notifications नाहीत. हे auto-buy किंवा वैयक्तिक गुंतवणूक सल्ला नाही; कंपनीचे fundamentals, कर्ज, नफा, liquidity आणि risk स्वतंत्र तपास.
     </div>
 
     {errors.length > 0 && <div className="rounded-xl border border-amber-300/20 bg-amber-300/5 p-3 text-xs text-amber-100"><p className="font-bold">काही डेटा स्रोत वाचता आले नाहीत</p>{errors.map(error => <p key={error} className="mt-1">{error}</p>)}</div>}
@@ -279,18 +281,22 @@ export const MotiTipsView: React.FC = () => {
       <button onClick={() => setShowWatchlist(value => !value)} className={`inline-flex items-center justify-center gap-2 rounded-xl border px-4 py-3 text-sm font-semibold ${showWatchlist ? 'border-amber-300/40 bg-amber-300/10 text-amber-200' : 'border-white/10 bg-[#0b1421] text-white'}`}><Star className="h-4 w-4" /> {showWatchlist ? 'सर्व शेअर्स' : 'Watchlist'}</button>
     </div>
 
+    <section className="rounded-xl border border-emerald-300/20 bg-[#0b1421] p-4">
+      <div className="flex items-center justify-between gap-2"><div><h2 className="text-sm font-black text-white">Top Buy & Hold Candidates</h2><p className="mt-1 text-xs text-slate-400">Score 70+ · 20D breakout · 1.5x volume</p></div><span className="text-xs text-emerald-300">{buyCandidates.length} candidates</span></div>
+      {buyCandidates.length ? <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{buyCandidates.slice(0,6).map(row => <div key={row.symbol} className="rounded-lg border border-white/10 p-3"><div className="flex items-center justify-between"><b className="text-white">{row.symbol}</b><b className="text-emerald-300">{row.qualityScore}/100</b></div><p className="mt-1 text-xs text-slate-300">{money(row.close)} · 20D breakout · {row.volumeRatio?.toFixed(2)}x volume</p><button onClick={() => { setKind('buy'); setSymbolInput(row.symbol); setPriceInput(String(row.close)); setLedgerMsg('Buy entry तयार आहे. प्रत्यक्ष खरेदी केल्यानंतर Quantity भरून नोंद सेव्ह कर.'); setShowWallet(true); }} className="mt-2 rounded-md border border-emerald-300/30 px-3 py-1 text-xs font-semibold text-emerald-200">Prepare Buy Entry</button></div>)}</div> : <p className="mt-3 text-xs text-slate-400">सध्याच्या डेटामध्ये सर्व निकष पूर्ण करणारा उमेदवार नाही. चुकीचे BUY signals दाखवण्यापेक्षा प्रतीक्षा योग्य.</p>}
+    </section>
     <div className="overflow-hidden rounded-xl border border-white/10 bg-[#0b1421]">
-      <div className="flex items-center justify-between border-b border-white/10 px-4 py-3"><h2 className="text-sm font-bold text-white">₹१०–₹३० | Breakout + Volume + Retest</h2><span className="text-xs text-slate-400">{visible.length} शेअर्स</span></div>
+      <div className="flex items-center justify-between border-b border-white/10 px-4 py-3"><h2 className="text-sm font-bold text-white">Best Buy &amp; Hold Scanner · ₹१०–₹३०</h2><span className="text-xs text-slate-400">{visible.length} शेअर्स</span></div>
       {loading ? <div className="p-8 text-center text-sm text-slate-400">Swing आणि Smart Money डेटा वाचत आहे...</div> :
         visible.length === 0 ? <div className="p-8 text-center text-sm text-slate-400">या फिल्टरमध्ये शेअर्स सापडले नाहीत.</div> :
         <div className="overflow-x-auto"><table className="w-full min-w-[850px] text-left text-xs">
-          <thead className="bg-white/[0.03] text-slate-400"><tr><th className="px-3 py-3">★</th><th className="px-3 py-3">शेअर / Close</th><th className="px-3 py-3">Wallet</th><th className="px-3 py-3">तारीख</th><th className="px-3 py-3">Score</th><th className="px-3 py-3">Breakout</th><th className="px-3 py-3">Volume alert</th><th className="px-3 py-3">Retest / Alert</th><th className="px-3 py-3">Sources</th></tr></thead>
+          <thead className="bg-white/[0.03] text-slate-400"><tr><th className="px-3 py-3">★</th><th className="px-3 py-3">शेअर / Close</th><th className="px-3 py-3">Wallet</th><th className="px-3 py-3">तारीख</th><th className="px-3 py-3">Score / Status</th><th className="px-3 py-3">Breakout</th><th className="px-3 py-3">Volume alert</th><th className="px-3 py-3">Retest / Alert</th><th className="px-3 py-3">Sources</th></tr></thead>
           <tbody>{visible.map(row => <tr key={row.symbol} className="border-t border-white/[0.06]">
             <td className="px-3 py-3"><button onClick={() => toggleWatch(row.symbol)} aria-label={watchlist.includes(row.symbol) ? 'Remove from watchlist' : 'Add to watchlist'} className={watchlist.includes(row.symbol) ? 'text-amber-300' : 'text-slate-500'}><Star className="h-4 w-4" fill={watchlist.includes(row.symbol) ? 'currentColor' : 'none'} /></button></td>
             <td className="px-3 py-3"><div className="font-bold text-white">{row.symbol}</div><div className="font-semibold text-emerald-300">{money(row.close)}</div></td>
-            <td className="px-3 py-3">{wallet.some(item => item.symbol === row.symbol) ? <span className="font-bold text-emerald-300">In Wallet ✓</span> : <button onClick={() => addToWallet(row)} className="rounded-md border border-emerald-300/30 px-2 py-1 font-semibold text-emerald-200">+ Wallet</button>}</td>
+            <td className="px-3 py-3">{wallet.some(item => item.symbol === row.symbol) ? <span className="font-bold text-emerald-300">In Wallet ✓</span> : <button onClick={() => { setKind('buy'); setSymbolInput(row.symbol); setPriceInput(String(row.close)); setLedgerMsg('Buy entry तयार आहे. प्रत्यक्ष खरेदी केल्यानंतर Quantity भरून नोंद सेव्ह कर.'); setShowWallet(true); }} className="rounded-md border border-emerald-300/30 px-2 py-1 font-semibold text-emerald-200">Buy Entry</button>}</td>
             <td className="px-3 py-3 text-slate-300">{dateLabel(row.date)}</td>
-            <td className="px-3 py-3"><span className={row.qualityScore >= 70 ? 'font-black text-emerald-300' : row.qualityScore >= 40 ? 'font-bold text-amber-200' : 'text-slate-300'}>{row.qualityScore}/100</span></td>
+            <td className="px-3 py-3"><span className={row.qualityScore >= 70 ? 'font-black text-emerald-300' : row.qualityScore >= 40 ? 'font-bold text-amber-200' : 'text-slate-300'}>{row.qualityScore}/100</span><div className="mt-1 text-[10px] font-bold text-slate-400">{getHoldLabel(row)}</div></td>
             <td className="px-3 py-3 text-slate-300">{(['10D','20D','30D'] as const).map((label, i) => { const ok = [row.breakout10,row.breakout20,row.breakout30][i]; return <div key={label} className={ok ? 'font-bold text-emerald-300' : 'text-slate-500'}>{label} {ok ? '✓' : '—'}</div>; })}</td>
             <td className="px-3 py-3">{row.volumeRatio === undefined ? <span className="text-slate-500">N/A</span> : <span className={row.volumeRatio >= 1.5 ? 'font-bold text-emerald-300' : 'text-slate-400'}>{row.volumeRatio.toFixed(2)}x {row.volumeRatio >= 1.5 ? 'SURGE' : ''}</span>}</td>
             <td className="px-3 py-3">{row.retest ? <span className="font-bold text-emerald-300">RETEST ✓</span> : <span className="text-slate-500">—</span>}{(row.breakout10 || row.breakout20 || row.breakout30 || (row.volumeRatio ?? 0) >= 1.5) && <div className="mt-1 inline-flex items-center gap-1 text-amber-200"><Bell className="h-3 w-3" /> Signal</div>}</td>
