@@ -320,17 +320,21 @@ async function ensureFundamentalStorage(env) {
 }
 
 async function runWeeklyNseImport(env, options = {}) {
-  // Cloudflare can briefly reset a D1 connection while deploying updated Worker code.
-  // Retry this specific transient failure once. NSE imports use deterministic date keys
-  // and UPSERTs, so replaying a partially completed batch is idempotent.
-  try {
-    return await runWeeklyNseImportAttempt(env, options);
-  } catch (error) {
-    const message = String(error?.message || error);
-    if (!message.includes('D1 DB reset because its code was updated')) throw error;
-    await new Promise(resolve => setTimeout(resolve, 500));
-    return await runWeeklyNseImportAttempt(env, options);
+  // D1 may briefly reset its connection while a Worker version is being activated.
+  // Retry only this exact transient error. Import writes are keyed by scanner/date
+  // and use UPSERT, so replaying a partially completed import is idempotent.
+  const maxAttempts = 4;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      return await runWeeklyNseImportAttempt(env, options);
+    } catch (error) {
+      const message = String(error?.message || error);
+      const isTransientD1Reset = message.includes('D1 DB reset because its code was updated');
+      if (!isTransientD1Reset || attempt === maxAttempts) throw error;
+      await new Promise(resolve => setTimeout(resolve, 500 * attempt));
+    }
   }
+  throw new Error('NSE import retry loop ended unexpectedly.');
 }
 
 async function runWeeklyNseImportAttempt(env, options = {}) {
