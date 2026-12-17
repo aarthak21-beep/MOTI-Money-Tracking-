@@ -17,6 +17,4 @@ class_name = "FyersCoordinator"
 tag = "v1"
 new_sqlite_classes = ["FyersCoordinator"]
 
-# Weekly Swing / Smart Money import; Penny Stock history persistence is disabled.
-[triggers]
-crons = ["0 2 * * 6", "30 18 * * *"]
+# Scheduled Cron triggers intentionally removed; imports are manual only.
