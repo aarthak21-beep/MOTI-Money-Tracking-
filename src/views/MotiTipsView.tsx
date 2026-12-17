@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Activity, RefreshCw, Search, Info, Star, Bell, BarChart3 } from 'lucide-react';
-import { loadScannerData } from '../services/cloudScannerStorage';
+import { Activity, RefreshCw, Search, Info, Star, Bell, BarChart3, Trash2 } from 'lucide-react';
+import { loadScannerData, saveScannerData } from '../services/cloudScannerStorage';
 
 type Source = 'Swing' | 'Smart Money';
 type Row = {
@@ -215,6 +215,28 @@ export const MotiTipsView: React.FC = () => {
   const addToWallet = (row: Row) => setWallet(old => old.some(item => item.symbol === row.symbol) ? old : [...old, { symbol: row.symbol, entryPrice: row.close, entryDate: row.date, addedAt: new Date().toISOString() }]);
   const removeFromWallet = (symbol: string) => setWallet(old => old.filter(item => item.symbol !== symbol));
 
+  const deleteStock = async (symbol: string) => {
+    if (!window.confirm(symbol + ' चा Swing Scanner आणि Smart Money मधील सर्व दिवसांचा इतिहास delete करायचा? ही कृती परत undo करता येणार नाही.')) return;
+    setLoading(true);
+    try {
+      const [swingRows, smartRows] = await Promise.all([
+        loadScannerData<Record<string, unknown>[]>('swing'),
+        loadScannerData<Record<string, unknown>[]>('smart-money')
+      ]);
+      const updatedSwing = (Array.isArray(swingRows) ? swingRows : []).filter(row => String(row.symbol || '').trim().toUpperCase() !== symbol);
+      const updatedSmart = (Array.isArray(smartRows) ? smartRows : []).filter(row => String(row.symbol || '').trim().toUpperCase() !== symbol);
+      await saveScannerData('swing', updatedSwing);
+      await saveScannerData('smart-money', updatedSmart);
+      setRows(old => old.filter(row => row.symbol !== symbol));
+      setWatchlist(old => old.filter(item => item !== symbol));
+      setMessage(symbol + ' चा Swing Scanner आणि Smart Money मधील संपूर्ण इतिहास delete केला.');
+    } catch (error) {
+      setErrors(old => [...old, symbol + ' delete अयशस्वी: ' + (error instanceof Error ? error.message : String(error))]);
+    } finally {
+      setLoading(false);
+    }
+  };
+
   return <div className="mx-auto max-w-7xl space-y-5">
     <div className="flex flex-wrap items-start justify-between gap-3">
       <div><div className="flex items-center gap-2"><Activity className="h-5 w-5 text-emerald-300" /><h1 className="text-xl font-black text-white">MOTI Tips</h1></div>
@@ -290,7 +312,7 @@ export const MotiTipsView: React.FC = () => {
       {loading ? <div className="p-8 text-center text-sm text-slate-400">Swing आणि Smart Money डेटा वाचत आहे...</div> :
         visible.length === 0 ? <div className="p-8 text-center text-sm text-slate-400">या फिल्टरमध्ये शेअर्स सापडले नाहीत.</div> :
         <div className="overflow-x-auto"><table className="w-full min-w-[850px] text-left text-xs">
-          <thead className="bg-white/[0.03] text-slate-400"><tr><th className="px-3 py-3">★</th><th className="px-3 py-3">शेअर / Close</th><th className="px-3 py-3">Wallet</th><th className="px-3 py-3">तारीख</th><th className="px-3 py-3">Score / Status</th><th className="px-3 py-3">Breakout</th><th className="px-3 py-3">Volume alert</th><th className="px-3 py-3">Retest / Alert</th><th className="px-3 py-3">Sources</th></tr></thead>
+          <thead className="bg-white/[0.03] text-slate-400"><tr><th className="px-3 py-3">★</th><th className="px-3 py-3">शेअर / Close</th><th className="px-3 py-3">Wallet</th><th className="px-3 py-3">तारीख</th><th className="px-3 py-3">Score / Status</th><th className="px-3 py-3">Breakout</th><th className="px-3 py-3">Volume alert</th><th className="px-3 py-3">Retest / Alert</th><th className="px-3 py-3">Sources</th><th className="px-3 py-3">Delete</th></tr></thead>
           <tbody>{visible.map(row => <tr key={row.symbol} className="border-t border-white/[0.06]">
             <td className="px-3 py-3"><button onClick={() => toggleWatch(row.symbol)} aria-label={watchlist.includes(row.symbol) ? 'Remove from watchlist' : 'Add to watchlist'} className={watchlist.includes(row.symbol) ? 'text-amber-300' : 'text-slate-500'}><Star className="h-4 w-4" fill={watchlist.includes(row.symbol) ? 'currentColor' : 'none'} /></button></td>
             <td className="px-3 py-3"><div className="font-bold text-white">{row.symbol}</div><div className="font-semibold text-emerald-300">{money(row.close)}</div></td>
@@ -301,6 +323,7 @@ export const MotiTipsView: React.FC = () => {
             <td className="px-3 py-3">{row.volumeRatio === undefined ? <span className="text-slate-500">N/A</span> : <span className={row.volumeRatio >= 1.5 ? 'font-bold text-emerald-300' : 'text-slate-400'}>{row.volumeRatio.toFixed(2)}x {row.volumeRatio >= 1.5 ? 'SURGE' : ''}</span>}</td>
             <td className="px-3 py-3">{row.retest ? <span className="font-bold text-emerald-300">RETEST ✓</span> : <span className="text-slate-500">—</span>}{(row.breakout10 || row.breakout20 || row.breakout30 || (row.volumeRatio ?? 0) >= 1.5) && <div className="mt-1 inline-flex items-center gap-1 text-amber-200"><Bell className="h-3 w-3" /> Signal</div>}</td>
             <td className="px-3 py-3 text-slate-400">{row.sources.join(' + ')}</td>
+            <td className="px-3 py-3"><button type="button" onClick={() => void deleteStock(row.symbol)} disabled={loading} className="inline-flex items-center gap-1 rounded-md border border-rose-300/20 px-2 py-1 text-[10px] font-semibold text-rose-300 hover:bg-rose-300/10 disabled:opacity-50"><Trash2 className="h-3.5 w-3.5"/>Delete</button></td>
           </tr>)}</tbody>
         </table></div>}
     </div>
