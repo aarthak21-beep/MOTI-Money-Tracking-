@@ -11,6 +11,8 @@ type Row = {
 };
 type Backtest = { signals: number; wins: number; avgReturn: number };
 type WalletEntry = { symbol: string; entryPrice: number; entryDate: string; addedAt: string };
+type LedgerEntry = { id: string; type: 'deposit' | 'buy' | 'sell'; symbol?: string; qty?: number; price?: number; amount: number; date: string };
+const LEDGER_KEY = 'moti-investment-ledger-v1';
 const WALLET_KEY = 'moti-tips-wallet-v1';
 const WATCH_KEY = 'moti-tips-watchlist-v1';
 const num = (value: unknown): number | undefined => {
@@ -38,10 +40,20 @@ export const MotiTipsView: React.FC = () => {
     try { return JSON.parse(localStorage.getItem(WALLET_KEY) || '[]') as WalletEntry[]; } catch { return []; }
   });
   const [showWallet, setShowWallet] = useState(true);
+  const [ledger, setLedger] = useState<LedgerEntry[]>(() => { try { return JSON.parse(localStorage.getItem(LEDGER_KEY) || '[]'); } catch { return []; } });
+  const [kind, setKind] = useState<'deposit' | 'buy' | 'sell'>('deposit');
+  const [symbolInput, setSymbolInput] = useState('');
+  const [qtyInput, setQtyInput] = useState('1');
+  const [priceInput, setPriceInput] = useState('');
+  const [amountInput, setAmountInput] = useState('');
+  const [ledgerDate, setLedgerDate] = useState(new Date().toISOString().slice(0,10));
+  const [ledgerMsg, setLedgerMsg] = useState('');
+
   const [backtest, setBacktest] = useState<Backtest>({ signals: 0, wins: 0, avgReturn: 0 });
 
   useEffect(() => { localStorage.setItem(WATCH_KEY, JSON.stringify(watchlist)); }, [watchlist]);
   useEffect(() => { localStorage.setItem(WALLET_KEY, JSON.stringify(wallet)); }, [wallet]);
+  useEffect(() => { localStorage.setItem(LEDGER_KEY, JSON.stringify(ledger)); }, [ledger]);
 
   const refresh = async () => {
     setLoading(true); setErrors([]);
@@ -151,6 +163,38 @@ export const MotiTipsView: React.FC = () => {
     return { ...entry, currentPrice, pnlPct, latestDate: latest?.date };
   }).sort((a, b) => b.pnlPct - a.pnlPct), [wallet, rows]);
 
+
+  const cashBalance = ledger.reduce((sum, x) => sum + (x.type === 'deposit' ? x.amount : x.type === 'sell' ? x.amount : -x.amount), 0);
+  const deposits = ledger.filter(x => x.type === 'deposit').reduce((s,x) => s + x.amount, 0);
+  const buys = ledger.filter(x => x.type === 'buy').reduce((s,x) => s + x.amount, 0);
+  const holdings = useMemo(() => {
+    const m = new Map<string, { qty: number; cost: number }>();
+    [...ledger].sort((a,b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id)).forEach(x => {
+      if (!x.symbol || !x.qty || !x.price) return;
+      const v = m.get(x.symbol) || { qty: 0, cost: 0 };
+      if (x.type === 'buy') { v.qty += x.qty; v.cost += x.amount; }
+      if (x.type === 'sell' && v.qty > 0) { const n = Math.min(x.qty,v.qty); v.cost -= (v.cost/v.qty)*n; v.qty -= n; }
+      m.set(x.symbol,v);
+    });
+    return Array.from(m.entries()).filter(([,v]) => v.qty > 0).map(([symbol,v]) => {
+      const close = rows.find(r => r.symbol === symbol)?.close ?? v.cost/v.qty;
+      return { symbol, qty:v.qty, avg:v.cost/v.qty, close, value:close*v.qty, pnl:close*v.qty-v.cost };
+    });
+  }, [ledger,rows]);
+  const portfolioValue = holdings.reduce((s,x) => s + x.value,0);
+  const addLedger = () => {
+    const qty = Number(qtyInput), price = Number(priceInput);
+    const amount = kind === 'deposit' ? Number(amountInput) : qty * price;
+    if (!ledgerDate || !Number.isFinite(amount) || amount <= 0 || (kind !== 'deposit' && (!symbolInput.trim() || qty <= 0 || price <= 0))) { setLedgerMsg('योग्य रक्कम / शेअर / Quantity / Price भरा.'); return; }
+    if (kind === 'buy' && amount > cashBalance) { setLedgerMsg('Cash Balance कमी आहे. आधी Deposit नोंदवा.'); return; }
+    if (kind === 'sell') {
+      const held = holdings.find(x => x.symbol === symbolInput.trim().toUpperCase())?.qty || 0;
+      if (qty > held) { setLedgerMsg('विक्रीची Quantity उपलब्ध Holdings पेक्षा जास्त आहे.'); return; }
+    }
+    setLedger(old => [...old,{id:String(Date.now()),type:kind,symbol:kind === 'deposit' ? undefined : symbolInput.trim().toUpperCase(),qty:kind === 'deposit' ? undefined : qty,price:kind === 'deposit' ? undefined : price,amount,date:ledgerDate}]);
+    setLedgerMsg('व्यवहाराची नोंद सेव्ह झाली.'); setAmountInput(''); setSymbolInput(''); setQtyInput('1'); setPriceInput('');
+  };
+
   const sectorStats = useMemo(() => {
     const groups = new Map<string, { count: number; breakouts: number; score: number }>();
     rows.filter(row => row.close >= 10 && row.close <= 30).forEach(row => {
@@ -183,22 +227,40 @@ export const MotiTipsView: React.FC = () => {
       <div className="rounded-xl border border-white/10 bg-[#0b1421] p-3"><p className="text-xs text-slate-400">शेवटचे वाचन</p><p className="mt-1 text-sm font-bold text-white">{updated || '—'}</p></div>
     </div>
 
+
     <section className="overflow-hidden rounded-xl border border-emerald-300/20 bg-[#0b1421]">
-      <button onClick={() => setShowWallet(value => !value)} className="flex w-full items-center justify-between px-4 py-3 text-left">
-        <div><h2 className="text-sm font-black text-white">MOTI Wallet <span className="ml-2 rounded-full bg-emerald-300/10 px-2 py-1 text-[10px] font-bold text-emerald-300">VIRTUAL</span></h2><p className="mt-1 text-xs text-slate-400">तुमचे निवडलेले Best Stocks · {wallet.length} stocks</p></div>
-        <span className="text-xs font-semibold text-emerald-300">{showWallet ? "Hide −" : "Open +"}</span>
+      <button onClick={() => setShowWallet(v => !v)} className="flex w-full items-center justify-between px-4 py-3 text-left">
+        <div><h2 className="text-sm font-black text-white">MOTI Investment Wallet</h2><p className="mt-1 text-xs text-slate-400">तुझी जमा रक्कम, खरेदी-विक्री आणि Portfolio</p></div>
+        <span className="text-xs text-emerald-300">{showWallet ? 'Hide −' : 'Open +'}</span>
       </button>
-      {showWallet && <div className="border-t border-white/10">
-        {wallet.length === 0 ? <p className="p-5 text-center text-xs text-slate-400">अजून Wallet रिकामे आहे. खालील यादीतून “+ Wallet” वापरून चांगले स्टॉक्स जोडा.</p> :
-          <div className="overflow-x-auto"><table className="w-full min-w-[650px] text-left text-xs">
-            <thead className="bg-white/[0.03] text-slate-400"><tr><th className="px-3 py-3">Stock</th><th className="px-3 py-3">Entry Price</th><th className="px-3 py-3">Latest Close</th><th className="px-3 py-3">P/L %</th><th className="px-3 py-3">Added Date</th><th className="px-3 py-3">Action</th></tr></thead>
-            <tbody>{walletRows.map(item => <tr key={item.symbol} className="border-t border-white/[0.06]">
-              <td className="px-3 py-3 font-bold text-white">{item.symbol}</td><td className="px-3 py-3 text-slate-300">{money(item.entryPrice)}</td><td className="px-3 py-3 text-slate-300">{money(item.currentPrice)}</td>
-              <td className={"px-3 py-3 font-bold " + (item.pnlPct >= 0 ? "text-emerald-300" : "text-rose-300")}>{item.pnlPct > 0 ? "+" : ""}{item.pnlPct.toFixed(2)}%</td>
-              <td className="px-3 py-3 text-slate-400">{dateLabel(item.entryDate)}</td><td className="px-3 py-3"><button onClick={() => removeFromWallet(item.symbol)} className="rounded-md border border-rose-300/20 px-2 py-1 text-rose-200">Remove</button></td>
-            </tr>)}</tbody>
-          </table></div>}
-        <p className="border-t border-white/[0.06] px-3 py-2 text-[10px] leading-4 text-slate-500">Entry = Wallet मध्ये add करतानाचा उपलब्ध Close. Latest Close = शेवटचा उपलब्ध scanner data. P/L मध्ये quantity, brokerage, taxes किंवा slippage धरलेले नाहीत. Wallet या browser/device मध्येच सेव्ह आहे.</p>
+      {showWallet && <div className="space-y-4 border-t border-white/10 p-3">
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          <div className="rounded-lg bg-white/[0.04] p-3"><p className="text-xs text-slate-400">एकूण जमा</p><b className="text-white">{money(deposits)}</b></div>
+          <div className="rounded-lg bg-white/[0.04] p-3"><p className="text-xs text-slate-400">एकूण खरेदी</p><b className="text-white">{money(buys)}</b></div>
+          <div className="rounded-lg bg-white/[0.04] p-3"><p className="text-xs text-slate-400">Cash Balance</p><b className="text-emerald-300">{money(cashBalance)}</b></div>
+          <div className="rounded-lg bg-white/[0.04] p-3"><p className="text-xs text-slate-400">Portfolio Value</p><b className="text-white">{money(portfolioValue)}</b></div>
+        </div>
+        <div className="rounded-lg border border-white/10 p-3">
+          <h3 className="mb-2 text-sm font-bold text-white">नवीन व्यवहार</h3>
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+            <select value={kind} onChange={e => setKind(e.target.value as typeof kind)} className="rounded-lg bg-[#07101c] p-2 text-sm text-white"><option value="deposit">पैसे जमा</option><option value="buy">शेअर खरेदी</option><option value="sell">शेअर विक्री</option></select>
+            <input type="date" value={ledgerDate} onChange={e => setLedgerDate(e.target.value)} className="rounded-lg bg-[#07101c] p-2 text-sm text-white" />
+            {kind === 'deposit' ? <input type="number" min="0.01" value={amountInput} onChange={e => setAmountInput(e.target.value)} placeholder="जमा रक्कम ₹" className="rounded-lg bg-[#07101c] p-2 text-sm text-white" /> : <>
+              <input value={symbolInput} onChange={e => setSymbolInput(e.target.value.toUpperCase())} placeholder="NSE Symbol" className="rounded-lg bg-[#07101c] p-2 text-sm text-white" />
+              <input type="number" min="0.0001" value={qtyInput} onChange={e => setQtyInput(e.target.value)} placeholder="Quantity" className="rounded-lg bg-[#07101c] p-2 text-sm text-white" />
+              <input type="number" min="0.01" value={priceInput} onChange={e => setPriceInput(e.target.value)} placeholder="प्रति शेअर भाव ₹" className="rounded-lg bg-[#07101c] p-2 text-sm text-white" />
+            </>}
+          </div>
+          <button onClick={addLedger} className="mt-3 rounded-lg bg-emerald-300 px-4 py-2 text-xs font-bold text-slate-950">नोंद सेव्ह करा</button>
+          {ledgerMsg && <p className="mt-2 text-xs text-emerald-300">{ledgerMsg}</p>}
+        </div>
+        <div><h3 className="mb-2 text-sm font-bold text-white">माझे Holdings</h3>
+          {holdings.length ? <div className="overflow-x-auto"><table className="w-full min-w-[600px] text-left text-xs"><thead className="text-slate-400"><tr><th className="p-2">शेअर</th><th className="p-2">Qty</th><th className="p-2">Avg Buy</th><th className="p-2">Latest Close</th><th className="p-2">Value</th><th className="p-2">P/L</th></tr></thead><tbody>{holdings.map(h => <tr key={h.symbol} className="border-t border-white/[0.06]"><td className="p-2 font-bold text-white">{h.symbol}</td><td className="p-2">{h.qty}</td><td className="p-2">{money(h.avg)}</td><td className="p-2">{money(h.close)}</td><td className="p-2">{money(h.value)}</td><td className={"p-2 font-bold " + (h.pnl >= 0 ? "text-emerald-300" : "text-rose-300")}>{money(h.pnl)}</td></tr>)}</tbody></table></div> : <p className="text-xs text-slate-400">खरेदी नोंदवल्यावर Holdings दिसतील.</p>}
+        </div>
+        <div><h3 className="mb-2 text-sm font-bold text-white">Transaction History</h3>
+          {ledger.length ? [...ledger].sort((a,b) => b.date.localeCompare(a.date)).map(x => <div key={x.id} className="flex justify-between gap-2 border-t border-white/[0.06] py-2 text-xs"><span className="text-slate-300">{x.date} · {x.type === 'deposit' ? 'जमा' : x.type === 'buy' ? 'खरेदी' : 'विक्री'} {x.symbol || ''} {x.qty ? '× ' + x.qty : ''}</span><b className="text-white">{money(x.amount)}</b></div>) : <p className="text-xs text-slate-400">अजून नोंदी नाहीत.</p>}
+        </div>
+        <p className="text-[10px] leading-4 text-slate-500">ही व्यवहार नोंदवही आहे; MOTI मधून थेट ऑर्डर execute होत नाही. Latest Close हा उपलब्ध scanner data आहे, live quote नाही. Brokerage/taxes समाविष्ट नाहीत. डेटा सध्या या browser/device मध्ये localStorage मध्ये सेव्ह होतो; cloud sync नाही. आधीचा Scanner/D1 डेटा बदललेला नाही.</p>
       </div>}
     </section>
     <div className="flex items-start gap-2 rounded-xl border border-sky-300/15 bg-[#0b1421] p-3 text-xs leading-5 text-slate-400">
