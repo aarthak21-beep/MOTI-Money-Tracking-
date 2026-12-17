@@ -19,7 +19,7 @@ export const TechnicalWealthBuilderView:React.FC=()=>{
    const r=raw as Record<string,unknown>;
    const symbol=String(r.symbol??'').trim().toUpperCase();
    const date=String(r.date??'').trim();
-   if(!symbol||!/^\\d{4}-\\d{2}-\\d{2}$/.test(date))return;
+   if(!symbol||!/^\d{4}-\\d{2}-\\d{2}$/.test(date))return;
    const key=date+'|'+symbol;
    const previous=merged.get(key)||{};
    const next={...previous,...Object.fromEntries(Object.entries(r).filter(([,v])=>v!==undefined&&v!==null&&v!==''))};
