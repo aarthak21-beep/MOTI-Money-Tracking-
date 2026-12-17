@@ -319,11 +319,27 @@ async function ensureFundamentalStorage(env) {
   )`).run();
 }
 
+async function runNseD1Operation(context, operation) {
+  const maxAttempts = 5;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      return await operation();
+    } catch (error) {
+      const message = String(error?.message || error);
+      if (!message.includes('D1 DB reset because its code was updated') || attempt === maxAttempts) {
+        console.error('NSE import D1 operation failed:', context, message);
+        throw new Error('NSE import D1 failure at ' + context + ': ' + message);
+      }
+      await new Promise(resolve => setTimeout(resolve, 1000 * attempt));
+    }
+  }
+}
+ 
 async function runWeeklyNseImport(env, options = {}) {
   // D1 may briefly reset its connection while a Worker version is being activated.
   // Retry only this exact transient error. Import writes are keyed by scanner/date
   // and use UPSERT, so replaying a partially completed import is idempotent.
-  const maxAttempts = 4;
+  const maxAttempts = 5;
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     try {
       return await runWeeklyNseImportAttempt(env, options);
@@ -331,7 +347,7 @@ async function runWeeklyNseImport(env, options = {}) {
       const message = String(error?.message || error);
       const isTransientD1Reset = message.includes('D1 DB reset because its code was updated');
       if (!isTransientD1Reset || attempt === maxAttempts) throw error;
-      await new Promise(resolve => setTimeout(resolve, 500 * attempt));
+      await new Promise(resolve => setTimeout(resolve, 1000 * attempt));
     }
   }
   throw new Error('NSE import retry loop ended unexpectedly.');
@@ -339,10 +355,10 @@ async function runWeeklyNseImport(env, options = {}) {
 
 async function runWeeklyNseImportAttempt(env, options = {}) {
   if (!env.MOTI_DB) throw new Error('MOTI_DB binding is missing.');
-  await env.MOTI_DB.prepare(`CREATE TABLE IF NOT EXISTS moti_scanner_data_chunks (
+  await runNseD1Operation('create scanner chunks table', () => env.MOTI_DB.prepare(`CREATE TABLE IF NOT EXISTS moti_scanner_data_chunks (
     scanner TEXT NOT NULL, chunk_key TEXT NOT NULL, data_json TEXT NOT NULL,
     updated_at TEXT NOT NULL, PRIMARY KEY (scanner, chunk_key)
-  )`).run();
+  )`).run());
   // Saturday cron imports the previous Monday-Friday; manual import fetches this Monday through today.
   const indiaToday = new Intl.DateTimeFormat('en-CA', {
     timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit'
@@ -443,9 +459,9 @@ async function runWeeklyNseImportAttempt(env, options = {}) {
     }
 
     for (const [scanner, incoming] of (options.targetScanner ? [[options.targetScanner, swingRows.filter(row => row.series === 'EQ')]] : [['swing', swingRows], ['smart-money', smartRows]])) {
-      const existing = await env.MOTI_DB.prepare(
+      const existing = await runNseD1Operation(scanner + ' read ' + date, () => env.MOTI_DB.prepare(
         'SELECT data_json FROM moti_scanner_data_chunks WHERE scanner = ?1 AND chunk_key = ?2'
-      ).bind(scanner, date).first();
+      ).bind(scanner, date).first());
       let oldRows = [];
       if (existing?.data_json) {
         try { oldRows = JSON.parse(existing.data_json); }
@@ -461,9 +477,9 @@ async function runWeeklyNseImportAttempt(env, options = {}) {
       }
       const json = JSON.stringify(Array.from(bySymbol.values()).sort((a, b) => a.symbol.localeCompare(b.symbol)));
       if (new TextEncoder().encode(json).byteLength > 5 * 1024 * 1024) throw new Error(scanner + ' ' + date + ' chunk exceeds 5 MB.');
-      await env.MOTI_DB.prepare(
+      await runNseD1Operation(scanner + ' save ' + date, () => env.MOTI_DB.prepare(
         'INSERT INTO moti_scanner_data_chunks (scanner, chunk_key, data_json, updated_at) VALUES (?1, ?2, ?3, ?4) ON CONFLICT(scanner, chunk_key) DO UPDATE SET data_json = excluded.data_json, updated_at = excluded.updated_at'
-      ).bind(scanner, date, json, updatedAt).run();
+      ).bind(scanner, date, json, updatedAt).run());
     }
     summary.datesImported.push(date);
     summary.rowsImported += options.targetScanner ? swingRows.filter(row => row.series === 'EQ').length : swingRows.length + smartRows.length;
@@ -482,12 +498,12 @@ async function runWeeklyNseImportAttempt(env, options = {}) {
   cutoffDate.setUTCDate(cutoffDate.getUTCDate() - 42);
   const retentionCutoff = cutoffDate.toISOString().slice(0, 10);
   for (const scanner of ['swing', 'smart-money']) {
-    const recentChunkKeys = await env.MOTI_DB.prepare(
+    const recentChunkKeys = await runNseD1Operation(scanner + ' list retention dates', () => env.MOTI_DB.prepare(
       'SELECT chunk_key FROM moti_scanner_data_chunks WHERE scanner = ?1 AND chunk_key >= ?2 AND chunk_key <= ?3 ORDER BY chunk_key'
-    ).bind(scanner, retentionCutoff, latestImportedDate).all();
-    const latestChunk = await env.MOTI_DB.prepare(
+    ).bind(scanner, retentionCutoff, latestImportedDate).all());
+    const latestChunk = await runNseD1Operation(scanner + ' read latest ' + latestImportedDate, () => env.MOTI_DB.prepare(
       'SELECT data_json FROM moti_scanner_data_chunks WHERE scanner = ?1 AND chunk_key = ?2'
-    ).bind(scanner, latestImportedDate).first();
+    ).bind(scanner, latestImportedDate).first());
     if (!latestChunk?.data_json) continue;
     let latestRows;
     try { latestRows = JSON.parse(latestChunk.data_json); } catch { throw new Error(scanner + ' latest imported chunk is invalid; retention cleanup cancelled.'); }
@@ -501,9 +517,9 @@ async function runWeeklyNseImportAttempt(env, options = {}) {
     }
     const retainedDates = [];
     for (const chunkRef of (recentChunkKeys.results || [])) {
-      const chunk = await env.MOTI_DB.prepare(
+      const chunk = await runNseD1Operation(scanner + ' read retention chunk ' + chunkRef.chunk_key, () => env.MOTI_DB.prepare(
         'SELECT data_json FROM moti_scanner_data_chunks WHERE scanner = ?1 AND chunk_key = ?2'
-      ).bind(scanner, chunkRef.chunk_key).first();
+      ).bind(scanner, chunkRef.chunk_key).first());
       if (!chunk?.data_json) continue;
       let chunkRows;
       try { chunkRows = JSON.parse(chunk.data_json); } catch { throw new Error(scanner + ' chunk ' + chunkRef.chunk_key + ' is invalid; retention cleanup cancelled.'); }
@@ -511,28 +527,28 @@ async function runWeeklyNseImportAttempt(env, options = {}) {
         String(row.series || '').toUpperCase() === 'EQ' && eligibleSymbols.has(String(row.symbol || '').toUpperCase())
       );
       if (!filtered.length) {
-        await env.MOTI_DB.prepare('DELETE FROM moti_scanner_data_chunks WHERE scanner = ?1 AND chunk_key = ?2').bind(scanner, chunkRef.chunk_key).run();
+        await runNseD1Operation(scanner + ' delete empty retention chunk ' + chunkRef.chunk_key, () => env.MOTI_DB.prepare('DELETE FROM moti_scanner_data_chunks WHERE scanner = ?1 AND chunk_key = ?2').bind(scanner, chunkRef.chunk_key).run());
         continue;
       }
       const json = JSON.stringify(filtered);
-      await env.MOTI_DB.prepare(
+      await runNseD1Operation(scanner + ' update retention chunk ' + chunkRef.chunk_key, () => env.MOTI_DB.prepare(
         'UPDATE moti_scanner_data_chunks SET data_json = ?3, updated_at = ?4 WHERE scanner = ?1 AND chunk_key = ?2'
-      ).bind(scanner, chunkRef.chunk_key, json, updatedAt).run();
+      ).bind(scanner, chunkRef.chunk_key, json, updatedAt).run());
       retainedDates.push(chunkRef.chunk_key);
     }
-    await env.MOTI_DB.prepare(
+    await runNseD1Operation(scanner + ' prune outside retention window', () => env.MOTI_DB.prepare(
       'DELETE FROM moti_scanner_data_chunks WHERE scanner = ?1 AND (chunk_key < ?2 OR chunk_key > ?3)'
-    ).bind(scanner, retentionCutoff, latestImportedDate).run();
-    await env.MOTI_DB.prepare('DELETE FROM moti_scanner_data WHERE scanner = ?1').bind(scanner).run();
+    ).bind(scanner, retentionCutoff, latestImportedDate).run());
+    await runNseD1Operation(scanner + ' clear legacy scanner row', () => env.MOTI_DB.prepare('DELETE FROM moti_scanner_data WHERE scanner = ?1').bind(scanner).run());
     summary.retention = summary.retention || {};
     summary.retention[scanner] = { eligibleSymbols: eligibleSymbols.size, retainedDates: retainedDates.length, cutoff: retentionCutoff, latestDate: latestImportedDate };
   }
   }
-  await env.MOTI_DB.prepare(`CREATE TABLE IF NOT EXISTS moti_nse_weekly_import_log (
+  await runNseD1Operation('create import log table', () => env.MOTI_DB.prepare(`CREATE TABLE IF NOT EXISTS moti_nse_weekly_import_log (
     id INTEGER PRIMARY KEY AUTOINCREMENT, ran_at TEXT NOT NULL, summary_json TEXT NOT NULL
-  )`).run();
-  await env.MOTI_DB.prepare('INSERT INTO moti_nse_weekly_import_log (ran_at, summary_json) VALUES (?1, ?2)')
-    .bind(updatedAt, JSON.stringify(summary)).run();
+  )`).run());
+  await runNseD1Operation('write import log', () => env.MOTI_DB.prepare('INSERT INTO moti_nse_weekly_import_log (ran_at, summary_json) VALUES (?1, ?2)')
+    .bind(updatedAt, JSON.stringify(summary)).run());
   return summary;
 }
 
