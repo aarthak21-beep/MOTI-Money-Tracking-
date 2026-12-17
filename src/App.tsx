@@ -398,7 +398,7 @@ function AuthenticatedApp() {
           )}
 
           {currentTab === 'motiTips' && <MotiTipsView />}
-          {currentTab === 'swingScanner' && <SwingScannerView />
+          {currentTab === 'swingScanner' && <SwingScannerView />}
           {currentTab === 'niftyOptionsCsv' && <NiftyOptionsCsvScannerView />}
           {currentTab === 'smartMoney' && <SmartMoneyScreenerView />}
           {currentTab === 'weeklyStrongStocks' && <WeeklyStrongStocksView />}
