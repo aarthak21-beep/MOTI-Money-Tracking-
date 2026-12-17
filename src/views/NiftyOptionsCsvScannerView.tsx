@@ -102,6 +102,14 @@ export const NiftyOptionsCsvScannerView:React.FC=()=>{
   const trigger=score>=3?`${resistanceText} च्या वर EOD close आणि पुढील session confirmation मिळाल्यावरच bullish setup विचारात घ्या.`:score<=-3?`${supportText} च्या खाली EOD close आणि पुढील session confirmation मिळाल्यावरच bearish setup विचारात घ्या.`:`${supportText} आणि ${resistanceText} यांच्या दरम्यान स्पष्ट breakout/breakdown व OI confirmation येईपर्यंत trade टाळा.`;
   return {label,tone,score,reasons,trigger};
  },[appliedSpotPrice,analysisRows,analytics]);
+ const levelWatch=useMemo(()=>{
+  const supportRow=analytics.support===undefined?undefined:analysisRows.find(r=>r.side==='PE'&&r.strike===analytics.support);
+  const resistanceRow=analytics.resistance===undefined?undefined:analysisRows.find(r=>r.side==='CE'&&r.strike===analytics.resistance);
+  const spot=number(appliedSpotPrice);
+  const bullish=spot!==undefined&&analytics.resistance!==undefined&&spot>analytics.resistance&&(resistanceRow?.oiChange||0)<0;
+  const bearish=spot!==undefined&&analytics.support!==undefined&&spot<analytics.support&&(supportRow?.oiChange||0)<0;
+  return {supportOi:supportRow?.oi,supportAdd:supportRow?.oiChange,resistanceOi:resistanceRow?.oi,resistanceAdd:resistanceRow?.oiChange,bullish,bearish};
+ },[analysisRows,analytics,appliedSpotPrice]);
  const expiryHistory=useMemo(()=>history.filter(s=>s.expiry===activeExpiry).sort((a,b)=>a.date.localeCompare(b.date)||a.uploadedAt.localeCompare(b.uploadedAt)),[history,activeExpiry]);
  const previousSnapshot=expiryHistory.length>1?expiryHistory[expiryHistory.length-2]:undefined;
  const latestSnapshot=expiryHistory.length?expiryHistory[expiryHistory.length-1]:undefined;
@@ -217,6 +225,16 @@ export const NiftyOptionsCsvScannerView:React.FC=()=>{
     <div className="mt-3 rounded-lg bg-black/25 p-3"><p className="text-xs font-bold text-cyan-200">Confirmation needed</p><p className="mt-1 text-sm text-white">{tradeDecision.trigger}</p></div>
     <div className="mt-3"><p className="text-xs font-bold text-slate-300">Bias reasons</p><ul className="mt-2 space-y-1.5">{tradeDecision.reasons.map((reason,i)=><li key={i} className="text-xs leading-relaxed text-slate-300">• {reason}</li>)}</ul></div>
     <p className="mt-3 text-[10px] leading-relaxed text-amber-200/80">हा नियमाधारित EOD bias आहे; buy/sell recommendation नाही. Intraday OHLC/ATR नसल्याने अचूक Entry, Stop-loss व Targets मोजता येत नाहीत. पुढील session मध्ये price action आणि OI पुन्हा तपासा.</p>
+   </section>
+   <section className="rounded-2xl border border-cyan-300/20 bg-gradient-to-br from-[#10212b] to-[#0b1421] p-4 sm:p-5">
+    <p className="text-[11px] font-bold tracking-[.18em] text-cyan-200">MOTI · QUICK WATCHLIST</p><h2 className="mt-1 text-lg font-black text-white">Strong Levels & Confirmation</h2>
+    <p className="mt-1 text-xs text-slate-400">दररोज या चार गोष्टी एकाच ठिकाणी तपासा. Strong म्हणजे त्या strike वर OI addition सकारात्मक आहे; हमखास support/resistance नाही.</p>
+    <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+     <div className="rounded-xl border border-emerald-300/15 bg-emerald-400/5 p-3"><p className="text-xs font-bold text-emerald-300">Support watch · PE</p><p className="mt-1 text-xl font-black text-white">{fmt(analytics.support)}</p><p className="mt-1 text-xs text-slate-300">PE OI: {fmt(levelWatch.supportOi)}</p><p className={"mt-1 text-xs font-semibold "+((levelWatch.supportAdd||0)>0?'text-emerald-300':'text-slate-400')}>PE OI addition: {fmt(levelWatch.supportAdd)}</p><p className="mt-1 text-[11px] text-slate-400">{(levelWatch.supportAdd||0)>0?'PE OI वाढत आहे · Support मजबूत होण्याचा संकेत':'Positive PE OI addition दिसत नाही'}</p></div>
+     <div className="rounded-xl border border-rose-300/15 bg-rose-400/5 p-3"><p className="text-xs font-bold text-rose-300">Resistance watch · CE</p><p className="mt-1 text-xl font-black text-white">{fmt(analytics.resistance)}</p><p className="mt-1 text-xs text-slate-300">CE OI: {fmt(levelWatch.resistanceOi)}</p><p className={"mt-1 text-xs font-semibold "+((levelWatch.resistanceAdd||0)>0?'text-rose-300':'text-slate-400')}>CE OI addition: {fmt(levelWatch.resistanceAdd)}</p><p className="mt-1 text-[11px] text-slate-400">{(levelWatch.resistanceAdd||0)>0?'CE OI वाढत आहे · Resistance मजबूत होण्याचा संकेत':'Positive CE OI addition दिसत नाही'}</p></div>
+    </div>
+    <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2"><div className="rounded-lg bg-black/25 p-3"><p className="text-xs font-bold text-emerald-200">Bullish confirmation</p><p className="mt-1 text-sm text-white">{levelWatch.bullish?'Spot Resistance च्या वर आहे आणि त्या CE strike वर OI कमी झाले आहे. पुढील session price hold तपासा.':'Resistance च्या वर टिकणारा Spot आणि CE OI unwinding अजून दोन्ही confirm नाहीत.'}</p></div><div className="rounded-lg bg-black/25 p-3"><p className="text-xs font-bold text-rose-200">Bearish confirmation</p><p className="mt-1 text-sm text-white">{levelWatch.bearish?'Spot Support च्या खाली आहे आणि त्या PE strike वर OI कमी झाले आहे. पुढील session price hold तपासा.':'Support च्या खाली टिकणारा Spot आणि PE OI unwinding अजून दोन्ही confirm नाहीत.'}</p></div></div>
+    <p className="mt-2 text-[10px] leading-relaxed text-amber-100/70">हा EOD CSV-आधारित watchlist आहे, live signal किंवा buy/sell call नाही. Breakout/breakdown नंतर price hold आणि volume confirmation स्वतंत्रपणे तपासा.</p>
    </section>
    <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
     <div className="rounded-xl border border-white/10 bg-[#0b1421] p-4"><p className="text-xs text-slate-400">Total CE OI</p><p className="mt-1 text-2xl font-black text-rose-300">{fmt(totals.ce)}</p></div>
