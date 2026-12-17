@@ -9,6 +9,7 @@ interface MobileBottomNavProps {
 export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({ currentTab, onSelectTab }) => {
   const tabs = [
     { id: 'dashboard', label: 'Home', icon: LayoutDashboard },
+    { id: 'motiTips', label: 'MOTI Tips', icon: TrendingUp },
     { id: 'swingScanner', label: 'Scanner', icon: Activity },
     { id: 'niftyOptionsCsv', label: 'NIFTY Options', icon: Activity },
     { id: 'smartMoney', label: 'Smart Money', icon: Search },
