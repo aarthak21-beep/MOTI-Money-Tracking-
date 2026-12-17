@@ -1,6 +1,6 @@
 import { ChartPatternPanel } from '../components/ChartPatternPanel';
 import React, { useEffect, useMemo, useState } from 'react';
-import { loadScannerData, saveScannerData, deleteScannerData, savePennyStockHistory, compactScannerRows, saveScannerDataSnapshot } from '../services/cloudScannerStorage';
+import { loadScannerData, saveScannerData, deleteScannerData, deleteScannerSymbol, savePennyStockHistory, compactScannerRows, saveScannerDataSnapshot } from '../services/cloudScannerStorage';
 import { Activity, Upload, Download, Trash2, Search, ShieldAlert, FileSpreadsheet, Info } from 'lucide-react';
 
 type StockRow = {
@@ -500,7 +500,7 @@ export const SmartMoneyScreenerView: React.FC = () => {
   };
   const removeStock = async (symbol: string) => {
     if (!window.confirm(symbol + ' ची Smart Money मधील सर्व दिवसांची नोंद delete करायची?')) return;
-    try { const updated = rows.filter(r => r.symbol !== symbol); await saveScannerData('smart-money', updated); setRows(updated); setMessage(symbol + ' ची सर्व इतिहासासह नोंद delete केली.'); }
+    try { const updated = rows.filter(r => r.symbol !== symbol); await deleteScannerSymbol('smart-money', symbol); setRows(updated); setMessage(symbol + ' ची सर्व इतिहासासह नोंद delete केली.'); }
     catch { setError(symbol + ' delete करता आला नाही.'); }
   };
   const clear = async () => {
