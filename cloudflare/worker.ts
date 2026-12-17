@@ -756,44 +756,6 @@ export default {
         }
         return;
       }
-      if (controller.cron === '30 11 * * 1-5') {
-        try {
-          await env.MOTI_DB.prepare('CREATE TABLE IF NOT EXISTS moti_scanner_data (scanner TEXT PRIMARY KEY NOT NULL, data_json TEXT NOT NULL, updated_at TEXT NOT NULL)').run();
-          await env.MOTI_DB.prepare('CREATE TABLE IF NOT EXISTS nifty_pattern_refresh_runs (id INTEGER PRIMARY KEY AUTOINCREMENT, ran_at TEXT NOT NULL, status TEXT NOT NULL, candle_count INTEGER NOT NULL, last_updated_at TEXT)').run();
-          const stored = await env.MOTI_DB.prepare("SELECT data_json, updated_at FROM moti_scanner_data WHERE scanner = 'nifty-chart-patterns'").first();
-          const candles = stored?.data_json ? JSON.parse(stored.data_json) : [];
-          const candleCount = Array.isArray(candles) ? candles.filter(row => row && /^\d{4}-\d{2}-\d{2}$/.test(String(row.date || '')) && [row.open, row.high, row.low, row.close].every(value => Number.isFinite(Number(value)))).length : 0;
-          const status = candleCount ? 'ready' : 'data_missing';
-          await env.MOTI_DB.prepare('INSERT INTO nifty_pattern_refresh_runs (ran_at, status, candle_count, last_updated_at) VALUES (?1, ?2, ?3, ?4)')
-            .bind(new Date().toISOString(), status, candleCount, stored?.updated_at || null).run();
-        } catch (error) {
-          console.error('NIFTY pattern scheduled status check failed:', error);
-          try {
-            await env.MOTI_DB.prepare('CREATE TABLE IF NOT EXISTS nifty_pattern_refresh_runs (id INTEGER PRIMARY KEY AUTOINCREMENT, ran_at TEXT NOT NULL, status TEXT NOT NULL, candle_count INTEGER NOT NULL, last_updated_at TEXT)').run();
-            await env.MOTI_DB.prepare('INSERT INTO nifty_pattern_refresh_runs (ran_at, status, candle_count, last_updated_at) VALUES (?1, ?2, 0, NULL)')
-              .bind(new Date().toISOString(), 'error').run();
-          } catch (logError) { console.error('NIFTY pattern status logging failed:', logError); }
-        }
-        return;
-      }
-      try {
-        // Saturday 07:30 IST imports NSE Bhavcopy; keep this cron unchanged.
-        await runWeeklyNseImport(env);
-      } catch (error) {
-        try {
-          await env.MOTI_DB.prepare('CREATE TABLE IF NOT EXISTS moti_nse_weekly_import_log (id INTEGER PRIMARY KEY AUTOINCREMENT, ran_at TEXT NOT NULL, summary_json TEXT NOT NULL)').run();
-          await env.MOTI_DB.prepare('INSERT INTO moti_nse_weekly_import_log (ran_at, summary_json) VALUES (?1, ?2)').bind(new Date().toISOString(), JSON.stringify({ errors: [String(error?.message || error)], datesImported: [], rowsImported: 0 })).run();
-        } catch (logError) { console.error('NSE weekly import status logging failed:', logError); }
-        console.error('NSE weekly import failed:', error);
-      }
-    })());
-  },
-  async fetch(request, env) {
-    const url = new URL(request.url);
-    const requestOrigin = request.headers.get('Origin') || '';
-    const origin = requestOrigin && isAllowedOrigin(requestOrigin, env) ? requestOrigin : 'https://moti-money-tracking.pages.dev';
-
-    if (request.method === 'OPTIONS') {
       if (requestOrigin && !isAllowedOrigin(requestOrigin, env)) return new Response(null, { status: 403 });
       return new Response(null, {
         status: 204,
