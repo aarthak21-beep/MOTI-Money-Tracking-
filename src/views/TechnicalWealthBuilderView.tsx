@@ -21,7 +21,7 @@ const toWeeklyCandles=(daily:Row[]):Row[]=>{
 };
 
 export const TechnicalWealthBuilderView:React.FC=()=>{
- const [rows,setRows]=useState<Row[]>([]); const [diagnostics,setDiagnostics]=useState<Diagnostics>({fetched:0,merged:0,eq:0,valid:0,symbols20:0,priceRange:0}); const [loading,setLoading]=useState(true); const [error,setError]=useState(''); const [query,setQuery]=useState(''); const [updated,setUpdated]=useState('');
+ const [rows,setRows]=useState<Row[]>([]); const [diagnostics,setDiagnostics]=useState<Diagnostics>({fetched:0,merged:0,eq:0,valid:0,symbols20:0,priceRange:0}); const [loading,setLoading]=useState(true); const [backfilling,setBackfilling]=useState(false); const [backfillMessage,setBackfillMessage]=useState(''); const [error,setError]=useState(''); const [query,setQuery]=useState(''); const [updated,setUpdated]=useState('');
  const refresh=async()=>{setLoading(true);setError('');try{
   const stored=await loadScannerData<unknown[]>('technical-wealth');
   const sourceRows=Array.isArray(stored)?stored:[];
