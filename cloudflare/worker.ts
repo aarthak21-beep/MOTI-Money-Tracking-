@@ -2578,21 +2578,21 @@ export default {
         `).run();
       }
       const pageSize = 3; // Keep each mobile response near 2 MB instead of up to 7 MB.
-      const pageOffset = (scanner === 'swing' || scanner === 'smart-money')
+      const pageOffset = (scanner === 'swing' || scanner === 'smart-money' || scanner === 'technical-wealth')
         ? Math.max(0, Number.parseInt(url.searchParams.get('offset') || '0', 10) || 0) : 0;
       const row = pageOffset === 0 || (scanner !== 'swing' && scanner !== 'smart-money')
         ? await env.MOTI_DB.prepare(
             'SELECT data_json, updated_at FROM moti_scanner_data WHERE scanner = ?1'
           ).bind(scanner).first()
         : null;
-      const chunks = (scanner === 'swing' || scanner === 'smart-money')
+      const chunks = (scanner === 'swing' || scanner === 'smart-money' || scanner === 'technical-wealth')
         ? await env.MOTI_DB.prepare(
             'SELECT data_json, updated_at FROM moti_scanner_data_chunks WHERE scanner = ?1 ORDER BY chunk_key LIMIT ?2 OFFSET ?3'
           ).bind(scanner, pageSize, pageOffset).all()
         : await env.MOTI_DB.prepare(
             'SELECT data_json, updated_at FROM moti_scanner_data_chunks WHERE scanner = ?1 ORDER BY chunk_key'
           ).bind(scanner).all();
-      const chunkCount = (scanner === 'swing' || scanner === 'smart-money')
+      const chunkCount = (scanner === 'swing' || scanner === 'smart-money' || scanner === 'technical-wealth')
         ? await env.MOTI_DB.prepare(
             'SELECT COUNT(*) AS total FROM moti_scanner_data_chunks WHERE scanner = ?1'
           ).bind(scanner).first()
@@ -2602,7 +2602,7 @@ export default {
         const parsed = JSON.parse(item.data_json);
         return Array.isArray(parsed) ? parsed : [];
       });
-        if (scanner === 'swing' || scanner === 'smart-money') {
+        if (scanner === 'swing' || scanner === 'smart-money' || scanner === 'technical-wealth') {
           const merged = new Map();
           for (const item of [...(Array.isArray(legacy) ? legacy : []), ...chunkRows]) {
             const key = String(item?.date || (scanner === 'smart-money' ? 'undated' : '')) + '|' + String(item?.symbol || '');
@@ -2650,7 +2650,7 @@ export default {
       }
       const updatedAt = new Date().toISOString();
 
-      if ((scanner === 'swing' || scanner === 'smart-money') && (payload.mode === 'replace' || payload.mode === 'merge' || payload.mode === 'replace-date' || payload.mode === 'prune')) {
+      if ((scanner === 'swing' || scanner === 'smart-money' || scanner === 'technical-wealth') && (payload.mode === 'replace' || payload.mode === 'merge' || payload.mode === 'replace-date' || payload.mode === 'prune')) {
         await env.MOTI_DB.prepare(`
           CREATE TABLE IF NOT EXISTS moti_scanner_data_chunks (
             scanner TEXT NOT NULL,
@@ -2665,7 +2665,7 @@ export default {
       // An empty Swing replace is the explicit Clear History action.
       // Clear only Swing rows from both storage layers so GET cannot resurrect
       // the legacy snapshot after the date chunks have been removed.
-      if ((scanner === 'swing' || scanner === 'smart-money') && payload.mode === 'replace' && Array.isArray(payload.data) && payload.data.length === 0) {
+      if ((scanner === 'swing' || scanner === 'smart-money' || scanner === 'technical-wealth') && payload.mode === 'replace' && Array.isArray(payload.data) && payload.data.length === 0) {
         await env.MOTI_DB.prepare(
           'DELETE FROM moti_scanner_data_chunks WHERE scanner = ?1'
         ).bind(scanner).run();
@@ -2685,13 +2685,13 @@ export default {
         return response({ ok: true, scanner, cleared: true, updatedAt }, 200, origin);
       }
 
-      if ((scanner === 'swing' || scanner === 'smart-money') && payload.mode === 'replace') {
+      if ((scanner === 'swing' || scanner === 'smart-money' || scanner === 'technical-wealth') && payload.mode === 'replace') {
         await env.MOTI_DB.prepare(
           'DELETE FROM moti_scanner_data_chunks WHERE scanner = ?1'
         ).bind(scanner).run();
       }
 
-      if ((scanner === 'swing' || scanner === 'smart-money') && (payload.mode === 'merge' || payload.mode === 'replace-date')) {
+      if ((scanner === 'swing' || scanner === 'smart-money' || scanner === 'technical-wealth') && (payload.mode === 'merge' || payload.mode === 'replace-date')) {
         if (!Array.isArray(payload.data) || payload.data.length === 0) {
           return response({
             error: 'No Swing rows supplied for D1 merge.'
@@ -2768,7 +2768,7 @@ export default {
         return response({ ok: true, scanner, updatedAt, chunksSaved: byDate.size }, 200, origin);
       }
 
-      if ((scanner === 'swing' || scanner === 'smart-money') && payload.mode === 'prune') {
+      if ((scanner === 'swing' || scanner === 'smart-money' || scanner === 'technical-wealth') && payload.mode === 'prune') {
         const keepDates = payload.data?.keepDates;
         if (!Array.isArray(keepDates) || keepDates.length === 0 || keepDates.length > 60 || keepDates.some(date => !/^\d{4}-\d{2}-\d{2}$/.test(String(date)))) {
           return response({ error: 'Invalid retained-date list; refusing to prune scanner history.' }, 400, origin);
