@@ -320,6 +320,20 @@ async function ensureFundamentalStorage(env) {
 }
 
 async function runWeeklyNseImport(env, options = {}) {
+  // Cloudflare can briefly reset a D1 connection while deploying updated Worker code.
+  // Retry this specific transient failure once. NSE imports use deterministic date keys
+  // and UPSERTs, so replaying a partially completed batch is idempotent.
+  try {
+    return await runWeeklyNseImportAttempt(env, options);
+  } catch (error) {
+    const message = String(error?.message || error);
+    if (!message.includes('D1 DB reset because its code was updated')) throw error;
+    await new Promise(resolve => setTimeout(resolve, 500));
+    return await runWeeklyNseImportAttempt(env, options);
+  }
+}
+
+async function runWeeklyNseImportAttempt(env, options = {}) {
   if (!env.MOTI_DB) throw new Error('MOTI_DB binding is missing.');
   await env.MOTI_DB.prepare(`CREATE TABLE IF NOT EXISTS moti_scanner_data_chunks (
     scanner TEXT NOT NULL, chunk_key TEXT NOT NULL, data_json TEXT NOT NULL,
