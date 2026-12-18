@@ -11,6 +11,23 @@ const norm=(s:string)=>s.toLowerCase().replace(/[^a-z0-9]/g,'');
 const number=(s:string|undefined):number|undefined=>{ if(!s || ['-','na','n/a','null'].includes(s.trim().toLowerCase())) return undefined; const raw=s.trim().replace(/[₹,%\s,]/g,''); const accounting=raw.startsWith('(')&&raw.endsWith(')'); const n=Number(accounting?'-'+raw.slice(1,-1):raw); return Number.isFinite(n)?n:undefined; };
 const filterRowsBySpot=(rows:OptionRow[],_spotValue?:string)=>rows;
 const isCompleteOptionChain=(rows:OptionRow[]=[]):boolean=>{if(!rows.length)return false;const byStrike=new Map<number,Set<Side>>();const seen=new Set<string>();for(const row of rows){if(!Number.isFinite(row.strike)||row.strike<=0||!['CE','PE'].includes(row.side)||row.oi===undefined||!Number.isFinite(row.oi)||row.oi<0)return false;const key=row.strike+'|'+row.side;if(seen.has(key))return false;seen.add(key);const group=byStrike.get(row.strike)||new Set<Side>();group.add(row.side);byStrike.set(row.strike,group);}const paired=[...byStrike.entries()];if(!paired.every(([,group])=>group.has('CE')&&group.has('PE')))return false;const ceOi=rows.filter(r=>r.side==='CE').reduce((n,r)=>n+r.oi!,0),peOi=rows.filter(r=>r.side==='PE').reduce((n,r)=>n+r.oi!,0);return ceOi>0&&peOi>0;};
+const getAnalyzableOptionRows=(rows:OptionRow[]=[]):OptionRow[]=>{
+ const byStrike=new Map<number,OptionRow[]>();
+ for(const row of rows){
+  if(!Number.isFinite(row.strike)||row.strike<=0||!['CE','PE'].includes(row.side)||row.oi===undefined||!Number.isFinite(row.oi)||row.oi<0)continue;
+  const group=byStrike.get(row.strike)||[];
+  group.push(row);
+  byStrike.set(row.strike,group);
+ }
+ const valid:OptionRow[]=[];
+ for(const group of byStrike.values()){
+  if(group.length!==2||group.filter(r=>r.side==='CE').length!==1||group.filter(r=>r.side==='PE').length!==1)continue;
+  valid.push(...group);
+ }
+ const ce=valid.filter(r=>r.side==='CE').reduce((n,r)=>n+(r.oi||0),0);
+ const pe=valid.filter(r=>r.side==='PE').reduce((n,r)=>n+(r.oi||0),0);
+ return ce>0&&pe>0?valid.sort((a,b)=>a.strike-b.strike||(a.side==='CE'?-1:1)):[];
+};
 const hasFullSideCoverage=(rows:OptionRow[],key:'oiChange'|'volume'|'change'):boolean=>{const ce=rows.filter(r=>r.side==='CE'),pe=rows.filter(r=>r.side==='PE');return ce.length>0&&pe.length>0&&ce.every(r=>r[key]!==undefined)&&pe.every(r=>r[key]!==undefined);};
 function split(line:string){const out:string[]=[];let v='',q=false;for(let i=0;i<line.length;i++){const c=line[i];if(c==='"'){if(q&&line[i+1]==='"'){v+='"';i++;}else q=!q;}else if(c===','&&!q){out.push(v.trim());v='';}else v+=c;}out.push(v.trim());return out;}
 export function parse(text:string):OptionRow[]{
@@ -118,7 +135,7 @@ export const NiftyOptionsCsvScannerView:React.FC=()=>{
  const activeExpirySnapshot=useMemo(()=>history.filter(s=>s.expiry===activeExpiry).sort((a,b)=>a.date.localeCompare(b.date)||a.uploadedAt.localeCompare(b.uploadedAt)).at(-1),[history,activeExpiry]);
  useEffect(()=>{if(!activeExpirySnapshot)return;setRows((activeExpirySnapshot.rows||[]).map(r=>({...r,expiry:activeExpirySnapshot.expiry||r.expiry})));setFileName(activeExpirySnapshot.fileName||'');setSpotPrice(activeExpirySnapshot.spotPrice||'');setAppliedSpotPrice(activeExpirySnapshot.spotPrice||'');},[activeExpirySnapshot]);
  const expiryRows=useMemo(()=>!activeExpiry?(expiries.length?[]:rows):rows.filter(r=>!r.expiry?.trim()||r.expiry.trim()===activeExpiry),[rows,expiries,activeExpiry]);
- const analysisRows=useMemo(()=>isCompleteOptionChain(expiryRows)?filterRowsBySpot(expiryRows,appliedSpotPrice):[],[expiryRows,appliedSpotPrice]);const tableRows=analysisRows;
+ const analysisRows=useMemo(()=>filterRowsBySpot(getAnalyzableOptionRows(expiryRows),appliedSpotPrice),[expiryRows,appliedSpotPrice]);const tableRows=analysisRows;
  const filtered=useMemo(()=>tableRows.filter(r=>(side==='ALL'||r.side===side)&&(!query||String(r.strike).includes(query))),[tableRows,side,query]);
  const totals=useMemo(()=>({ce:analysisRows.filter(r=>r.side==='CE').reduce((s,r)=>s+(r.oi||0),0),pe:analysisRows.filter(r=>r.side==='PE').reduce((s,r)=>s+(r.oi||0),0),vol:analysisRows.reduce((s,r)=>s+(r.volume||0),0)}),[analysisRows]);
  const maxOi=Math.max(1,...analysisRows.map(r=>r.oi||0));
@@ -288,7 +305,7 @@ export const NiftyOptionsCsvScannerView:React.FC=()=>{
    <label className="nifty-csv-upload-panel mt-3 flex cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed border-emerald-300/35 bg-black/20 px-4 py-7 text-center hover:bg-emerald-300/5">
     <Upload className="h-7 w-7 text-emerald-300"/><span className="mt-2 text-sm font-bold text-white">Upload NIFTY option-chain CSV</span><span className="mt-1 text-xs text-slate-400">NSE option chain CSV किंवा CE/PE columns असलेली CSV</span><input type="file" accept=".csv,text/csv" className="nifty-csv-picker-input" onChange={e=>onFile(e.target.files?.[0])}/>
    </label>
-   <div className="mt-3 flex flex-wrap items-end gap-2"><label className="block w-full max-w-xs text-xs font-semibold text-slate-300">NIFTY Spot Price (उदा. 24312.40)<input type="number" inputMode="decimal" min="0.01" step="0.01" required value={spotPrice} onChange={e=>setSpotPrice(e.target.value)} placeholder="Spot Price टाका" className="mt-1 block w-full rounded-lg border border-white/10 bg-[#111e2d] px-3 py-2 text-sm text-white"/></label><button type="button" onClick={applySpotPrice} className="rounded-lg bg-emerald-400 px-4 py-2.5 text-sm font-bold text-slate-950">Apply Spot Price</button></div><p className="mt-2 text-xs text-cyan-200">{'संपूर्ण NSE CSV analysis · '+tableRows.length+' / '+expiryRows.length+' rows'}</p>
+   <div className="mt-3 flex flex-wrap items-end gap-2"><label className="block w-full max-w-xs text-xs font-semibold text-slate-300">NIFTY Spot Price (उदा. 24312.40)<input type="number" inputMode="decimal" min="0.01" step="0.01" required value={spotPrice} onChange={e=>setSpotPrice(e.target.value)} placeholder="Spot Price टाका" className="mt-1 block w-full rounded-lg border border-white/10 bg-[#111e2d] px-3 py-2 text-sm text-white"/></label><button type="button" onClick={applySpotPrice} className="rounded-lg bg-emerald-400 px-4 py-2.5 text-sm font-bold text-slate-950">Apply Spot Price</button></div><p className="mt-2 text-xs text-cyan-200">{'संपूर्ण NSE CSV analysis · '+tableRows.length+' valid paired rows / '+expiryRows.length+' loaded rows'}</p>
    {historyLoading&&<p className="mt-3 text-xs text-slate-400">D1 मधून जुना CSV history load होत आहे…</p>}{fileName&&<p className="mt-3 flex items-center gap-2 text-xs text-emerald-300"><FileSpreadsheet className="h-4 w-4"/>{fileName} · {rows.length} option rows loaded</p>}
    {error&&<p role="alert" className="mt-3 rounded-lg border border-rose-400/30 bg-rose-400/10 p-3 text-sm text-rose-300">{error}</p>}
   </section>
