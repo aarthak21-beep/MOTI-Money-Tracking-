@@ -219,7 +219,7 @@ export const NiftyOptionsCsvScannerView:React.FC=()=>{
    if(ceOi<=0||peOi<=0||!ce.length||!pe.length)return null;
    const pcr=peOi/ceOi,hasVolume=ce.some(r=>r.volume!==undefined)&&pe.some(r=>r.volume!==undefined)&&ceVol>0&&peVol>0,volPcr=hasVolume?peVol/ceVol:undefined,ceAdd=sum(ce,'oiChange'),peAdd=sum(pe,'oiChange');
    let score=0;if(pcr>=1.15)score+=2;else if(pcr<=0.85)score-=2;
-   const hasOiChange=ce.some(r=>r.oiChange!==undefined)||pe.some(r=>r.oiChange!==undefined);const oiThreshold=Math.max(1,Math.max(Math.abs(ceAdd),Math.abs(peAdd))*0.1);if(hasOiChange){if(peAdd-ceAdd>oiThreshold)score+=1;else if(ceAdd-peAdd>oiThreshold)score-=1;}
+   const hasOiChange=ce.some(r=>r.oiChange!==undefined)&&pe.some(r=>r.oiChange!==undefined);const oiThreshold=Math.max(1,Math.max(Math.abs(ceAdd),Math.abs(peAdd))*0.1);if(hasOiChange){if(peAdd-ceAdd>oiThreshold)score+=1;else if(ceAdd-peAdd>oiThreshold)score-=1;}
    if(volPcr!==undefined){if(volPcr>=1.1)score+=1;else if(volPcr<=0.9)score-=1;}
    const premiumRows=scopedRows.filter(r=>Math.abs(r.strike-spot)<=500&&r.change!==undefined&&r.change!==0&&r.volume!==undefined);let bullishPremium=0,bearishPremium=0;for(const r of premiumRows){const weight=Math.max(1,r.volume||0),premiumChange=r.change??0;if((r.side==='CE'&&premiumChange>0)||(r.side==='PE'&&premiumChange<0))bullishPremium+=weight;else bearishPremium+=weight;}if(premiumRows.length>=4&&premiumRows.some(r=>r.side==='CE')&&premiumRows.some(r=>r.side==='PE')&&bullishPremium>bearishPremium*1.2)score++;else if(premiumRows.length>=4&&premiumRows.some(r=>r.side==='CE')&&premiumRows.some(r=>r.side==='PE')&&bearishPremium>bullishPremium*1.2)score--;
    const signal=score>=3?'UP':score<=-3?'DOWN':'WAIT';
