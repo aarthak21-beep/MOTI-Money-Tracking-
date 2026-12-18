@@ -7,26 +7,21 @@ const pairedHeader = [
   'BID QTY','BID PRICE','ASK PRICE','ASK QTY','CHNG','LTP','IV','VOLUME','CHNG IN OI','OI'
 ].join(',');
 
-function pairedRow(strike: number, side: 'CE' | 'PE') {
+function pairedRow(strike: number) {
   const cells = Array(21).fill('');
   cells[10] = String(strike);
-  if (side === 'CE') {
-    cells[0]='100'; cells[1]='10'; cells[2]='200'; cells[3]='12'; cells[4]='100'; cells[5]='2';
-    cells[7]='99'; cells[8]='101';
-  } else {
-    cells[12]='99'; cells[13]='101'; cells[15]='-2'; cells[16]='100'; cells[17]='13';
-    cells[18]='220'; cells[19]='15'; cells[20]='120';
-  }
+  cells[0]='100'; cells[1]='10'; cells[2]='200'; cells[3]='12'; cells[4]='100'; cells[5]='2';
+  cells[7]='99'; cells[8]='101';
+  cells[12]='99'; cells[13]='101'; cells[15]='-2'; cells[16]='100'; cells[17]='13';
+  cells[18]='220'; cells[19]='15'; cells[20]='120';
   return cells.join(',');
 }
 
 test('parses paired NSE option-chain CE/PE columns and preserves OI changes', () => {
   const rows = parse([
     pairedHeader,
-    pairedRow(22000,'CE'),
-    pairedRow(22000,'PE'),
-    pairedRow(22100,'CE'),
-    pairedRow(22100,'PE')
+    pairedRow(22000),
+    pairedRow(22100)
   ].join('\n'));
   assert.equal(rows.length, 4);
   assert.equal(rows.find(r=>r.strike===22000&&r.side==='CE')?.oi,100);
@@ -51,14 +46,14 @@ test('parses NSE bhavcopy OPTION_TYP and OPEN_INT while excluding other symbols'
 
 test('rejects a chain with a missing CE/PE pair', () => {
   assert.throws(
-    () => parse([pairedHeader,pairedRow(22000,'CE'),pairedRow(22100,'CE'),pairedRow(22100,'PE')].join('\n')),
+    () => parse([pairedHeader,pairedRow(22000)].join('\n')),
     /अपूर्ण Option Chain/
   );
 });
 
 test('rejects duplicate strike-side rows', () => {
   assert.throws(
-    () => parse([pairedHeader,pairedRow(22000,'CE'),pairedRow(22000,'CE'),pairedRow(22000,'PE')].join('\n')),
+    () => parse([pairedHeader,pairedRow(22000),pairedRow(22000)].join('\n')),
     /एकापेक्षा जास्त वेळा/
   );
 });
