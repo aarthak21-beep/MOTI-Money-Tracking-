@@ -10,7 +10,7 @@ const indiaDate=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',yea
 const norm=(s:string)=>s.toLowerCase().replace(/[^a-z0-9]/g,'');
 const number=(s:string|undefined):number|undefined=>{ if(!s || ['-','na','n/a','null'].includes(s.trim().toLowerCase())) return undefined; const raw=s.trim().replace(/[₹,%\s,]/g,''); const accounting=raw.startsWith('(')&&raw.endsWith(')'); const n=Number(accounting?'-'+raw.slice(1,-1):raw); return Number.isFinite(n)?n:undefined; };
 const filterRowsBySpot=(rows:OptionRow[],_spotValue?:string)=>rows;
-const isCompleteOptionChain=(rows:OptionRow[]=[]):boolean=>{if(!rows.length)return false;const byStrike=new Map<number,OptionRow[]>();for(const row of rows){const group=byStrike.get(row.strike)||[];group.push(row);byStrike.set(row.strike,group);}return [...byStrike.values()].every(group=>{const ce=group.find(r=>r.side==='CE'),pe=group.find(r=>r.side==='PE');return !!ce&&!!pe&&ce.oi!==undefined&&pe.oi!==undefined;});};
+const isCompleteOptionChain=(rows:OptionRow[]=[]):boolean=>{if(!rows.length)return false;const byStrike=new Map<number,Set<Side>>();const seen=new Set<string>();for(const row of rows){if(!Number.isFinite(row.strike)||row.strike<=0||!['CE','PE'].includes(row.side)||row.oi===undefined||!Number.isFinite(row.oi)||row.oi<0)return false;const key=row.strike+'|'+row.side;if(seen.has(key))return false;seen.add(key);const group=byStrike.get(row.strike)||new Set<Side>();group.add(row.side);byStrike.set(row.strike,group);}return [...byStrike.values()].every(group=>group.has('CE')&&group.has('PE'));};
 const hasFullSideCoverage=(rows:OptionRow[],key:'oiChange'|'volume'|'change'):boolean=>{const ce=rows.filter(r=>r.side==='CE'),pe=rows.filter(r=>r.side==='PE');return ce.length>0&&pe.length>0&&ce.every(r=>r[key]!==undefined)&&pe.every(r=>r[key]!==undefined);};
 function split(line:string){const out:string[]=[];let v='',q=false;for(let i=0;i<line.length;i++){const c=line[i];if(c==='"'){if(q&&line[i+1]==='"'){v+='"';i++;}else q=!q;}else if(c===','&&!q){out.push(v.trim());v='';}else v+=c;}out.push(v.trim());return out;}
 function parse(text:string):OptionRow[]{
@@ -109,7 +109,7 @@ export const NiftyOptionsCsvScannerView:React.FC=()=>{
  const activeExpirySnapshot=useMemo(()=>history.filter(s=>s.expiry===activeExpiry).sort((a,b)=>a.date.localeCompare(b.date)||a.uploadedAt.localeCompare(b.uploadedAt)).at(-1),[history,activeExpiry]);
  useEffect(()=>{if(!activeExpirySnapshot)return;setRows((activeExpirySnapshot.rows||[]).map(r=>({...r,expiry:activeExpirySnapshot.expiry||r.expiry})));setFileName(activeExpirySnapshot.fileName||'');setSpotPrice(activeExpirySnapshot.spotPrice||'');setAppliedSpotPrice(activeExpirySnapshot.spotPrice||'');},[activeExpirySnapshot]);
  const expiryRows=useMemo(()=>!activeExpiry?(expiries.length?[]:rows):rows.filter(r=>!r.expiry?.trim()||r.expiry.trim()===activeExpiry),[rows,expiries,activeExpiry]);
- const analysisRows=useMemo(()=>filterRowsBySpot(expiryRows,appliedSpotPrice),[expiryRows,appliedSpotPrice]);const tableRows=analysisRows;
+ const analysisRows=useMemo(()=>isCompleteOptionChain(expiryRows)?filterRowsBySpot(expiryRows,appliedSpotPrice):[],[expiryRows,appliedSpotPrice]);const tableRows=analysisRows;
  const filtered=useMemo(()=>tableRows.filter(r=>(side==='ALL'||r.side===side)&&(!query||String(r.strike).includes(query))),[tableRows,side,query]);
  const totals=useMemo(()=>({ce:analysisRows.filter(r=>r.side==='CE').reduce((s,r)=>s+(r.oi||0),0),pe:analysisRows.filter(r=>r.side==='PE').reduce((s,r)=>s+(r.oi||0),0),vol:analysisRows.reduce((s,r)=>s+(r.volume||0),0)}),[analysisRows]);
  const maxOi=Math.max(1,...analysisRows.map(r=>r.oi||0));
@@ -132,7 +132,7 @@ export const NiftyOptionsCsvScannerView:React.FC=()=>{
   const peAdd=analysisRows.filter(r=>r.side==='PE').reduce((n,r)=>n+(r.oiChange||0),0);
   const oiThreshold=Math.max(1,Math.max(Math.abs(ceAdd),Math.abs(peAdd))*0.1);
   const reasons:string[]=[];const breakdown:{name:string;points:number;detail:string}[]=[];let score=0;
-  if(spot===undefined||!analysisRows.length||analytics.pcr===undefined)return {label:'NO TRADE',tone:'text-amber-200',score:0,reasons:['Spot Price Apply करा आणि वैध CE/PE OI असलेली CSV निवडा.'],breakdown:[],trigger:'पुरेसा डेटा उपलब्ध नाही.'};
+  if(spot===undefined||spot<=0||!analysisRows.length||analytics.pcr===undefined)return {label:'NO TRADE',tone:'text-amber-200',score:0,reasons:['Spot Price Apply करा आणि वैध CE/PE OI असलेली CSV निवडा.'],breakdown:[],trigger:'पुरेसा डेटा उपलब्ध नाही.'};
   if(analytics.pcr>=1.15){score+=2;breakdown.push({name:'PCR',points:2,detail:'Put OI तुलनेने मजबूत'});reasons.push('PCR 1.15 किंवा जास्त — Put OI तुलनेने मजबूत.');}
   else if(analytics.pcr<=0.85){score-=2;breakdown.push({name:'PCR',points:-2,detail:'Call OI तुलनेने मजबूत'});reasons.push('PCR 0.85 किंवा कमी — Call OI तुलनेने मजबूत.');}
   else {breakdown.push({name:'PCR',points:0,detail:'Neutral range'});reasons.push('PCR neutral range मध्ये आहे.');}
