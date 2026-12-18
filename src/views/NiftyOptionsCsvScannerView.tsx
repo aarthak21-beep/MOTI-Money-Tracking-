@@ -87,18 +87,21 @@ export const NiftyOptionsCsvScannerView:React.FC=()=>{
  },[analysisRows,appliedSpotPrice]);
  const tradeDecision=useMemo(()=>{
   const spot=number(appliedSpotPrice);
-  const ceAdd=analytics.ceAddLevels.reduce((n,x)=>n+x.value,0);
-  const peAdd=analytics.peAddLevels.reduce((n,x)=>n+x.value,0);
+  // Score OI direction from the full chain, including negative OI changes (unwinding).
+  const oiChangeRows=analysisRows.filter(r=>r.oiChange!==undefined);
+  const ceAdd=analysisRows.filter(r=>r.side==='CE').reduce((n,r)=>n+(r.oiChange||0),0);
+  const peAdd=analysisRows.filter(r=>r.side==='PE').reduce((n,r)=>n+(r.oiChange||0),0);
+  const oiThreshold=Math.max(1,Math.max(Math.abs(ceAdd),Math.abs(peAdd))*0.1);
   const reasons:string[]=[];const breakdown:{name:string;points:number;detail:string}[]=[];let score=0;
   if(spot===undefined||!analysisRows.length||analytics.pcr===undefined)return {label:'NO TRADE',tone:'text-amber-200',score:0,reasons:['Spot Price Apply करा आणि वैध CE/PE OI असलेली CSV निवडा.'],breakdown:[],trigger:'पुरेसा डेटा उपलब्ध नाही.'};
   if(analytics.pcr>=1.15){score+=2;breakdown.push({name:'PCR',points:2,detail:'Put OI तुलनेने मजबूत'});reasons.push('PCR 1.15 किंवा जास्त — Put OI तुलनेने मजबूत.');}
   else if(analytics.pcr<=0.85){score-=2;breakdown.push({name:'PCR',points:-2,detail:'Call OI तुलनेने मजबूत'});reasons.push('PCR 0.85 किंवा कमी — Call OI तुलनेने मजबूत.');}
   else {breakdown.push({name:'PCR',points:0,detail:'Neutral range'});reasons.push('PCR neutral range मध्ये आहे.');}
-  if(ceAdd>0||peAdd>0){
-   if(peAdd>ceAdd*1.1){score+=1;breakdown.push({name:'OI Addition',points:1,detail:'PE addition जास्त'});reasons.push('PE OI addition, CE addition पेक्षा किमान 10% जास्त.');}
-   else if(ceAdd>peAdd*1.1){score-=1;breakdown.push({name:'OI Addition',points:-1,detail:'CE addition जास्त'});reasons.push('CE OI addition, PE addition पेक्षा किमान 10% जास्त.');}
-   else {breakdown.push({name:'OI Addition',points:0,detail:'स्पष्ट फरक नाही'});reasons.push('CE/PE OI addition मध्ये स्पष्ट फरक नाही.');}
-  } else {breakdown.push({name:'OI Addition',points:0,detail:'डेटा अपुरा'});reasons.push('Change in OI data अपुरा आहे.');}
+  if(oiChangeRows.length){
+   if(peAdd-ceAdd>oiThreshold){score+=1;breakdown.push({name:'OI Addition',points:1,detail:'PE net OI change जास्त'});reasons.push('संपूर्ण chain मध्ये PE net OI change, CE पेक्षा 10% पेक्षा जास्त आहे.');}
+   else if(ceAdd-peAdd>oiThreshold){score-=1;breakdown.push({name:'OI Addition',points:-1,detail:'CE net OI change जास्त'});reasons.push('संपूर्ण chain मध्ये CE net OI change, PE पेक्षा 10% पेक्षा जास्त आहे.');}
+   else {breakdown.push({name:'OI Addition',points:0,detail:'स्पष्ट फरक नाही'});reasons.push('संपूर्ण chain च्या CE/PE net OI change मध्ये स्पष्ट फरक नाही.');}
+  } else {breakdown.push({name:'OI Addition',points:0,detail:'डेटा अपुरा'});reasons.push('Change in OI data उपलब्ध नाही.');}
   if(analytics.volPcr!==undefined){if(analytics.volPcr>=1.1){score+=1;breakdown.push({name:'Volume PCR',points:1,detail:'Put-side volume जास्त'});reasons.push('Volume PCR 1.10 पेक्षा जास्त — Put-side volume जास्त.');}else if(analytics.volPcr<=0.9){score-=1;breakdown.push({name:'Volume PCR',points:-1,detail:'Call-side volume जास्त'});reasons.push('Volume PCR 0.90 पेक्षा कमी — Call-side volume जास्त.');}else {breakdown.push({name:'Volume PCR',points:0,detail:'Neutral range'});reasons.push('Volume PCR neutral range मध्ये आहे.');}}else breakdown.push({name:'Volume PCR',points:0,detail:'डेटा उपलब्ध नाही'});
   // Option premium direction, weighted by traded volume, across strikes within 500 points of Spot.
   const premiumRows=analysisRows.filter(r=>Math.abs(r.strike-spot)<=500&&r.change!==undefined&&r.change!==0);
@@ -149,7 +152,9 @@ export const NiftyOptionsCsvScannerView:React.FC=()=>{
   const ceIvPrev=avgValue(previousCe,'iv'),peIvPrev=avgValue(previousPe,'iv'),ceLtpPrev=avgValue(previousCe,'ltp'),peLtpPrev=avgValue(previousPe,'ltp');
   let score=0;if(pcr!==undefined){if(pcr>=1.15)score+=2;else if(pcr<=0.85)score-=2;}
   const ceAdd=sum(ce,'oiChange'),peAdd=sum(pe,'oiChange');
-  if(peAdd>ceAdd*1.1)score++;else if(ceAdd>peAdd*1.1)score--;
+  const hasOiChange=ce.some(r=>r.oiChange!==undefined)||pe.some(r=>r.oiChange!==undefined);
+  const oiThreshold=Math.max(1,Math.max(Math.abs(ceAdd),Math.abs(peAdd))*0.1);
+  if(hasOiChange){if(peAdd-ceAdd>oiThreshold)score++;else if(ceAdd-peAdd>oiThreshold)score--;}
   if(volumePcr!==undefined){if(volumePcr>=1.1)score++;else if(volumePcr<=0.9)score--;}
   return {id:snapshot.id,date:snapshot.date,uploadedAt:snapshot.uploadedAt,ceOi,peOi,ceAdd,peAdd,ceVol,peVol,pcr,volumePcr,ceIv,peIv,ceLtp,peLtp,ceIvChange:ceIv!==undefined&&ceIvPrev!==undefined?ceIv-ceIvPrev:undefined,peIvChange:peIv!==undefined&&peIvPrev!==undefined?peIv-peIvPrev:undefined,ceLtpChange:ceLtp!==undefined&&ceLtpPrev!==undefined?ceLtp-ceLtpPrev:undefined,peLtpChange:peLtp!==undefined&&peLtpPrev!==undefined?peLtp-peLtpPrev:undefined,maxPain:pain,support:nearSupport,resistance:nearResistance,spot,bias:score>=3?'BULLISH':score<=-3?'BEARISH':'SIDEWAYS'};
  }),[expiryHistory,expiryDailyHistory]);
