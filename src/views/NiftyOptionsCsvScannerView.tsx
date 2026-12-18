@@ -232,7 +232,7 @@ export const NiftyOptionsCsvScannerView:React.FC=()=>{
  const eodBacktest=useMemo(()=>{
   const pairs=backtestDailyHistory.slice(0,-1).map((snapshot,index)=>{
    const next=backtestDailyHistory[index+1];const spot=number(snapshot.spotPrice),nextSpot=number(next.spotPrice);
-   if(spot===undefined||nextSpot===undefined||spot<=0||nextSpot===spot)return null;
+   if(spot===undefined||nextSpot===undefined||spot<=0)return null;
    const scopedRows=filterRowsBySpot(snapshot.rows,snapshot.spotPrice);const ce=scopedRows.filter(r=>r.side==='CE'),pe=scopedRows.filter(r=>r.side==='PE');
    const sum=(list:OptionRow[],key:'oi'|'oiChange'|'volume')=>list.reduce((n,r)=>n+(r[key]||0),0);
    const ceOi=sum(ce,'oi'),peOi=sum(pe,'oi'),ceVol=sum(ce,'volume'),peVol=sum(pe,'volume');
@@ -243,8 +243,8 @@ export const NiftyOptionsCsvScannerView:React.FC=()=>{
    if(volPcr!==undefined){if(volPcr>=1.1)score+=1;else if(volPcr<=0.9)score-=1;}
    const premiumScope=scopedRows.filter(r=>Math.abs(r.strike-spot)<=500);const premiumDataComplete=hasFullSideCoverage(premiumScope,'change')&&hasFullSideCoverage(premiumScope,'volume');const premiumRows=premiumScope.filter(r=>r.change!==undefined&&r.change!==0&&r.volume!==undefined&&r.volume>0);let bullishPremium=0,bearishPremium=0;for(const r of premiumRows){const weight=r.volume as number,premiumChange=r.change??0;if((r.side==='CE'&&premiumChange>0)||(r.side==='PE'&&premiumChange<0))bullishPremium+=weight;else bearishPremium+=weight;}if(premiumDataComplete&&premiumRows.length>=4&&premiumRows.some(r=>r.side==='CE')&&premiumRows.some(r=>r.side==='PE')&&bullishPremium>bearishPremium*1.2)score++;else if(premiumDataComplete&&premiumRows.length>=4&&premiumRows.some(r=>r.side==='CE')&&premiumRows.some(r=>r.side==='PE')&&bearishPremium>bullishPremium*1.2)score--;
    const signal=score>=3?'UP':score<=-3?'DOWN':'WAIT';
-   const actual=nextSpot>spot?'UP':'DOWN';
-   return {date:snapshot.date,nextDate:next.date,spot,nextSpot,signal,actual,correct:signal!=='WAIT'&&signal===actual,move:nextSpot-spot,pcr};
+   const actual=nextSpot>spot?'UP':nextSpot<spot?'DOWN':'FLAT';
+   return {date:snapshot.date,nextDate:next.date,spot,nextSpot,signal,score,actual,correct:signal!=='WAIT'&&signal===actual,move:nextSpot-spot,pcr};
   }).filter((x):x is NonNullable<typeof x>=>x!==null);
   const trades=pairs.filter(x=>x.signal!=='WAIT');
   return {pairs,trades,correct:trades.filter(x=>x.correct).length,accuracy:trades.length?trades.filter(x=>x.correct).length/trades.length*100:undefined};
@@ -393,6 +393,20 @@ export const NiftyOptionsCsvScannerView:React.FC=()=>{
     <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-5">{[['Trades',strategyBacktest.trades],['Win rate',strategyBacktest.winRate===undefined?'—':strategyBacktest.winRate.toFixed(1)+'%'],['Net directional return',strategyBacktest.netReturn.toFixed(2)+'%'],['Profit factor',strategyBacktest.profitFactor===undefined?'—':Number.isFinite(strategyBacktest.profitFactor)?strategyBacktest.profitFactor.toFixed(2):'∞'],['Max drawdown',strategyBacktest.maxDrawdown.toFixed(2)+'%']].map(([label,value])=><div key={String(label)} className="rounded-lg bg-black/25 p-3"><p className="text-[10px] text-slate-500">{label}</p><p className="mt-1 text-lg font-black text-amber-100">{value}</p></div>)}</div>
     <div className="mt-3 overflow-x-auto"><table className="w-full min-w-[540px] text-xs"><thead><tr>{['Signal date','Next date','Signal','Spot return','Strategy return','Equity'].map(x=><th key={x} className="px-2 py-2 text-left">{x}</th>)}</tr></thead><tbody>{strategyBacktest.samples.map((x,i)=><tr key={x.date+'-'+i} className="border-t border-white/5"><td className="px-2 py-2">{x.date}</td><td className="px-2 py-2">{x.nextDate}</td><td className="px-2 py-2">{x.signal}</td><td className="px-2 py-2">{x.returnPct.toFixed(2)}%</td><td className="px-2 py-2">{x.strategyPct.toFixed(2)}%</td><td className="px-2 py-2 font-bold text-cyan-200">{x.equity.toFixed(2)}%</td></tr>)}</tbody></table></div>
     <p className="mt-2 text-[10px] leading-relaxed text-amber-100/70">Snapshot-to-snapshot directional paper test only; excludes brokerage, slippage, compounding, option Greeks and intraday fills. Sparse history can make metrics unreliable.</p>
+   </section>
+   <section className="rounded-2xl border border-emerald-300/20 bg-[#0b1718] p-4">
+    <h2 className="font-bold text-white">Live Signal Success Tracking</h2>
+    <p className="mt-1 text-xs text-slate-400">आजच्या CSV वरील directional score पुढील त्याच expiry च्या वैध trading-date CSV Spot शी आपोआप तपासला जातो. निकाल snapshot history मधून तयार होतो; स्वतंत्र manual marking नाही.</p>
+    {activeExpirySnapshot&&<div className="mt-3 rounded-lg bg-black/25 p-3">
+     <p className="text-xs text-slate-400">Latest signal · {activeExpirySnapshot.date} · {activeExpirySnapshot.expiry}</p>
+     <p className="mt-1 text-lg font-black text-white">{tradeDecision.label} · Score {tradeDecision.score>0?'+':''}{tradeDecision.score}</p>
+     <p className="mt-1 text-xs text-slate-300">{tradeDecision.score>=3?'हा Bullish signal पुढील वैध CSV Spot वाढतो का ते तपासण्यासाठी Pending आहे.':tradeDecision.score<=-3?'हा Bearish signal पुढील वैध CSV Spot कमी होतो का ते तपासण्यासाठी Pending आहे.':'या snapshot वर Bullish/Bearish threshold पूर्ण नाही; त्यामुळे directional success test तयार होत नाही.'}</p>
+     {(()=>{const evaluated=eodBacktest.pairs.find(p=>p.date===activeExpirySnapshot.date);return evaluated?<p className={'mt-2 text-sm font-bold '+(evaluated.correct?'text-emerald-300':'text-rose-300')}>निकाल: {evaluated.correct?'SUCCESS':'FAILED'} · पुढील CSV {evaluated.nextDate} · Spot {fmt(evaluated.spot)} → {fmt(evaluated.nextSpot)} ({evaluated.actual})</p>:<p className="mt-2 text-sm font-bold text-amber-200">{tradeDecision.score>=3||tradeDecision.score<=-3?'PENDING · पुढील वैध CSV upload झाल्यावर निकाल दिसेल.':'WAIT · मोजण्याजोगा directional signal नाही.'}</p>;})()}
+    </div>}
+    <div className="mt-3 overflow-x-auto"><table className="w-full min-w-[680px] text-left text-xs"><thead><tr>{['Signal Date','Score','Bias','Next CSV','Spot Move','Result'].map(x=><th key={x} className="px-2 py-2 text-slate-400">{x}</th>)}</tr></thead><tbody>
+     {eodBacktest.pairs.slice().reverse().slice(0,12).map(p=><tr key={p.date+'-'+p.nextDate} className="border-t border-white/5"><td className="px-2 py-2 text-white">{p.date}</td><td className="px-2 py-2">{p.score>0?'+':''}{p.score}</td><td className="px-2 py-2">{p.signal}</td><td className="px-2 py-2">{p.nextDate}</td><td className="px-2 py-2">{fmt(p.spot)} → {fmt(p.nextSpot)}</td><td className={'px-2 py-2 font-bold '+(p.signal==='WAIT'?'text-slate-400':p.correct?'text-emerald-300':'text-rose-300')}>{p.signal==='WAIT'?'SKIPPED':p.correct?'SUCCESS':'FAILED'}</td></tr>)}
+    </tbody></table></div>
+    <p className="mt-2 text-[10px] text-amber-100/70">SUCCESS म्हणजे पुढील CSV च्या Spot ने signal ची दिशा योग्य ठरवली. समान Spot = FLAT आणि directional signal असल्यास FAILED. हा NIFTY Spot direction test आहे; option trade P&amp;L नाही. Same expiry मधील consecutive valid trading-date snapshots वापरले जातात.</p>
    </section>
    {eodBacktest.pairs.length>0&&<section className="rounded-2xl border border-amber-300/20 bg-[#111827] p-4">
     <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="font-bold text-white">EOD Bias Backtest · Next saved snapshot</h2><button type="button" onClick={exportBacktestCsv} className="rounded-lg border border-amber-300/30 px-3 py-2 text-xs font-bold text-amber-200">Export Backtest CSV</button></div>
