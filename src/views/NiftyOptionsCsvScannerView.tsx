@@ -8,7 +8,7 @@ type CsvSnapshot = { id:string; uploadedAt:string; date:string; fileName:string;
 
 const indiaDate=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 const norm=(s:string)=>s.toLowerCase().replace(/[^a-z0-9]/g,'');
-const number=(s:string|undefined):number|undefined=>{ if(!s || ['-','na','n/a'].includes(s.trim().toLowerCase())) return undefined; const n=Number(s.replace(/[₹,%\s,]/g,'')); return Number.isFinite(n)?n:undefined; };
+const number=(s:string|undefined):number|undefined=>{ if(!s || ['-','na','n/a','null'].includes(s.trim().toLowerCase())) return undefined; const raw=s.trim().replace(/[₹,%\s,]/g,''); const accounting=raw.startsWith('(')&&raw.endsWith(')'); const n=Number(accounting?'-'+raw.slice(1,-1):raw); return Number.isFinite(n)?n:undefined; };
 const filterRowsBySpot=(rows:OptionRow[],_spotValue?:string)=>rows;
 function split(line:string){const out:string[]=[];let v='',q=false;for(let i=0;i<line.length;i++){const c=line[i];if(c==='"'){if(q&&line[i+1]==='"'){v+='"';i++;}else q=!q;}else if(c===','&&!q){out.push(v.trim());v='';}else v+=c;}out.push(v.trim());return out;}
 function parse(text:string):OptionRow[]{
@@ -27,15 +27,40 @@ function parse(text:string):OptionRow[]{
   {key:'bid',names:['bidprice','bid']},{key:'ask',names:['askprice','ask']}
  ];
  const paired=directSide<0;
+ if(strikeCol<0) throw new Error('CSV मध्ये Strike Price column ओळखता आला नाही. Upload थांबवला आहे.');
+ if(!paired && directSide<0) throw new Error('CSV मध्ये CE/PE side column ओळखता आला नाही.');
+ const offsets:{[k:string]:number}={oi:10,oiChange:9,volume:8,iv:7,ltp:6,change:5,bid:3,ask:2};
  const colFor=(side:Side,key:keyof OptionRow)=>{
-  const offsets:{[k:string]:number}={oi:10,oiChange:9,volume:8,iv:7,ltp:6,change:5,bid:3,ask:2};
   const offset=offsets[String(key)];
-  if(offset!==undefined)return side==='CE'?strikeCol-offset:strikeCol+offset;
-  return -1;
+  if(offset===undefined)return -1;
+  return side==='CE'?strikeCol-offset:strikeCol+offset;
  };
+ if(paired){
+  const oiAliases=['oi','openinterest'];
+  const ceOiHeader=h[strikeCol-10]||'',peOiHeader=h[strikeCol+10]||'';
+  if(!oiAliases.includes(ceOiHeader)||!oiAliases.includes(peOiHeader)){
+   throw new Error('NSE paired CE/PE CSV columns अपेक्षित क्रमात नाहीत. OI columns जुळत नसल्यामुळे चुकीचा डेटा save होऊ नये म्हणून upload थांबवला आहे.');
+  }
+  const expected:{key:string;aliases:string[]}[]=[
+   {key:'oiChange',aliases:['changeinoi','chnginoi','changeoi','oichange','chginoi']},
+   {key:'volume',aliases:['volume','tradedvolume','vol']},
+   {key:'iv',aliases:['impliedvolatility','iv']},
+   {key:'ltp',aliases:['ltp','lastprice','lasttradedprice','close']},
+   {key:'change',aliases:['change','pricechange','netchange','chng']}
+  ];
+  for(const field of expected){
+   const offset=offsets[field.key];
+   for(const idx of [strikeCol-offset,strikeCol+offset]){
+    const label=h[idx];
+    if(label && !field.aliases.includes(label)){
+     throw new Error('NSE CSV '+field.key+' column अपेक्षित जागी नाही. Header mismatch असल्यामुळे upload थांबवला आहे.');
+    }
+   }
+  }
+ }
  for(const line of lines.slice(hi+1)){const c=split(line);const strike=number(c[strikeCol]);if(strike===undefined)continue;
   const expiry=expiryCol>=0?c[expiryCol]:undefined;
-  for(const side of ['CE','PE'] as Side[]){if(!paired && (c[directSide]||'').trim().toUpperCase().replace('CALL','CE').replace('PUT','PE')!==side)continue;
+  for(const side of ['CE','PE'] as Side[]){if(!paired){const rawSide=(c[directSide]||'').trim().toUpperCase();const parsedSide=/^(CE|CALL|CALLS)$/.test(rawSide)?'CE':/^(PE|PUT|PUTS)$/.test(rawSide)?'PE':'';if(parsedSide!==side)continue;}
    const row:OptionRow={strike,side,expiry};
    for(const a of aliases){const idx=paired?colFor(side,a.key):find(...a.names); if(idx>=0) (row as any)[a.key]=number(c[idx]);}
    if(Object.keys(row).some(k=>!['strike','side','expiry'].includes(k))) rows.push(row);
