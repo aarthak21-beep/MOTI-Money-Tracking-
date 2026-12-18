@@ -15,16 +15,18 @@ const hasFullSideCoverage=(rows:OptionRow[],key:'oiChange'|'volume'|'change'):bo
 function split(line:string){const out:string[]=[];let v='',q=false;for(let i=0;i<line.length;i++){const c=line[i];if(c==='"'){if(q&&line[i+1]==='"'){v+='"';i++;}else q=!q;}else if(c===','&&!q){out.push(v.trim());v='';}else v+=c;}out.push(v.trim());return out;}
 function parse(text:string):OptionRow[]{
  const lines=text.replace(/^\uFEFF/,'').split(/\r?\n/).filter(x=>x.trim()); let hi=-1, headers:string[]=[];
- for(let i=0;i<Math.min(lines.length,12);i++){const h=split(lines[i]).map(norm);if(h.some(x=>x.includes('strikeprice')||x==='strike')&&(h.some(x=>x.includes('call')||x==='ceoi'||x==='ce')||h.some(x=>x==='oi')&&h.some(x=>x.includes('chnginoi')))){hi=i;headers=split(lines[i]);break;} if(h.includes('strikeprice')&&h.some(x=>x==='optiontype'||x==='instrumenttype')){hi=i;headers=split(lines[i]);break;}}
+ for(let i=0;i<Math.min(lines.length,12);i++){const h=split(lines[i]).map(norm);if(h.some(x=>x.includes('strikeprice')||x==='strike'||x==='strikepr')&&(h.some(x=>x.includes('call')||x==='ceoi'||x==='ce')||h.some(x=>x==='oi')&&h.some(x=>x.includes('chnginoi')))){hi=i;headers=split(lines[i]);break;} if(h.some(x=>['strikeprice','strikepr'].includes(x))&&h.some(x=>['optiontype','optiontyp','instrumenttype'].includes(x))){hi=i;headers=split(lines[i]);break;}}
  if(hi<0) throw new Error('NIFTY option-chain CSV header सापडला नाही. Strike Price आणि CE/PE columns आवश्यक आहेत.');
  const h=headers.map(norm); const find=(...keys:string[])=>h.findIndex(x=>keys.includes(x));
- const directSide=find('optiontype','instrumenttype','cp','right');
+ const directSide=find('optiontype','optiontyp','instrumenttype','cp','right');
  const strikeCol=find('strikeprice','strike','strikepr');
- const expiryCol=find('expirydate','expiry','expirationdate');
+ const symbolCol=find('symbol','underlyingsymbol');
+ const expiryCol=find('expirydate','expiry','expirationdate','expirydt');
  const rows:OptionRow[]=[];
  const aliases:{key:keyof OptionRow; names:string[]}[]=[
-  {key:'oi',names:['openinterest','oi']},{key:'oiChange',names:['changeinoi','chnginoi','changeoi','oichange','chginoi']},
-  {key:'volume',names:['volume','tradedvolume','vol']},{key:'iv',names:['impliedvolatility','iv']},
+  {key:'oi',names:['openinterest','openint','oi']},{key:'oiChange',names:['changeinoi','chnginoi','changeoi','oichange','chginoi']},
+  {key:'volume',names:['volume','tradedvolume','vol','contracts','tradedqty']}, {key:'iv',names:['impliedvolatility','iv']},
+  
   {key:'ltp',names:['ltp','lastprice','lasttradedprice','close']},{key:'change',names:['change','pricechange','netchange','chng']},
   {key:'bid',names:['bidprice','bid']},{key:'ask',names:['askprice','ask']}
  ];
@@ -60,7 +62,7 @@ function parse(text:string):OptionRow[]{
    }
   }
  }
- for(const line of lines.slice(hi+1)){const c=split(line);const strike=number(c[strikeCol]);if(strike===undefined)continue;
+ for(const line of lines.slice(hi+1)){const c=split(line);if(symbolCol>=0&&(c[symbolCol]||'').trim().toUpperCase()!=='NIFTY')continue;const strike=number(c[strikeCol]);if(strike===undefined)continue;
   const expiry=expiryCol>=0?c[expiryCol]:undefined;
   for(const side of ['CE','PE'] as Side[]){if(!paired){const rawSide=(c[directSide]||'').trim().toUpperCase();const parsedSide=/^(CE|CALL|CALLS)$/.test(rawSide)?'CE':/^(PE|PUT|PUTS)$/.test(rawSide)?'PE':'';if(parsedSide!==side)continue;}
    const row:OptionRow={strike,side,expiry};
