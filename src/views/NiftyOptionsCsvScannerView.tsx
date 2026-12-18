@@ -153,6 +153,8 @@ export const NiftyOptionsCsvScannerView:React.FC=()=>{
  const expiryHistory=useMemo(()=>history.filter(s=>s.expiry===activeExpiry).sort((a,b)=>a.date.localeCompare(b.date)||a.uploadedAt.localeCompare(b.uploadedAt)),[history,activeExpiry]);
  // Daily analytics use the latest upload for each market date; duplicate uploads remain visible in the full history table.
  const expiryDailyHistory=useMemo(()=>{const byDate=new Map<string,CsvSnapshot>();for(const snapshot of expiryHistory){const current=byDate.get(snapshot.date);if(!current||current.uploadedAt.localeCompare(snapshot.uploadedAt)<0)byDate.set(snapshot.date,snapshot);}return [...byDate.values()].sort((a,b)=>a.date.localeCompare(b.date));},[expiryHistory]);
+ // Backtest uses only dates with valid Spot and positive OI on both option sides.
+ const backtestDailyHistory=useMemo(()=>{const byDate=new Map<string,CsvSnapshot>();for(const snapshot of expiryHistory){const spot=number(snapshot.spotPrice);if(spot===undefined||spot<=0)continue;const ce=snapshot.rows.filter(r=>r.side==='CE'),pe=snapshot.rows.filter(r=>r.side==='PE');const ceOi=ce.reduce((n,r)=>n+(r.oi||0),0),peOi=pe.reduce((n,r)=>n+(r.oi||0),0);if(!ce.length||!pe.length||ceOi<=0||peOi<=0)continue;const current=byDate.get(snapshot.date);if(!current||current.uploadedAt.localeCompare(snapshot.uploadedAt)<0)byDate.set(snapshot.date,snapshot);}return [...byDate.values()].sort((a,b)=>a.date.localeCompare(b.date));},[expiryHistory]);
  const previousSnapshot=expiryDailyHistory.length>1?expiryDailyHistory[expiryDailyHistory.length-2]:undefined;
  const latestSnapshot=expiryDailyHistory.length?expiryDailyHistory[expiryDailyHistory.length-1]:undefined;
  const compareTotals=useMemo(()=>{if(!previousSnapshot||!latestSnapshot)return null;const sum=(list:OptionRow[],side:Side)=>list.filter(r=>r.side===side).reduce((n,r)=>n+(r.oi||0),0);const oldRows=filterRowsBySpot(previousSnapshot.rows,previousSnapshot.spotPrice),newRows=filterRowsBySpot(latestSnapshot.rows,latestSnapshot.spotPrice);const ceOld=sum(oldRows,'CE'),peOld=sum(oldRows,'PE'),ceNew=sum(newRows,'CE'),peNew=sum(newRows,'PE');return {ceDelta:ceNew-ceOld,peDelta:peNew-peOld};},[previousSnapshot,latestSnapshot]);
@@ -208,13 +210,13 @@ export const NiftyOptionsCsvScannerView:React.FC=()=>{
  }).sort((a,b)=>b.uploadedAt.localeCompare(a.uploadedAt)||Math.abs(b.delta)-Math.abs(a.delta)),[expiryDailyHistory]);
 
  const eodBacktest=useMemo(()=>{
-  const pairs=expiryDailyHistory.slice(0,-1).map((snapshot,index)=>{
-   const next=expiryDailyHistory[index+1];const spot=number(snapshot.spotPrice),nextSpot=number(next.spotPrice);
+  const pairs=backtestDailyHistory.slice(0,-1).map((snapshot,index)=>{
+   const next=backtestDailyHistory[index+1];const spot=number(snapshot.spotPrice),nextSpot=number(next.spotPrice);
    if(spot===undefined||nextSpot===undefined||spot<=0||nextSpot===spot)return null;
    const scopedRows=filterRowsBySpot(snapshot.rows,snapshot.spotPrice);const ce=scopedRows.filter(r=>r.side==='CE'),pe=scopedRows.filter(r=>r.side==='PE');
    const sum=(list:OptionRow[],key:'oi'|'oiChange'|'volume')=>list.reduce((n,r)=>n+(r[key]||0),0);
    const ceOi=sum(ce,'oi'),peOi=sum(pe,'oi'),ceVol=sum(ce,'volume'),peVol=sum(pe,'volume');
-   if(!ceOi)return null;
+   if(ceOi<=0||peOi<=0||!ce.length||!pe.length)return null;
    const pcr=peOi/ceOi,volPcr=ceVol?peVol/ceVol:undefined,ceAdd=sum(ce,'oiChange'),peAdd=sum(pe,'oiChange');
    let score=0;if(pcr>=1.15)score+=2;else if(pcr<=0.85)score-=2;
    const hasOiChange=ce.some(r=>r.oiChange!==undefined)||pe.some(r=>r.oiChange!==undefined);const oiThreshold=Math.max(1,Math.max(Math.abs(ceAdd),Math.abs(peAdd))*0.1);if(hasOiChange){if(peAdd-ceAdd>oiThreshold)score+=1;else if(ceAdd-peAdd>oiThreshold)score-=1;}
@@ -226,7 +228,7 @@ export const NiftyOptionsCsvScannerView:React.FC=()=>{
   }).filter((x):x is NonNullable<typeof x>=>x!==null);
   const trades=pairs.filter(x=>x.signal!=='WAIT');
   return {pairs,trades,correct:trades.filter(x=>x.correct).length,accuracy:trades.length?trades.filter(x=>x.correct).length/trades.length*100:undefined};
- },[expiryDailyHistory]);
+ },[backtestDailyHistory]);
  const backtestAnalytics=useMemo(()=>{
   const evaluated=eodBacktest.trades;
   const accuracy=(items:typeof evaluated)=>items.length?items.filter(x=>x.correct).length/items.length*100:undefined;
