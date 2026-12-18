@@ -71,20 +71,6 @@ export const NiftyOptionsCsvScannerView:React.FC=()=>{
  const activeExpiry=(expiry&&expiries.includes(expiry)?expiry:'')||expiries.find(x=>new Date(expiryTime(x)).toISOString().slice(0,10)>=todayIndia)||expiries[0]||'';
  const expiryRows=useMemo(()=>!activeExpiry?(expiries.length?[]:rows):rows.filter(r=>!r.expiry?.trim()||r.expiry.trim()===activeExpiry),[rows,expiries,activeExpiry]);
  const analysisRows=useMemo(()=>filterRowsBySpot(expiryRows,appliedSpotPrice),[expiryRows,appliedSpotPrice]);const tableRows=analysisRows;
- const dataQuality=useMemo(()=>{
-  const ce=analysisRows.filter(r=>r.side==='CE'),pe=analysisRows.filter(r=>r.side==='PE');
-  const checks:{label:string;detail:string;level:'error'|'warning'}[]=[];
-  if(!analysisRows.length)checks.push({label:'Option rows उपलब्ध नाहीत',detail:'निवडलेल्या Expiry साठी CSV rows नाहीत.',level:'error'});
-  if(!ce.length||!pe.length)checks.push({label:'CE / PE दोन्ही बाजू उपलब्ध नाहीत',detail:'दोन्ही बाजूंचा डेटा आवश्यक आहे.',level:'error'});
-  if(ce.length&&pe.length&&(!ce.some(r=>r.oi!==undefined)||!pe.some(r=>r.oi!==undefined)))checks.push({label:'Open Interest अपूर्ण',detail:'CE आणि PE दोन्ही बाजूंना OI values आवश्यक आहेत.',level:'error'});
-  const missing=(list:OptionRow[],key:'oi'|'oiChange'|'volume'|'iv'|'ltp')=>list.filter(r=>r[key]===undefined).length;
-  for(const [key,label] of [['oiChange','Change in OI'],['volume','Volume'],['iv','IV'],['ltp','LTP']] as const){const count=missing(analysisRows,key);if(count)checks.push({label:label+' values अपूर्ण',detail:count+' / '+analysisRows.length+' rows मध्ये value नाही.',level:'warning'});}
-  const spot=number(appliedSpotPrice),strikes=analysisRows.map(r=>r.strike).filter(Number.isFinite);
-  if(spot===undefined||spot<=0)checks.push({label:'Spot Price लागू केलेला नाही',detail:'वैध NIFTY Spot Price टाका आणि Apply करा.',level:'error'});
-  else if(strikes.length&&(spot<Math.min(...strikes)-1000||spot>Math.max(...strikes)+1000))checks.push({label:'Spot आणि Strike range जुळत नाही',detail:'दिलेला Spot Price CSV मधील strikes पासून खूप दूर आहे; date / expiry / spot तपासा.',level:'warning'});
-  const errors=checks.filter(x=>x.level==='error').length,warnings=checks.filter(x=>x.level==='warning').length;
-  return {status:errors?'INVALID DATA':warnings?'WARNINGS':'DATA OK',errors,warnings,checks};
- },[analysisRows,appliedSpotPrice]);
  const filtered=useMemo(()=>tableRows.filter(r=>(side==='ALL'||r.side===side)&&(!query||String(r.strike).includes(query))),[tableRows,side,query]);
  const totals=useMemo(()=>({ce:analysisRows.filter(r=>r.side==='CE').reduce((s,r)=>s+(r.oi||0),0),pe:analysisRows.filter(r=>r.side==='PE').reduce((s,r)=>s+(r.oi||0),0),vol:analysisRows.reduce((s,r)=>s+(r.volume||0),0)}),[analysisRows]);
  const maxOi=Math.max(1,...analysisRows.map(r=>r.oi||0));
@@ -222,12 +208,6 @@ export const NiftyOptionsCsvScannerView:React.FC=()=>{
 <details open className="group rounded-2xl border border-white/10 bg-[#09131f] p-3 sm:p-4">
  <summary className="flex cursor-pointer list-none items-center justify-between gap-3 rounded-lg px-1 py-2 [&::-webkit-details-marker]:hidden"><span><span className="block text-sm font-black text-white">01 · MAIN — रोज पाहायचे</span><span className="mt-1 block text-xs font-normal text-slate-400">Spot, ATM, PCR, Support/Resistance, Quick Watchlist आणि Market Bias.</span></span><span className="rounded-md border border-white/10 px-3 py-1.5 text-xs font-bold text-cyan-200 group-open:hidden">उघडा +</span><span className="hidden rounded-md border border-white/10 px-3 py-1.5 text-xs font-bold text-cyan-200 group-open:inline">बंद करा −</span></summary>
  <div className="mt-3 space-y-3">
-   <section className="rounded-2xl border border-white/10 bg-[#0b1421] p-4">
-    <div className="flex flex-wrap items-center justify-between gap-2"><div><p className="text-[10px] font-black tracking-[.18em] text-slate-400">CSV · DATA QUALITY CHECK</p><h3 className="mt-1 text-sm font-bold text-white">डेटाची तपासणी</h3></div><span className={"rounded-lg px-3 py-1.5 text-xs font-black "+(dataQuality.errors?'bg-rose-400/10 text-rose-300':dataQuality.warnings?'bg-amber-300/10 text-amber-200':'bg-emerald-300/10 text-emerald-300')}>{dataQuality.status}</span></div>
-    <div className="mt-2 flex gap-4 text-xs"><span className="text-rose-300">Errors: {dataQuality.errors}</span><span className="text-amber-200">Warnings: {dataQuality.warnings}</span></div>
-    {dataQuality.checks.length>0?<ul className="mt-3 space-y-2">{dataQuality.checks.map((item,i)=><li key={i} className="rounded-lg bg-black/20 p-2"><p className={"text-xs font-semibold "+(item.level==='error'?'text-rose-300':'text-amber-200')}>{item.level==='error'?'Error':'Warning'} · {item.label}</p><p className="mt-1 text-[11px] text-slate-400">{item.detail}</p></li>)}</ul>:<p className="mt-2 text-xs text-emerald-300">आवश्यक तपासण्या पास झाल्या. CE/PE, OI आणि Spot range योग्य दिसते.</p>}
-    <p className="mt-2 text-[10px] text-slate-500">टीप: ही उपलब्ध CSV values वरची structural तपासणी आहे; NSE च्या मूळ डेटाशी प्रत्येक आकडा पडताळलेला नाही.</p>
-   </section>
    <section className="rounded-2xl border border-cyan-300/25 bg-gradient-to-r from-[#10242e] to-[#111629] p-4 sm:p-5">
     <div className="flex flex-wrap items-center justify-between gap-2"><div><p className="text-[10px] font-black tracking-[.2em] text-cyan-200">MOTI · ONE-GLANCE SUMMARY</p><h2 className="mt-1 text-lg font-black text-white">आजची बाजारस्थिती</h2><p className="mt-1 text-[11px] text-slate-400">निवडलेल्या Expiry च्या uploaded EOD CSV वर आधारित.</p></div><span className={"rounded-lg border border-white/10 bg-black/25 px-3 py-2 text-sm font-black "+tradeDecision.tone}>{tradeDecision.label}</span></div>
     <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
