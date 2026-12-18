@@ -2315,9 +2315,10 @@ export default {
       // One-time, non-destructive migration from the previous whole-array scanner record.
       if (request.method === 'GET') {
         await env.MOTI_DB.prepare('CREATE TABLE IF NOT EXISTS moti_scanner_data (scanner TEXT PRIMARY KEY NOT NULL, data_json TEXT NOT NULL, updated_at TEXT NOT NULL)').run();
-        const count = await env.MOTI_DB.prepare('SELECT COUNT(*) AS total FROM nifty_options_csv_snapshots').first();
-        if (Number(count?.total || 0) === 0) {
-          const legacy = await env.MOTI_DB.prepare("SELECT data_json FROM moti_scanner_data WHERE scanner = 'nifty-options-csv'").first();
+        // Always resume the idempotent legacy import, even when the new table
+        // already contains some snapshots. A partially populated table must not
+        // permanently block older expiries from being copied across.
+        const legacy = await env.MOTI_DB.prepare("SELECT data_json FROM moti_scanner_data WHERE scanner = 'nifty-options-csv'").first();
           if (legacy?.data_json) {
             try {
               const oldSnapshots = JSON.parse(legacy.data_json);
@@ -2337,7 +2338,6 @@ export default {
               console.error('Legacy NIFTY CSV snapshot migration skipped:', error);
             }
           }
-        }
         const offset = Math.max(0, Number.parseInt(url.searchParams.get('offset') || '0', 10) || 0);
         const pageSize = 20;
         const [page, total] = await Promise.all([
