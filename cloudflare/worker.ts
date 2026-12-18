@@ -2314,6 +2314,7 @@ export default {
 
       // One-time, non-destructive migration from the previous whole-array scanner record.
       if (request.method === 'GET') {
+        await env.MOTI_DB.prepare('CREATE TABLE IF NOT EXISTS moti_scanner_data (scanner TEXT PRIMARY KEY NOT NULL, data_json TEXT NOT NULL, updated_at TEXT NOT NULL)').run();
         const count = await env.MOTI_DB.prepare('SELECT COUNT(*) AS total FROM nifty_options_csv_snapshots').first();
         if (Number(count?.total || 0) === 0) {
           const legacy = await env.MOTI_DB.prepare("SELECT data_json FROM moti_scanner_data WHERE scanner = 'nifty-options-csv'").first();
@@ -2323,7 +2324,7 @@ export default {
               if (Array.isArray(oldSnapshots)) {
                 const statements = [];
                 for (const item of oldSnapshots) {
-                  if (!item?.id || !/^\\d{4}-\\d{2}-\\d{2}$/.test(String(item.date || '')) || !Array.isArray(item.rows) || !item.rows.length) continue;
+                  if (!item?.id || !/^\d{4}-\d{2}-\d{2}$/.test(String(item.date || '')) || !Array.isArray(item.rows) || !item.rows.length) continue;
                   const spot = Number(item.spotPrice);
                   if (!Number.isFinite(spot) || spot <= 0) continue;
                   statements.push(env.MOTI_DB.prepare(
@@ -2360,7 +2361,7 @@ export default {
         const snapshot = payload?.snapshot;
         const spot = Number(snapshot?.spotPrice);
         if (!snapshot || typeof snapshot.id !== 'string' || !snapshot.id.trim() || snapshot.id.length > 512
-          || !/^\\d{4}-\\d{2}-\\d{2}$/.test(String(snapshot.date || ''))
+          || !/^\d{4}-\d{2}-\d{2}$/.test(String(snapshot.date || ''))
           || typeof snapshot.expiry !== 'string' || !snapshot.expiry.trim() || snapshot.expiry.length > 40
           || typeof snapshot.uploadedAt !== 'string' || !Number.isFinite(Date.parse(snapshot.uploadedAt))
           || typeof snapshot.fileName !== 'string' || snapshot.fileName.length > 512
