@@ -56,7 +56,33 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   return parsed as T;
 }
 
+export const loadNiftyOptionsCsvSnapshots = async <T,>(): Promise<T[]> => {
+  const snapshots: T[] = [];
+  let offset = 0;
+  while (true) {
+    const page = await request<{ snapshots: T[]; nextOffset?: number | null }>(`/api/nifty-options/csv-snapshots?offset=${offset}`);
+    snapshots.push(...(page.snapshots || []));
+    if (page.nextOffset == null) break;
+    if (page.nextOffset <= offset) throw new Error('NIFTY CSV history pagination did not advance.');
+    offset = page.nextOffset;
+  }
+  return snapshots;
+};
+
+export const saveNiftyOptionsCsvSnapshot = async <T,>(snapshot: T): Promise<void> => {
+  await request('/api/nifty-options/csv-snapshots', { method: 'PUT', body: JSON.stringify({ snapshot }) });
+};
+
+export const updateNiftyOptionsCsvSpot = async (id: string, spotPrice: string): Promise<void> => {
+  await request('/api/nifty-options/csv-snapshots', { method: 'PATCH', body: JSON.stringify({ id, spotPrice }) });
+};
+
+export const deleteNiftyOptionsCsvSnapshot = async (id: string): Promise<void> => {
+  await request(`/api/nifty-options/csv-snapshots?id=${encodeURIComponent(id)}`, { method: 'DELETE' });
+};
+
 export const loadScannerData = async <T,>(scanner: string): Promise<T | null> => {
+  if (scanner === 'nifty-options-csv') return await loadNiftyOptionsCsvSnapshots<T>() as T;
   if (scanner === 'nifty-options') {
     const result = await request<{ snapshots: Array<{ date: string; expiry?: string; spot: number; spotSource?: string; source?: string; updatedAt?: string | null; mixedUploads?: boolean; rows: Array<Record<string, unknown>> }> }>('/api/nifty-options/history');
     const latestByExpiry = new Map<string, { date: string; expiry: string; spot: number; spotSource?: string; updatedAt?: string | null; mixedUploads?: boolean; rows: Array<Record<string, unknown>> }>();
