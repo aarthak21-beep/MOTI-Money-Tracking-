@@ -14,23 +14,10 @@ const number=(s:string|undefined):number|undefined=>{ if(!s || ['-','na','n/a','
 const filterRowsBySpot=(rows:OptionRow[],_spotValue?:string)=>rows;
 const isCompleteOptionChain=(rows:OptionRow[]=[]):boolean=>{if(!rows.length)return false;const byStrike=new Map<number,Set<Side>>();const seen=new Set<string>();for(const raw of rows){const side=normalizeOptionSide(raw.side);const strike=Number(raw.strike);if(!Number.isFinite(strike)||strike<=0||!side)return false;const key=strike+'|'+side;if(seen.has(key))return false;seen.add(key);const group=byStrike.get(strike)||new Set<Side>();group.add(side);byStrike.set(strike,group);}return [...byStrike.values()].every(group=>group.has('CE')&&group.has('PE'));};
 const hasCompleteOiCoverage=(rows:OptionRow[]=[]):boolean=>rows.length>0&&rows.every(r=>r.oi!==undefined&&Number.isFinite(r.oi)&&r.oi>=0);
-const getAnalyzableOptionRows=(rows:OptionRow[]=[]):OptionRow[]=>{
- const byStrike=new Map<number,OptionRow[]>();
- for(const raw of rows){
-  const side=normalizeOptionSide(raw.side),strike=Number(raw.strike);
-  if(!Number.isFinite(strike)||strike<=0||!side)continue;
-  const row={...raw,strike,side};
-  const group=byStrike.get(strike)||[];
-  group.push(row);
-  byStrike.set(strike,group);
- }
- const valid:OptionRow[]=[];
- for(const group of byStrike.values()){
-  if(group.length!==2||group.filter(r=>r.side==='CE').length!==1||group.filter(r=>r.side==='PE').length!==1)continue;
-  valid.push(...group);
- }
- return valid.sort((a,b)=>a.strike-b.strike||(a.side==='CE'?-1:1));
-};
+const getAnalyzableOptionRows=(rows:OptionRow[]=[]):OptionRow[]=>rows
+ .filter(raw=>Number.isFinite(Number(raw.strike))&&Number(raw.strike)>0&&!!normalizeOptionSide(raw.side))
+ .map(raw=>({...raw,strike:Number(raw.strike),side:normalizeOptionSide(raw.side)!}))
+ .sort((a,b)=>a.strike-b.strike||(a.side==='CE'?-1:1));
 const hasFullSideCoverage=(rows:OptionRow[],key:'oi'|'oiChange'|'volume'|'change'):boolean=>{const ce=rows.filter(r=>r.side==='CE'),pe=rows.filter(r=>r.side==='PE');return ce.length>0&&pe.length>0&&ce.every(r=>r[key]!==undefined)&&pe.every(r=>r[key]!==undefined);};
 function split(line:string){const out:string[]=[];let v='',q=false;for(let i=0;i<line.length;i++){const c=line[i];if(c==='"'){if(q&&line[i+1]==='"'){v+='"';i++;}else q=!q;}else if(c===','&&!q){out.push(v.trim());v='';}else v+=c;}out.push(v.trim());return out;}
 export function parse(text:string):OptionRow[]{
@@ -101,14 +88,7 @@ export function parse(text:string):OptionRow[]{
  if(!paired&&find('openinterest','openint','oi')<0) throw new Error('CSV मध्ये Open Interest column नाही. Upload थांबवला आहे.');
  const seen=new Set<string>();
  for(const row of rows){const key=row.strike+'|'+row.side;if(seen.has(key))throw new Error('CSV मध्ये '+row.side+' '+row.strike+' हा strike एकापेक्षा जास्त वेळा आहे. Duplicate rows तपासा.');seen.add(key);}
- const byStrike=new Map<number,OptionRow[]>();
- for(const row of rows){const group=byStrike.get(row.strike)||[];group.push(row);byStrike.set(row.strike,group);}
- const incomplete:string[]=[];
- for(const [strike,group] of byStrike){
-  const ce=group.find(r=>r.side==='CE'),pe=group.find(r=>r.side==='PE');
-  if(!ce||!pe)incomplete.push(strike+' ('+(!ce?'CE':'PE')+' missing)');
- }
- if(incomplete.length)throw new Error('अपूर्ण Option Chain: प्रत्येक Strike साठी CE + PE आणि दोन्ही बाजूंचे OI आवश्यक आहे. तपासा: '+incomplete.slice(0,8).join(', ')+(incomplete.length>8?' ... आणखी '+(incomplete.length-8)+' strikes':'')+'. CSV upload थांबवला आहे.');
+ // CE/PE pairing is not a row filter; retain every valid side.
  return rows.sort((a,b)=>a.strike-b.strike||(a.side=== 'CE'?-1:1));
 }
 
