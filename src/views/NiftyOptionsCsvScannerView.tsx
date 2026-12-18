@@ -10,11 +10,12 @@ const indiaDate=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',yea
 const norm=(s:string)=>s.toLowerCase().replace(/[^a-z0-9]/g,'');
 const number=(s:string|undefined):number|undefined=>{ if(!s || ['-','na','n/a','null'].includes(s.trim().toLowerCase())) return undefined; const raw=s.trim().replace(/[₹,%\s,]/g,''); const accounting=raw.startsWith('(')&&raw.endsWith(')'); const n=Number(accounting?'-'+raw.slice(1,-1):raw); return Number.isFinite(n)?n:undefined; };
 const filterRowsBySpot=(rows:OptionRow[],_spotValue?:string)=>rows;
-const isCompleteOptionChain=(rows:OptionRow[]=[]):boolean=>{if(!rows.length)return false;const byStrike=new Map<number,Set<Side>>();const seen=new Set<string>();for(const row of rows){if(!Number.isFinite(row.strike)||row.strike<=0||!['CE','PE'].includes(row.side)||row.oi===undefined||!Number.isFinite(row.oi)||row.oi<0)return false;const key=row.strike+'|'+row.side;if(seen.has(key))return false;seen.add(key);const group=byStrike.get(row.strike)||new Set<Side>();group.add(row.side);byStrike.set(row.strike,group);}const paired=[...byStrike.entries()];if(!paired.every(([,group])=>group.has('CE')&&group.has('PE')))return false;const ceOi=rows.filter(r=>r.side==='CE').reduce((n,r)=>n+r.oi!,0),peOi=rows.filter(r=>r.side==='PE').reduce((n,r)=>n+r.oi!,0);return ceOi>0&&peOi>0;};
+const isCompleteOptionChain=(rows:OptionRow[]=[]):boolean=>{if(!rows.length)return false;const byStrike=new Map<number,Set<Side>>();const seen=new Set<string>();for(const row of rows){if(!Number.isFinite(row.strike)||row.strike<=0||!['CE','PE'].includes(row.side))return false;const key=row.strike+'|'+row.side;if(seen.has(key))return false;seen.add(key);const group=byStrike.get(row.strike)||new Set<Side>();group.add(row.side);byStrike.set(row.strike,group);}return [...byStrike.values()].every(group=>group.has('CE')&&group.has('PE'));};
+const hasCompleteOiCoverage=(rows:OptionRow[]=[]):boolean=>rows.length>0&&rows.every(r=>r.oi!==undefined&&Number.isFinite(r.oi)&&r.oi>=0);
 const getAnalyzableOptionRows=(rows:OptionRow[]=[]):OptionRow[]=>{
  const byStrike=new Map<number,OptionRow[]>();
  for(const row of rows){
-  if(!Number.isFinite(row.strike)||row.strike<=0||!['CE','PE'].includes(row.side)||row.oi===undefined||!Number.isFinite(row.oi)||row.oi<0)continue;
+  if(!Number.isFinite(row.strike)||row.strike<=0||!['CE','PE'].includes(row.side))continue;
   const group=byStrike.get(row.strike)||[];
   group.push(row);
   byStrike.set(row.strike,group);
@@ -24,11 +25,9 @@ const getAnalyzableOptionRows=(rows:OptionRow[]=[]):OptionRow[]=>{
   if(group.length!==2||group.filter(r=>r.side==='CE').length!==1||group.filter(r=>r.side==='PE').length!==1)continue;
   valid.push(...group);
  }
- const ce=valid.filter(r=>r.side==='CE').reduce((n,r)=>n+(r.oi||0),0);
- const pe=valid.filter(r=>r.side==='PE').reduce((n,r)=>n+(r.oi||0),0);
- return ce>0&&pe>0?valid.sort((a,b)=>a.strike-b.strike||(a.side==='CE'?-1:1)):[];
+ return valid.sort((a,b)=>a.strike-b.strike||(a.side==='CE'?-1:1));
 };
-const hasFullSideCoverage=(rows:OptionRow[],key:'oiChange'|'volume'|'change'):boolean=>{const ce=rows.filter(r=>r.side==='CE'),pe=rows.filter(r=>r.side==='PE');return ce.length>0&&pe.length>0&&ce.every(r=>r[key]!==undefined)&&pe.every(r=>r[key]!==undefined);};
+const hasFullSideCoverage=(rows:OptionRow[],key:'oi'|'oiChange'|'volume'|'change'):boolean=>{const ce=rows.filter(r=>r.side==='CE'),pe=rows.filter(r=>r.side==='PE');return ce.length>0&&pe.length>0&&ce.every(r=>r[key]!==undefined)&&pe.every(r=>r[key]!==undefined);};
 function split(line:string){const out:string[]=[];let v='',q=false;for(let i=0;i<line.length;i++){const c=line[i];if(c==='"'){if(q&&line[i+1]==='"'){v+='"';i++;}else q=!q;}else if(c===','&&!q){out.push(v.trim());v='';}else v+=c;}out.push(v.trim());return out;}
 export function parse(text:string):OptionRow[]{
  const lines=text.replace(/^\uFEFF/,'').split(/\r?\n/).filter(x=>x.trim()); let hi=-1, headers:string[]=[];
@@ -48,6 +47,8 @@ export function parse(text:string):OptionRow[]{
   {key:'bid',names:['bidprice','bid']},{key:'ask',names:['askprice','ask']}
  ];
  const paired=directSide<0;
+ const volumeAliases=['volume','tradedvolume','vol','contracts','tradedqty'];
+ const volumeColumnsPresent=paired?volumeAliases.includes(h[strikeCol-8]||'')&&volumeAliases.includes(h[strikeCol+8]||''):find(...volumeAliases)>=0;
  if(strikeCol<0) throw new Error('CSV मध्ये Strike Price column ओळखता आला नाही. Upload थांबवला आहे.');
  if(!paired && directSide<0) throw new Error('CSV मध्ये CE/PE side column ओळखता आला नाही.');
  const offsets:{[k:string]:number}={oi:10,oiChange:9,volume:8,iv:7,ltp:6,change:5,bid:3,ask:2};
@@ -84,6 +85,7 @@ export function parse(text:string):OptionRow[]{
   for(const side of ['CE','PE'] as Side[]){if(!paired){const rawSide=(c[directSide]||'').trim().toUpperCase();const parsedSide=/^(CE|CALL|CALLS)$/.test(rawSide)?'CE':/^(PE|PUT|PUTS)$/.test(rawSide)?'PE':'';if(parsedSide!==side)continue;}
    const row:OptionRow={strike,side,expiry};
    for(const a of aliases){const idx=paired?colFor(side,a.key):find(...a.names); if(idx>=0) (row as any)[a.key]=number(c[idx]);}
+   if(volumeColumnsPresent&&row.volume===undefined)row.volume=0;
    if(Object.keys(row).some(k=>!['strike','side','expiry'].includes(k))) rows.push(row);
   }
  }
@@ -91,7 +93,8 @@ export function parse(text:string):OptionRow[]{
  for(const row of rows){if(!Number.isFinite(row.strike)||row.strike<=0)throw new Error('CSV मध्ये अवैध Strike Price आहे. Upload थांबवला आहे.');if(row.oi!==undefined&&row.oi<0)throw new Error('CSV मध्ये negative Open Interest आढळले. Upload थांबवला आहे.');if(row.volume!==undefined&&row.volume<0)throw new Error('CSV मध्ये negative Volume आढळले. Upload थांबवला आहे.');if(row.iv!==undefined&&row.iv<0)throw new Error('CSV मध्ये negative IV आढळले. Upload थांबवला आहे.');if(row.ltp!==undefined&&row.ltp<0)throw new Error('CSV मध्ये negative LTP आढळले. Upload थांबवला आहे.');}
  const ceRows=rows.filter(r=>r.side==='CE'),peRows=rows.filter(r=>r.side==='PE');
  if(!ceRows.length||!peRows.length) throw new Error('CSV मध्ये CE आणि PE दोन्ही बाजूंचा डेटा आवश्यक आहे. योग्य NIFTY Option Chain CSV निवडा.');
- if(!ceRows.some(r=>r.oi!==undefined)||!peRows.some(r=>r.oi!==undefined)) throw new Error('CSV मधील CE/PE Open Interest columns योग्यरीत्या वाचता आले नाहीत. Upload थांबवला आहे.');
+ if(paired&&(!['oi','openinterest'].includes(h[strikeCol-10]||'')||!['oi','openinterest'].includes(h[strikeCol+10]||''))) throw new Error('CSV मधील CE/PE Open Interest columns योग्यरीत्या वाचता आले नाहीत. Upload थांबवला आहे.');
+ if(!paired&&find('openinterest','openint','oi')<0) throw new Error('CSV मध्ये Open Interest column नाही. Upload थांबवला आहे.');
  const seen=new Set<string>();
  for(const row of rows){const key=row.strike+'|'+row.side;if(seen.has(key))throw new Error('CSV मध्ये '+row.side+' '+row.strike+' हा strike एकापेक्षा जास्त वेळा आहे. Duplicate rows तपासा.');seen.add(key);}
  const byStrike=new Map<number,OptionRow[]>();
@@ -100,7 +103,6 @@ export function parse(text:string):OptionRow[]{
  for(const [strike,group] of byStrike){
   const ce=group.find(r=>r.side==='CE'),pe=group.find(r=>r.side==='PE');
   if(!ce||!pe)incomplete.push(strike+' ('+(!ce?'CE':'PE')+' missing)');
-  else if(ce.oi===undefined||pe.oi===undefined)incomplete.push(strike+' (OI missing: '+[ce.oi===undefined?'CE':'',pe.oi===undefined?'PE':''].filter(Boolean).join('/')+')');
  }
  if(incomplete.length)throw new Error('अपूर्ण Option Chain: प्रत्येक Strike साठी CE + PE आणि दोन्ही बाजूंचे OI आवश्यक आहे. तपासा: '+incomplete.slice(0,8).join(', ')+(incomplete.length>8?' ... आणखी '+(incomplete.length-8)+' strikes':'')+'. CSV upload थांबवला आहे.');
  return rows.sort((a,b)=>a.strike-b.strike||(a.side=== 'CE'?-1:1));
