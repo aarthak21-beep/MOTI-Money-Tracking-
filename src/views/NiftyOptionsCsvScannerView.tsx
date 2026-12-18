@@ -72,6 +72,15 @@ function parse(text:string):OptionRow[]{
  if(!ceRows.some(r=>r.oi!==undefined)||!peRows.some(r=>r.oi!==undefined)) throw new Error('CSV मधील CE/PE Open Interest columns योग्यरीत्या वाचता आले नाहीत. Upload थांबवला आहे.');
  const seen=new Set<string>();
  for(const row of rows){const key=row.strike+'|'+row.side;if(seen.has(key))throw new Error('CSV मध्ये '+row.side+' '+row.strike+' हा strike एकापेक्षा जास्त वेळा आहे. Duplicate rows तपासा.');seen.add(key);}
+ const byStrike=new Map<number,OptionRow[]>();
+ for(const row of rows){const group=byStrike.get(row.strike)||[];group.push(row);byStrike.set(row.strike,group);}
+ const incomplete:string[]=[];
+ for(const [strike,group] of byStrike){
+  const ce=group.find(r=>r.side==='CE'),pe=group.find(r=>r.side==='PE');
+  if(!ce||!pe)incomplete.push(strike+' ('+(!ce?'CE':'PE')+' missing)');
+  else if(ce.oi===undefined||pe.oi===undefined)incomplete.push(strike+' (OI missing: '+[ce.oi===undefined?'CE':'',pe.oi===undefined?'PE':''].filter(Boolean).join('/')+')');
+ }
+ if(incomplete.length)throw new Error('अपूर्ण Option Chain: प्रत्येक Strike साठी CE + PE आणि दोन्ही बाजूंचे OI आवश्यक आहे. तपासा: '+incomplete.slice(0,8).join(', ')+(incomplete.length>8?' ... आणखी '+(incomplete.length-8)+' strikes':'')+'. CSV upload थांबवला आहे.');
  return rows.sort((a,b)=>a.strike-b.strike||(a.side=== 'CE'?-1:1));
 }
 
@@ -154,7 +163,7 @@ export const NiftyOptionsCsvScannerView:React.FC=()=>{
  // Daily analytics use the latest upload for each market date; duplicate uploads remain visible in the full history table.
  const expiryDailyHistory=useMemo(()=>{const byDate=new Map<string,CsvSnapshot>();for(const snapshot of expiryHistory){const current=byDate.get(snapshot.date);if(!current||current.uploadedAt.localeCompare(snapshot.uploadedAt)<0)byDate.set(snapshot.date,snapshot);}return [...byDate.values()].sort((a,b)=>a.date.localeCompare(b.date));},[expiryHistory]);
  // Backtest uses only dates with valid Spot and positive OI on both option sides.
- const backtestDailyHistory=useMemo(()=>{const byDate=new Map<string,CsvSnapshot>();for(const snapshot of expiryHistory){const spot=number(snapshot.spotPrice);if(spot===undefined||spot<=0)continue;const ce=snapshot.rows.filter(r=>r.side==='CE'),pe=snapshot.rows.filter(r=>r.side==='PE');const ceOi=ce.reduce((n,r)=>n+(r.oi||0),0),peOi=pe.reduce((n,r)=>n+(r.oi||0),0);if(!ce.length||!pe.length||ceOi<=0||peOi<=0)continue;const current=byDate.get(snapshot.date);if(!current||current.uploadedAt.localeCompare(snapshot.uploadedAt)<0)byDate.set(snapshot.date,snapshot);}return [...byDate.values()].sort((a,b)=>a.date.localeCompare(b.date));},[expiryHistory]);
+ const backtestDailyHistory=useMemo(()=>{const byDate=new Map<string,CsvSnapshot>();for(const snapshot of expiryHistory){const spot=number(snapshot.spotPrice);if(spot===undefined||spot<=0)continue;const byStrike=new Map<number,OptionRow[]>();for(const row of snapshot.rows||[]){const group=byStrike.get(row.strike)||[];group.push(row);byStrike.set(row.strike,group);}const complete=byStrike.size>0&&[...byStrike.values()].every(group=>{const ce=group.find(r=>r.side==='CE'),pe=group.find(r=>r.side==='PE');return !!ce&&!!pe&&ce.oi!==undefined&&pe.oi!==undefined;});if(!complete)continue;const ce=snapshot.rows.filter(r=>r.side==='CE'),pe=snapshot.rows.filter(r=>r.side==='PE');const ceOi=ce.reduce((n,r)=>n+(r.oi||0),0),peOi=pe.reduce((n,r)=>n+(r.oi||0),0);if(!ce.length||!pe.length||ceOi<=0||peOi<=0)continue;const current=byDate.get(snapshot.date);if(!current||current.uploadedAt.localeCompare(snapshot.uploadedAt)<0)byDate.set(snapshot.date,snapshot);}return [...byDate.values()].sort((a,b)=>a.date.localeCompare(b.date));},[expiryHistory]);
  const previousSnapshot=expiryDailyHistory.length>1?expiryDailyHistory[expiryDailyHistory.length-2]:undefined;
  const latestSnapshot=expiryDailyHistory.length?expiryDailyHistory[expiryDailyHistory.length-1]:undefined;
  const compareTotals=useMemo(()=>{if(!previousSnapshot||!latestSnapshot)return null;const sum=(list:OptionRow[],side:Side)=>list.filter(r=>r.side===side).reduce((n,r)=>n+(r.oi||0),0);const oldRows=filterRowsBySpot(previousSnapshot.rows,previousSnapshot.spotPrice),newRows=filterRowsBySpot(latestSnapshot.rows,latestSnapshot.spotPrice);const ceOld=sum(oldRows,'CE'),peOld=sum(oldRows,'PE'),ceNew=sum(newRows,'CE'),peNew=sum(newRows,'PE');return {ceDelta:ceNew-ceOld,peDelta:peNew-peOld};},[previousSnapshot,latestSnapshot]);
