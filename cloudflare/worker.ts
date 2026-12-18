@@ -2372,22 +2372,36 @@ export default {
         if (new TextEncoder().encode(json).byteLength > 4 * 1024 * 1024) return response({ error: 'Snapshot exceeds 4 MB.' }, 413, origin);
         const seen = new Set();
         const strikes = new Map();
+        const numericFields = ['oi', 'oiChange', 'volume', 'iv', 'ltp', 'change', 'bid', 'ask'];
         for (const row of snapshot.rows) {
-          const strike = Number(row?.strike), side = String(row?.side || '');
-          if (!Number.isFinite(strike) || strike <= 0 || !['CE', 'PE'].includes(side)) return response({ error: 'Every row needs a positive strike and CE/PE side.' }, 400, origin);
+          const strike = row?.strike;
+          const side = row?.side;
+          if (typeof strike !== 'number' || !Number.isFinite(strike) || strike <= 0 || !['CE', 'PE'].includes(side)) {
+            return response({ error: 'Every row needs a positive numeric strike and CE/PE side.' }, 400, origin);
+          }
           const key = strike + '|' + side;
           if (seen.has(key)) return response({ error: 'Duplicate strike/side row in snapshot.' }, 400, origin);
           seen.add(key);
-          if (row.oi !== undefined && (!Number.isFinite(Number(row.oi)) || Number(row.oi) < 0)) return response({ error: 'Invalid Open Interest value.' }, 400, origin);
-          if (row.volume !== undefined && (!Number.isFinite(Number(row.volume)) || Number(row.volume) < 0)) return response({ error: 'Invalid Volume value.' }, 400, origin);
+          if (typeof row.oi !== 'number' || !Number.isFinite(row.oi) || row.oi < 0) {
+            return response({ error: 'Every CE/PE row must have a valid non-negative numeric Open Interest.' }, 400, origin);
+          }
+          for (const field of numericFields) {
+            const value = row[field];
+            if (value !== undefined && (typeof value !== 'number' || !Number.isFinite(value))) {
+              return response({ error: 'Invalid numeric ' + field + ' value.' }, 400, origin);
+            }
+            if (value !== undefined && ['volume', 'iv', 'ltp', 'bid', 'ask'].includes(field) && value < 0) {
+              return response({ error: field + ' cannot be negative.' }, 400, origin);
+            }
+          }
           const sides = strikes.get(strike) || new Set();
           sides.add(side);
           strikes.set(strike, sides);
         }
         for (const [strike, sides] of strikes) {
-          const ce = snapshot.rows.find(row => Number(row.strike) === strike && row.side === 'CE');
-          const pe = snapshot.rows.find(row => Number(row.strike) === strike && row.side === 'PE');
-          if (!sides.has('CE') || !sides.has('PE') || ce?.oi === undefined || pe?.oi === undefined) return response({ error: 'Incomplete CE/PE pair or OI at strike ' + strike + '.' }, 400, origin);
+          if (!sides.has('CE') || !sides.has('PE')) {
+            return response({ error: 'Incomplete CE/PE pair at strike ' + strike + '.' }, 400, origin);
+          }
         }
         const updatedAt = new Date().toISOString();
         await env.MOTI_DB.prepare(
