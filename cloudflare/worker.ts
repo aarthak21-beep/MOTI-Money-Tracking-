@@ -2295,6 +2295,125 @@ export default {
     }
 
 
+    if (url.pathname === '/api/nifty-options/csv-snapshots') {
+      const authorizedUserId = await authorizeFinovaUser(request, env);
+      if (!authorizedUserId) return response({ error: 'Sign in with an approved MOTI Finova account to continue.' }, 401, origin);
+      if (!env.MOTI_DB) return response({ error: 'Cloud database is unavailable.' }, 503, origin);
+      await env.MOTI_DB.prepare(`
+        CREATE TABLE IF NOT EXISTS nifty_options_csv_snapshots (
+          id TEXT PRIMARY KEY NOT NULL,
+          snapshot_date TEXT NOT NULL,
+          expiry_date TEXT NOT NULL,
+          uploaded_at TEXT NOT NULL,
+          file_name TEXT NOT NULL,
+          spot_price REAL NOT NULL,
+          data_json TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        )
+      `).run();
+
+      // One-time, non-destructive migration from the previous whole-array scanner record.
+      if (request.method === 'GET') {
+        const count = await env.MOTI_DB.prepare('SELECT COUNT(*) AS total FROM nifty_options_csv_snapshots').first();
+        if (Number(count?.total || 0) === 0) {
+          const legacy = await env.MOTI_DB.prepare("SELECT data_json FROM moti_scanner_data WHERE scanner = 'nifty-options-csv'").first();
+          if (legacy?.data_json) {
+            try {
+              const oldSnapshots = JSON.parse(legacy.data_json);
+              if (Array.isArray(oldSnapshots)) {
+                const statements = [];
+                for (const item of oldSnapshots) {
+                  if (!item?.id || !/^\\d{4}-\\d{2}-\\d{2}$/.test(String(item.date || '')) || !Array.isArray(item.rows) || !item.rows.length) continue;
+                  const spot = Number(item.spotPrice);
+                  if (!Number.isFinite(spot) || spot <= 0) continue;
+                  statements.push(env.MOTI_DB.prepare(
+                    'INSERT OR IGNORE INTO nifty_options_csv_snapshots (id, snapshot_date, expiry_date, uploaded_at, file_name, spot_price, data_json, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)'
+                  ).bind(String(item.id), String(item.date), String(item.expiry || 'Unknown'), String(item.uploadedAt || new Date().toISOString()), String(item.fileName || ''), spot, JSON.stringify(item.rows), new Date().toISOString()));
+                }
+                for (let offset = 0; offset < statements.length; offset += 50) await env.MOTI_DB.batch(statements.slice(offset, offset + 50));
+              }
+            } catch (error) {
+              console.error('Legacy NIFTY CSV snapshot migration skipped:', error);
+            }
+          }
+        }
+        const offset = Math.max(0, Number.parseInt(url.searchParams.get('offset') || '0', 10) || 0);
+        const pageSize = 20;
+        const [page, total] = await Promise.all([
+          env.MOTI_DB.prepare('SELECT id, snapshot_date, expiry_date, uploaded_at, file_name, spot_price, data_json FROM nifty_options_csv_snapshots ORDER BY snapshot_date DESC, uploaded_at DESC, id DESC LIMIT ?1 OFFSET ?2').bind(pageSize, offset).all(),
+          env.MOTI_DB.prepare('SELECT COUNT(*) AS total FROM nifty_options_csv_snapshots').first()
+        ]);
+        const snapshots = [];
+        for (const item of page.results || []) {
+          try {
+            const rows = JSON.parse(item.data_json);
+            if (Array.isArray(rows)) snapshots.push({ id: item.id, date: item.snapshot_date, expiry: item.expiry_date, uploadedAt: item.uploaded_at, fileName: item.file_name, spotPrice: String(item.spot_price), rows });
+          } catch { /* Keep malformed stored rows isolated; never delete them during a read. */ }
+        }
+        const totalRows = Number(total?.total || 0);
+        return response({ snapshots, total: totalRows, nextOffset: offset + (page.results || []).length < totalRows ? offset + (page.results || []).length : null }, 200, origin);
+      }
+
+      if (request.method === 'PUT') {
+        let payload;
+        try { payload = await request.json(); } catch { return response({ error: 'Invalid JSON body' }, 400, origin); }
+        const snapshot = payload?.snapshot;
+        const spot = Number(snapshot?.spotPrice);
+        if (!snapshot || typeof snapshot.id !== 'string' || !snapshot.id.trim() || snapshot.id.length > 512
+          || !/^\\d{4}-\\d{2}-\\d{2}$/.test(String(snapshot.date || ''))
+          || typeof snapshot.expiry !== 'string' || !snapshot.expiry.trim() || snapshot.expiry.length > 40
+          || typeof snapshot.uploadedAt !== 'string' || !Number.isFinite(Date.parse(snapshot.uploadedAt))
+          || typeof snapshot.fileName !== 'string' || snapshot.fileName.length > 512
+          || !Number.isFinite(spot) || spot <= 0 || !Array.isArray(snapshot.rows) || !snapshot.rows.length) {
+          return response({ error: 'Invalid NIFTY CSV snapshot metadata or rows.' }, 400, origin);
+        }
+        const json = JSON.stringify(snapshot.rows);
+        if (new TextEncoder().encode(json).byteLength > 4 * 1024 * 1024) return response({ error: 'Snapshot exceeds 4 MB.' }, 413, origin);
+        const seen = new Set();
+        const strikes = new Map();
+        for (const row of snapshot.rows) {
+          const strike = Number(row?.strike), side = String(row?.side || '');
+          if (!Number.isFinite(strike) || strike <= 0 || !['CE', 'PE'].includes(side)) return response({ error: 'Every row needs a positive strike and CE/PE side.' }, 400, origin);
+          const key = strike + '|' + side;
+          if (seen.has(key)) return response({ error: 'Duplicate strike/side row in snapshot.' }, 400, origin);
+          seen.add(key);
+          if (row.oi !== undefined && (!Number.isFinite(Number(row.oi)) || Number(row.oi) < 0)) return response({ error: 'Invalid Open Interest value.' }, 400, origin);
+          if (row.volume !== undefined && (!Number.isFinite(Number(row.volume)) || Number(row.volume) < 0)) return response({ error: 'Invalid Volume value.' }, 400, origin);
+          const sides = strikes.get(strike) || new Set();
+          sides.add(side);
+          strikes.set(strike, sides);
+        }
+        for (const [strike, sides] of strikes) {
+          const ce = snapshot.rows.find(row => Number(row.strike) === strike && row.side === 'CE');
+          const pe = snapshot.rows.find(row => Number(row.strike) === strike && row.side === 'PE');
+          if (!sides.has('CE') || !sides.has('PE') || ce?.oi === undefined || pe?.oi === undefined) return response({ error: 'Incomplete CE/PE pair or OI at strike ' + strike + '.' }, 400, origin);
+        }
+        const updatedAt = new Date().toISOString();
+        await env.MOTI_DB.prepare(
+          'INSERT INTO nifty_options_csv_snapshots (id, snapshot_date, expiry_date, uploaded_at, file_name, spot_price, data_json, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8) ON CONFLICT(id) DO UPDATE SET snapshot_date = excluded.snapshot_date, expiry_date = excluded.expiry_date, uploaded_at = excluded.uploaded_at, file_name = excluded.file_name, spot_price = excluded.spot_price, data_json = excluded.data_json, updated_at = excluded.updated_at'
+        ).bind(snapshot.id, snapshot.date, snapshot.expiry, snapshot.uploadedAt, snapshot.fileName, spot, json, updatedAt).run();
+        return response({ ok: true, id: snapshot.id, updatedAt }, 200, origin);
+      }
+
+      if (request.method === 'PATCH') {
+        let payload;
+        try { payload = await request.json(); } catch { return response({ error: 'Invalid JSON body' }, 400, origin); }
+        const spot = Number(payload?.spotPrice);
+        if (typeof payload?.id !== 'string' || !payload.id || !Number.isFinite(spot) || spot <= 0) return response({ error: 'Snapshot id and positive Spot Price are required.' }, 400, origin);
+        const result = await env.MOTI_DB.prepare('UPDATE nifty_options_csv_snapshots SET spot_price = ?1, updated_at = ?2 WHERE id = ?3').bind(spot, new Date().toISOString(), payload.id).run();
+        if (!Number(result.meta?.changes || 0)) return response({ error: 'Snapshot not found.' }, 404, origin);
+        return response({ ok: true, id: payload.id }, 200, origin);
+      }
+
+      if (request.method === 'DELETE') {
+        const id = url.searchParams.get('id') || '';
+        if (!id) return response({ error: 'Snapshot id is required.' }, 400, origin);
+        const result = await env.MOTI_DB.prepare('DELETE FROM nifty_options_csv_snapshots WHERE id = ?1').bind(id).run();
+        return response({ ok: true, id, deleted: Number(result.meta?.changes || 0) }, 200, origin);
+      }
+      return response({ error: 'Method not allowed' }, 405, origin);
+    }
+
     if (url.pathname === '/api/penny-history') {
       await env.MOTI_DB.prepare(`
         CREATE TABLE IF NOT EXISTS moti_penny_stock_history (
