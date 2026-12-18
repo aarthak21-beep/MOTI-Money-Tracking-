@@ -44,9 +44,10 @@ test('parses NSE bhavcopy OPTION_TYP and OPEN_INT while excluding other symbols'
   assert.equal(rows.find(r=>r.side==='CE')?.volume,200);
 });
 
-test('rejects a chain with a missing CE/PE pair', () => {
+test('rejects a direct-side chain with a missing CE/PE pair', () => {
+  const header='SYMBOL,EXPIRY_DT,STRIKE_PR,OPTION_TYP,OPEN_INT,CHG_IN_OI,CONTRACTS,CLOSE';
   assert.throws(
-    () => parse([pairedHeader,pairedRow(22000)].join('\n')),
+    () => parse([header,'NIFTY,31-Dec-2026,22000,CE,100,10,200,120','NIFTY,31-Dec-2026,22100,CE,110,5,180,115','NIFTY,31-Dec-2026,22100,PE,130,8,190,105'].join('\n')),
     /अपूर्ण Option Chain/
   );
 });
