@@ -217,7 +217,7 @@ export const NiftyOptionsCsvScannerView:React.FC=()=>{
    if(!ceOi)return null;
    const pcr=peOi/ceOi,volPcr=ceVol?peVol/ceVol:undefined,ceAdd=sum(ce,'oiChange'),peAdd=sum(pe,'oiChange');
    let score=0;if(pcr>=1.15)score+=2;else if(pcr<=0.85)score-=2;
-   if(peAdd>ceAdd*1.1)score+=1;else if(ceAdd>peAdd*1.1)score-=1;
+   const hasOiChange=ce.some(r=>r.oiChange!==undefined)||pe.some(r=>r.oiChange!==undefined);const oiThreshold=Math.max(1,Math.max(Math.abs(ceAdd),Math.abs(peAdd))*0.1);if(hasOiChange){if(peAdd-ceAdd>oiThreshold)score+=1;else if(ceAdd-peAdd>oiThreshold)score-=1;}
    if(volPcr!==undefined){if(volPcr>=1.1)score+=1;else if(volPcr<=0.9)score-=1;}
    const signal=score>=2?'UP':score<=-2?'DOWN':'WAIT';
    const actual=nextSpot>spot?'UP':'DOWN';
