@@ -103,7 +103,7 @@ export const NiftyOptionsCsvScannerView:React.FC=()=>{
   // Option premium direction, weighted by traded volume, across strikes within 500 points of Spot.
   const premiumRows=analysisRows.filter(r=>Math.abs(r.strike-spot)<=500&&r.change!==undefined&&r.change!==0);
   let bullishPremium=0,bearishPremium=0;
-  for(const r of premiumRows){const weight=Math.max(1,r.volume||0);if((r.side==='CE'&&r.change!>0)||(r.side==='PE'&&r.change!<0))bullishPremium+=weight;else bearishPremium+=weight;}
+  for(const r of premiumRows){const weight=Math.max(1,r.volume||0),premiumChange=r.change??0;if((r.side==='CE'&&premiumChange>0)||(r.side==='PE'&&premiumChange<0))bullishPremium+=weight;else bearishPremium+=weight;}
   if(premiumRows.length>=4&&bullishPremium>bearishPremium*1.2){score+=1;reasons.push('Spot जवळ CE premium वाढ / PE premium घट — volume-weighted bullish option flow.');}
   else if(premiumRows.length>=4&&bearishPremium>bullishPremium*1.2){score-=1;reasons.push('Spot जवळ CE premium घट / PE premium वाढ — volume-weighted bearish option flow.');}
   else reasons.push(premiumRows.length<4?'Spot जवळ पुरेसा premium-change data नाही.':'CE/PE premium movement मध्ये स्पष्ट दिशा नाही.');
