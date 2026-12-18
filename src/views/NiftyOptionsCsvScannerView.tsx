@@ -216,8 +216,9 @@ export const NiftyOptionsCsvScannerView:React.FC=()=>{
   }).filter((x):x is NonNullable<typeof x>=>x!==null).sort((a,b)=>a.expiry.localeCompare(b.expiry));
  },[history]);
  const expiryStrikeMovements=useMemo(()=>expiryDailyHistory.slice(1).flatMap((snapshot,index)=>{
-  const previous=expiryDailyHistory[index];const oldMap=new Map(filterRowsBySpot(previous.rows,previous.spotPrice).map(r=>[r.strike+'|'+r.side,r.oi||0]));
-  return filterRowsBySpot(snapshot.rows,snapshot.spotPrice).map(r=>{const old=oldMap.get(r.strike+'|'+r.side)||0;return {date:snapshot.date,uploadedAt:snapshot.uploadedAt,strike:r.strike,side:r.side,old,current:r.oi||0,delta:(r.oi||0)-old};});
+  const previous=expiryDailyHistory[index];const oldMap=new Map(filterRowsBySpot(previous.rows,previous.spotPrice).map(r=>[r.strike+'|'+r.side,r.oi]));
+  // Compare only strike/side pairs present in both snapshots; a newly listed/absent strike is not zero OI.
+  return filterRowsBySpot(snapshot.rows,snapshot.spotPrice).flatMap(r=>{const key=r.strike+'|'+r.side;const old=oldMap.get(key);if(old===undefined||r.oi===undefined)return [];return [{date:snapshot.date,uploadedAt:snapshot.uploadedAt,strike:r.strike,side:r.side,old,current:r.oi,delta:r.oi-old}];});
  }).sort((a,b)=>b.uploadedAt.localeCompare(a.uploadedAt)||Math.abs(b.delta)-Math.abs(a.delta)),[expiryDailyHistory]);
 
  const eodBacktest=useMemo(()=>{
