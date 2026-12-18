@@ -11,6 +11,7 @@ const norm=(s:string)=>s.toLowerCase().replace(/[^a-z0-9]/g,'');
 const number=(s:string|undefined):number|undefined=>{ if(!s || ['-','na','n/a','null'].includes(s.trim().toLowerCase())) return undefined; const raw=s.trim().replace(/[₹,%\s,]/g,''); const accounting=raw.startsWith('(')&&raw.endsWith(')'); const n=Number(accounting?'-'+raw.slice(1,-1):raw); return Number.isFinite(n)?n:undefined; };
 const filterRowsBySpot=(rows:OptionRow[],_spotValue?:string)=>rows;
 const isCompleteOptionChain=(rows:OptionRow[]=[]):boolean=>{if(!rows.length)return false;const byStrike=new Map<number,OptionRow[]>();for(const row of rows){const group=byStrike.get(row.strike)||[];group.push(row);byStrike.set(row.strike,group);}return [...byStrike.values()].every(group=>{const ce=group.find(r=>r.side==='CE'),pe=group.find(r=>r.side==='PE');return !!ce&&!!pe&&ce.oi!==undefined&&pe.oi!==undefined;});};
+const hasFullSideCoverage=(rows:OptionRow[],key:'oiChange'|'volume'):boolean=>{const ce=rows.filter(r=>r.side==='CE'),pe=rows.filter(r=>r.side==='PE');return ce.length>0&&pe.length>0&&ce.every(r=>r[key]!==undefined)&&pe.every(r=>r[key]!==undefined);};
 function split(line:string){const out:string[]=[];let v='',q=false;for(let i=0;i<line.length;i++){const c=line[i];if(c==='"'){if(q&&line[i+1]==='"'){v+='"';i++;}else q=!q;}else if(c===','&&!q){out.push(v.trim());v='';}else v+=c;}out.push(v.trim());return out;}
 function parse(text:string):OptionRow[]{
  const lines=text.replace(/^\uFEFF/,'').split(/\r?\n/).filter(x=>x.trim()); let hi=-1, headers:string[]=[];
@@ -118,12 +119,12 @@ export const NiftyOptionsCsvScannerView:React.FC=()=>{
   const spot=number(appliedSpotPrice),atm=spot===undefined?undefined:strikes.reduce((best,s)=>Math.abs(s-spot)<Math.abs(best-spot)?s:best,strikes[0]||0);
   const nearPe=spot===undefined?[]:pe.filter(r=>r.strike<spot&&r.strike>=spot-500),nearCe=spot===undefined?[]:ce.filter(r=>r.strike>spot&&r.strike<=spot+500);
   const nearSupport=maxBy(nearPe,'oi'),nearResistance=maxBy(nearCe,'oi');
-  return {painByStrike,ceLevels:topLevels(nearCe,'oi'),peLevels:topLevels(nearPe,'oi'),ceAddLevels:topLevels(ce,'oiChange'),peAddLevels:topLevels(pe,'oiChange'),ceOi:sum(ce,'oi'),peOi:sum(pe,'oi'),ceVol:sum(ce,'volume'),peVol:sum(pe,'volume'),pcr:sum(ce,'oi')?sum(pe,'oi')/sum(ce,'oi'):undefined,volPcr:ce.some(r=>r.volume!==undefined)&&pe.some(r=>r.volume!==undefined)&&sum(ce,'volume')>0&&sum(pe,'volume')>0?sum(pe,'volume')/sum(ce,'volume'):undefined,callOi:maxBy(ce,'oi'),putOi:maxBy(pe,'oi'),callAdd:maxBy(ce,'oiChange'),putAdd:maxBy(pe,'oiChange'),maxPain:pain?.strike,atm,support:nearSupport?.strike,resistance:nearResistance?.strike,majorSupport:maxBy(pe,'oi')?.strike,majorResistance:maxBy(ce,'oi')?.strike};
+  return {painByStrike,ceLevels:topLevels(nearCe,'oi'),peLevels:topLevels(nearPe,'oi'),ceAddLevels:topLevels(ce,'oiChange'),peAddLevels:topLevels(pe,'oiChange'),ceOi:sum(ce,'oi'),peOi:sum(pe,'oi'),ceVol:sum(ce,'volume'),peVol:sum(pe,'volume'),pcr:sum(ce,'oi')?sum(pe,'oi')/sum(ce,'oi'):undefined,volPcr:hasFullSideCoverage(analysisRows,'volume')&&sum(ce,'volume')>0&&sum(pe,'volume')>0?sum(pe,'volume')/sum(ce,'volume'):undefined,callOi:maxBy(ce,'oi'),putOi:maxBy(pe,'oi'),callAdd:maxBy(ce,'oiChange'),putAdd:maxBy(pe,'oiChange'),maxPain:pain?.strike,atm,support:nearSupport?.strike,resistance:nearResistance?.strike,majorSupport:maxBy(pe,'oi')?.strike,majorResistance:maxBy(ce,'oi')?.strike};
  },[analysisRows,appliedSpotPrice]);
  const tradeDecision=useMemo(()=>{
   const spot=number(appliedSpotPrice);
   // Score OI direction from the full chain, including negative OI changes (unwinding).
-  const hasCompleteOiChange=analysisRows.some(r=>r.side==='CE'&&r.oiChange!==undefined)&&analysisRows.some(r=>r.side==='PE'&&r.oiChange!==undefined);
+  const hasCompleteOiChange=hasFullSideCoverage(analysisRows,'oiChange');
   const ceAdd=analysisRows.filter(r=>r.side==='CE').reduce((n,r)=>n+(r.oiChange||0),0);
   const peAdd=analysisRows.filter(r=>r.side==='PE').reduce((n,r)=>n+(r.oiChange||0),0);
   const oiThreshold=Math.max(1,Math.max(Math.abs(ceAdd),Math.abs(peAdd))*0.1);
@@ -183,14 +184,14 @@ export const NiftyOptionsCsvScannerView:React.FC=()=>{
   const spot=number(snapshot.spotPrice);
   const nearSupport=spot===undefined?undefined:highest(pe.filter(r=>r.strike<spot&&r.strike>=spot-500));
   const nearResistance=spot===undefined?undefined:highest(ce.filter(r=>r.strike>spot&&r.strike<=spot+500));
-  const pcr=ceOi?peOi/ceOi:undefined,volumePcr=ce.some(r=>r.volume!==undefined)&&pe.some(r=>r.volume!==undefined)&&ceVol>0&&peVol>0?peVol/ceVol:undefined;
+  const pcr=ceOi?peOi/ceOi:undefined,volumePcr=hasFullSideCoverage(scopedRows,'volume')&&ceVol>0&&peVol>0?peVol/ceVol:undefined;
   const previousRows=previous?filterRowsBySpot(previous.rows,previous.spotPrice):[];const previousCe=previousRows.filter(r=>r.side==='CE'),previousPe=previousRows.filter(r=>r.side==='PE');
   const avgValue=(list:OptionRow[],key:'iv'|'ltp')=>{const values=list.map(r=>r[key]).filter((v):v is number=>v!==undefined&&Number.isFinite(v));return values.length?values.reduce((n,v)=>n+v,0)/values.length:undefined;};
   const ceIv=avg(ce,'iv'),peIv=avg(pe,'iv'),ceLtp=avg(ce,'ltp'),peLtp=avg(pe,'ltp');
   const ceIvPrev=avgValue(previousCe,'iv'),peIvPrev=avgValue(previousPe,'iv'),ceLtpPrev=avgValue(previousCe,'ltp'),peLtpPrev=avgValue(previousPe,'ltp');
   let score=0;if(pcr!==undefined){if(pcr>=1.15)score+=2;else if(pcr<=0.85)score-=2;}
   const ceAdd=sum(ce,'oiChange'),peAdd=sum(pe,'oiChange');
-  const hasOiChange=ce.some(r=>r.oiChange!==undefined)&&pe.some(r=>r.oiChange!==undefined);
+  const hasOiChange=hasFullSideCoverage(scopedRows,'oiChange');
   const oiThreshold=Math.max(1,Math.max(Math.abs(ceAdd),Math.abs(peAdd))*0.1);
   if(hasOiChange){if(peAdd-ceAdd>oiThreshold)score++;else if(ceAdd-peAdd>oiThreshold)score--;}
   if(volumePcr!==undefined){if(volumePcr>=1.1)score++;else if(volumePcr<=0.9)score--;}
@@ -212,7 +213,7 @@ export const NiftyOptionsCsvScannerView:React.FC=()=>{
    const support=spot===undefined?undefined:highest(pe.filter(r=>r.strike<spot&&r.strike>=spot-500));
    const resistance=spot===undefined?undefined:highest(ce.filter(r=>r.strike>spot&&r.strike<=spot+500));
    const prevRows=previous?.rows||[];
-   return {expiry,date:latest.date,spot,ceOi,peOi,pcr:ceOi?peOi/ceOi:undefined,volumePcr:ce.some(r=>r.volume!==undefined)&&pe.some(r=>r.volume!==undefined)&&ceVol>0&&peVol>0?peVol/ceVol:undefined,maxPain,support,resistance,ceOiChange:previous?ceOi-sum(prevRows,'CE','oi'):undefined,peOiChange:previous?peOi-sum(prevRows,'PE','oi'):undefined,spotChange:previous&&spot!==undefined&&number(previous.spotPrice)!==undefined?spot-(number(previous.spotPrice) as number):undefined,hasPrevious:!!previous};
+   return {expiry,date:latest.date,spot,ceOi,peOi,pcr:ceOi?peOi/ceOi:undefined,volumePcr:hasFullSideCoverage(data,'volume')&&ceVol>0&&peVol>0?peVol/ceVol:undefined,maxPain,support,resistance,ceOiChange:previous?ceOi-sum(prevRows,'CE','oi'):undefined,peOiChange:previous?peOi-sum(prevRows,'PE','oi'):undefined,spotChange:previous&&spot!==undefined&&number(previous.spotPrice)!==undefined?spot-(number(previous.spotPrice) as number):undefined,hasPrevious:!!previous};
   }).filter((x):x is NonNullable<typeof x>=>x!==null).sort((a,b)=>a.expiry.localeCompare(b.expiry));
  },[history]);
  const expiryStrikeMovements=useMemo(()=>expiryDailyHistory.slice(1).flatMap((snapshot,index)=>{
