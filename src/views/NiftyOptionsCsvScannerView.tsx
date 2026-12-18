@@ -108,12 +108,12 @@ export const NiftyOptionsCsvScannerView:React.FC=()=>{
   const spot=number(appliedSpotPrice),atm=spot===undefined?undefined:strikes.reduce((best,s)=>Math.abs(s-spot)<Math.abs(best-spot)?s:best,strikes[0]||0);
   const nearPe=spot===undefined?[]:pe.filter(r=>r.strike<spot&&r.strike>=spot-500),nearCe=spot===undefined?[]:ce.filter(r=>r.strike>spot&&r.strike<=spot+500);
   const nearSupport=maxBy(nearPe,'oi'),nearResistance=maxBy(nearCe,'oi');
-  return {painByStrike,ceLevels:topLevels(nearCe,'oi'),peLevels:topLevels(nearPe,'oi'),ceAddLevels:topLevels(ce,'oiChange'),peAddLevels:topLevels(pe,'oiChange'),ceOi:sum(ce,'oi'),peOi:sum(pe,'oi'),ceVol:sum(ce,'volume'),peVol:sum(pe,'volume'),pcr:sum(ce,'oi')?sum(pe,'oi')/sum(ce,'oi'):undefined,volPcr:sum(ce,'volume')?sum(pe,'volume')/sum(ce,'volume'):undefined,callOi:maxBy(ce,'oi'),putOi:maxBy(pe,'oi'),callAdd:maxBy(ce,'oiChange'),putAdd:maxBy(pe,'oiChange'),maxPain:pain?.strike,atm,support:nearSupport?.strike,resistance:nearResistance?.strike,majorSupport:maxBy(pe,'oi')?.strike,majorResistance:maxBy(ce,'oi')?.strike};
+  return {painByStrike,ceLevels:topLevels(nearCe,'oi'),peLevels:topLevels(nearPe,'oi'),ceAddLevels:topLevels(ce,'oiChange'),peAddLevels:topLevels(pe,'oiChange'),ceOi:sum(ce,'oi'),peOi:sum(pe,'oi'),ceVol:sum(ce,'volume'),peVol:sum(pe,'volume'),pcr:sum(ce,'oi')?sum(pe,'oi')/sum(ce,'oi'):undefined,volPcr:ce.some(r=>r.volume!==undefined)&&pe.some(r=>r.volume!==undefined)&&sum(ce,'volume')>0&&sum(pe,'volume')>0?sum(pe,'volume')/sum(ce,'volume'):undefined,callOi:maxBy(ce,'oi'),putOi:maxBy(pe,'oi'),callAdd:maxBy(ce,'oiChange'),putAdd:maxBy(pe,'oiChange'),maxPain:pain?.strike,atm,support:nearSupport?.strike,resistance:nearResistance?.strike,majorSupport:maxBy(pe,'oi')?.strike,majorResistance:maxBy(ce,'oi')?.strike};
  },[analysisRows,appliedSpotPrice]);
  const tradeDecision=useMemo(()=>{
   const spot=number(appliedSpotPrice);
   // Score OI direction from the full chain, including negative OI changes (unwinding).
-  const oiChangeRows=analysisRows.filter(r=>r.oiChange!==undefined);
+  const hasCompleteOiChange=analysisRows.some(r=>r.side==='CE'&&r.oiChange!==undefined)&&analysisRows.some(r=>r.side==='PE'&&r.oiChange!==undefined);
   const ceAdd=analysisRows.filter(r=>r.side==='CE').reduce((n,r)=>n+(r.oiChange||0),0);
   const peAdd=analysisRows.filter(r=>r.side==='PE').reduce((n,r)=>n+(r.oiChange||0),0);
   const oiThreshold=Math.max(1,Math.max(Math.abs(ceAdd),Math.abs(peAdd))*0.1);
@@ -122,18 +122,18 @@ export const NiftyOptionsCsvScannerView:React.FC=()=>{
   if(analytics.pcr>=1.15){score+=2;breakdown.push({name:'PCR',points:2,detail:'Put OI तुलनेने मजबूत'});reasons.push('PCR 1.15 किंवा जास्त — Put OI तुलनेने मजबूत.');}
   else if(analytics.pcr<=0.85){score-=2;breakdown.push({name:'PCR',points:-2,detail:'Call OI तुलनेने मजबूत'});reasons.push('PCR 0.85 किंवा कमी — Call OI तुलनेने मजबूत.');}
   else {breakdown.push({name:'PCR',points:0,detail:'Neutral range'});reasons.push('PCR neutral range मध्ये आहे.');}
-  if(oiChangeRows.length){
+  if(hasCompleteOiChange){
    if(peAdd-ceAdd>oiThreshold){score+=1;breakdown.push({name:'OI Addition',points:1,detail:'PE net OI change जास्त'});reasons.push('संपूर्ण chain मध्ये PE net OI change, CE पेक्षा 10% पेक्षा जास्त आहे.');}
    else if(ceAdd-peAdd>oiThreshold){score-=1;breakdown.push({name:'OI Addition',points:-1,detail:'CE net OI change जास्त'});reasons.push('संपूर्ण chain मध्ये CE net OI change, PE पेक्षा 10% पेक्षा जास्त आहे.');}
    else {breakdown.push({name:'OI Addition',points:0,detail:'स्पष्ट फरक नाही'});reasons.push('संपूर्ण chain च्या CE/PE net OI change मध्ये स्पष्ट फरक नाही.');}
   } else {breakdown.push({name:'OI Addition',points:0,detail:'डेटा अपुरा'});reasons.push('Change in OI data उपलब्ध नाही.');}
   if(analytics.volPcr!==undefined){if(analytics.volPcr>=1.1){score+=1;breakdown.push({name:'Volume PCR',points:1,detail:'Put-side volume जास्त'});reasons.push('Volume PCR 1.10 पेक्षा जास्त — Put-side volume जास्त.');}else if(analytics.volPcr<=0.9){score-=1;breakdown.push({name:'Volume PCR',points:-1,detail:'Call-side volume जास्त'});reasons.push('Volume PCR 0.90 पेक्षा कमी — Call-side volume जास्त.');}else {breakdown.push({name:'Volume PCR',points:0,detail:'Neutral range'});reasons.push('Volume PCR neutral range मध्ये आहे.');}}else breakdown.push({name:'Volume PCR',points:0,detail:'डेटा उपलब्ध नाही'});
   // Option premium direction, weighted by traded volume, across strikes within 500 points of Spot.
-  const premiumRows=analysisRows.filter(r=>Math.abs(r.strike-spot)<=500&&r.change!==undefined&&r.change!==0);
+  const premiumRows=analysisRows.filter(r=>Math.abs(r.strike-spot)<=500&&r.change!==undefined&&r.change!==0&&r.volume!==undefined);
   let bullishPremium=0,bearishPremium=0;
   for(const r of premiumRows){const weight=Math.max(1,r.volume||0),premiumChange=r.change??0;if((r.side==='CE'&&premiumChange>0)||(r.side==='PE'&&premiumChange<0))bullishPremium+=weight;else bearishPremium+=weight;}
-  if(premiumRows.length>=4&&bullishPremium>bearishPremium*1.2){score+=1;breakdown.push({name:'Premium Movement',points:1,detail:'Volume-weighted bullish'});reasons.push('Spot जवळ CE premium वाढ / PE premium घट — volume-weighted bullish option flow.');}
-  else if(premiumRows.length>=4&&bearishPremium>bullishPremium*1.2){score-=1;breakdown.push({name:'Premium Movement',points:-1,detail:'Volume-weighted bearish'});reasons.push('Spot जवळ CE premium घट / PE premium वाढ — volume-weighted bearish option flow.');}
+  if(premiumRows.length>=4&&premiumRows.some(r=>r.side==='CE')&&premiumRows.some(r=>r.side==='PE')&&bullishPremium>bearishPremium*1.2){score+=1;breakdown.push({name:'Premium Movement',points:1,detail:'Volume-weighted bullish'});reasons.push('Spot जवळ CE premium वाढ / PE premium घट — volume-weighted bullish option flow.');}
+  else if(premiumRows.length>=4&&premiumRows.some(r=>r.side==='CE')&&premiumRows.some(r=>r.side==='PE')&&bearishPremium>bullishPremium*1.2){score-=1;breakdown.push({name:'Premium Movement',points:-1,detail:'Volume-weighted bearish'});reasons.push('Spot जवळ CE premium घट / PE premium वाढ — volume-weighted bearish option flow.');}
   else {breakdown.push({name:'Premium Movement',points:0,detail:premiumRows.length<4?'डेटा अपुरा':'स्पष्ट दिशा नाही'});reasons.push(premiumRows.length<4?'Spot जवळ पुरेसा premium-change data नाही.':'CE/PE premium movement मध्ये स्पष्ट दिशा नाही.');}
   if(analytics.maxPain!==undefined)reasons.push('Max Pain '+fmt(analytics.maxPain)+' हा फक्त expiry OI संदर्भ आहे; directional score मध्ये गुण जोडले जात नाहीत.');
   const label=score>=5?'STRONG BULLISH':score>=3?'BULLISH BIAS':score<=-5?'STRONG BEARISH':score<=-3?'BEARISH BIAS':'SIDEWAYS / WAIT';
@@ -172,14 +172,14 @@ export const NiftyOptionsCsvScannerView:React.FC=()=>{
   const spot=number(snapshot.spotPrice);
   const nearSupport=spot===undefined?undefined:highest(pe.filter(r=>r.strike<spot&&r.strike>=spot-500));
   const nearResistance=spot===undefined?undefined:highest(ce.filter(r=>r.strike>spot&&r.strike<=spot+500));
-  const pcr=ceOi?peOi/ceOi:undefined,volumePcr=ceVol?peVol/ceVol:undefined;
+  const pcr=ceOi?peOi/ceOi:undefined,volumePcr=ce.some(r=>r.volume!==undefined)&&pe.some(r=>r.volume!==undefined)&&ceVol>0&&peVol>0?peVol/ceVol:undefined;
   const previousRows=previous?filterRowsBySpot(previous.rows,previous.spotPrice):[];const previousCe=previousRows.filter(r=>r.side==='CE'),previousPe=previousRows.filter(r=>r.side==='PE');
   const avgValue=(list:OptionRow[],key:'iv'|'ltp')=>{const values=list.map(r=>r[key]).filter((v):v is number=>v!==undefined&&Number.isFinite(v));return values.length?values.reduce((n,v)=>n+v,0)/values.length:undefined;};
   const ceIv=avg(ce,'iv'),peIv=avg(pe,'iv'),ceLtp=avg(ce,'ltp'),peLtp=avg(pe,'ltp');
   const ceIvPrev=avgValue(previousCe,'iv'),peIvPrev=avgValue(previousPe,'iv'),ceLtpPrev=avgValue(previousCe,'ltp'),peLtpPrev=avgValue(previousPe,'ltp');
   let score=0;if(pcr!==undefined){if(pcr>=1.15)score+=2;else if(pcr<=0.85)score-=2;}
   const ceAdd=sum(ce,'oiChange'),peAdd=sum(pe,'oiChange');
-  const hasOiChange=ce.some(r=>r.oiChange!==undefined)||pe.some(r=>r.oiChange!==undefined);
+  const hasOiChange=ce.some(r=>r.oiChange!==undefined)&&pe.some(r=>r.oiChange!==undefined);
   const oiThreshold=Math.max(1,Math.max(Math.abs(ceAdd),Math.abs(peAdd))*0.1);
   if(hasOiChange){if(peAdd-ceAdd>oiThreshold)score++;else if(ceAdd-peAdd>oiThreshold)score--;}
   if(volumePcr!==undefined){if(volumePcr>=1.1)score++;else if(volumePcr<=0.9)score--;}
@@ -217,11 +217,11 @@ export const NiftyOptionsCsvScannerView:React.FC=()=>{
    const sum=(list:OptionRow[],key:'oi'|'oiChange'|'volume')=>list.reduce((n,r)=>n+(r[key]||0),0);
    const ceOi=sum(ce,'oi'),peOi=sum(pe,'oi'),ceVol=sum(ce,'volume'),peVol=sum(pe,'volume');
    if(ceOi<=0||peOi<=0||!ce.length||!pe.length)return null;
-   const pcr=peOi/ceOi,volPcr=ceVol?peVol/ceVol:undefined,ceAdd=sum(ce,'oiChange'),peAdd=sum(pe,'oiChange');
+   const pcr=peOi/ceOi,hasVolume=ce.some(r=>r.volume!==undefined)&&pe.some(r=>r.volume!==undefined)&&ceVol>0&&peVol>0,volPcr=hasVolume?peVol/ceVol:undefined,ceAdd=sum(ce,'oiChange'),peAdd=sum(pe,'oiChange');
    let score=0;if(pcr>=1.15)score+=2;else if(pcr<=0.85)score-=2;
    const hasOiChange=ce.some(r=>r.oiChange!==undefined)||pe.some(r=>r.oiChange!==undefined);const oiThreshold=Math.max(1,Math.max(Math.abs(ceAdd),Math.abs(peAdd))*0.1);if(hasOiChange){if(peAdd-ceAdd>oiThreshold)score+=1;else if(ceAdd-peAdd>oiThreshold)score-=1;}
    if(volPcr!==undefined){if(volPcr>=1.1)score+=1;else if(volPcr<=0.9)score-=1;}
-   const premiumRows=scopedRows.filter(r=>Math.abs(r.strike-spot)<=500&&r.change!==undefined&&r.change!==0);let bullishPremium=0,bearishPremium=0;for(const r of premiumRows){const weight=Math.max(1,r.volume||0),premiumChange=r.change??0;if((r.side==='CE'&&premiumChange>0)||(r.side==='PE'&&premiumChange<0))bullishPremium+=weight;else bearishPremium+=weight;}if(premiumRows.length>=4&&bullishPremium>bearishPremium*1.2)score++;else if(premiumRows.length>=4&&bearishPremium>bullishPremium*1.2)score--;
+   const premiumRows=scopedRows.filter(r=>Math.abs(r.strike-spot)<=500&&r.change!==undefined&&r.change!==0&&r.volume!==undefined);let bullishPremium=0,bearishPremium=0;for(const r of premiumRows){const weight=Math.max(1,r.volume||0),premiumChange=r.change??0;if((r.side==='CE'&&premiumChange>0)||(r.side==='PE'&&premiumChange<0))bullishPremium+=weight;else bearishPremium+=weight;}if(premiumRows.length>=4&&premiumRows.some(r=>r.side==='CE')&&premiumRows.some(r=>r.side==='PE')&&bullishPremium>bearishPremium*1.2)score++;else if(premiumRows.length>=4&&premiumRows.some(r=>r.side==='CE')&&premiumRows.some(r=>r.side==='PE')&&bearishPremium>bullishPremium*1.2)score--;
    const signal=score>=3?'UP':score<=-3?'DOWN':'WAIT';
    const actual=nextSpot>spot?'UP':'DOWN';
    return {date:snapshot.date,nextDate:next.date,spot,nextSpot,signal,actual,correct:signal!=='WAIT'&&signal===actual,move:nextSpot-spot,pcr};
