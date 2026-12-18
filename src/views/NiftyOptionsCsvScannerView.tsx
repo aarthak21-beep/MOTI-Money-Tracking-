@@ -89,30 +89,30 @@ export const NiftyOptionsCsvScannerView:React.FC=()=>{
   const spot=number(appliedSpotPrice);
   const ceAdd=analytics.ceAddLevels.reduce((n,x)=>n+x.value,0);
   const peAdd=analytics.peAddLevels.reduce((n,x)=>n+x.value,0);
-  const reasons:string[]=[];let score=0;
-  if(spot===undefined||!analysisRows.length||analytics.pcr===undefined)return {label:'NO TRADE',tone:'text-amber-200',score:0,reasons:['Spot Price Apply करा आणि वैध CE/PE OI असलेली CSV निवडा.'],trigger:'पुरेसा डेटा उपलब्ध नाही.'};
-  if(analytics.pcr>=1.15){score+=2;reasons.push('PCR 1.15 किंवा जास्त — Put OI तुलनेने मजबूत.');}
-  else if(analytics.pcr<=0.85){score-=2;reasons.push('PCR 0.85 किंवा कमी — Call OI तुलनेने मजबूत.');}
-  else reasons.push('PCR neutral range मध्ये आहे.');
+  const reasons:string[]=[];const breakdown:{name:string;points:number;detail:string}[]=[];let score=0;
+  if(spot===undefined||!analysisRows.length||analytics.pcr===undefined)return {label:'NO TRADE',tone:'text-amber-200',score:0,reasons:['Spot Price Apply करा आणि वैध CE/PE OI असलेली CSV निवडा.'],breakdown:[],trigger:'पुरेसा डेटा उपलब्ध नाही.'};
+  if(analytics.pcr>=1.15){score+=2;breakdown.push({name:'PCR',points:2,detail:'Put OI तुलनेने मजबूत'});reasons.push('PCR 1.15 किंवा जास्त — Put OI तुलनेने मजबूत.');}
+  else if(analytics.pcr<=0.85){score-=2;breakdown.push({name:'PCR',points:-2,detail:'Call OI तुलनेने मजबूत'});reasons.push('PCR 0.85 किंवा कमी — Call OI तुलनेने मजबूत.');}
+  else {breakdown.push({name:'PCR',points:0,detail:'Neutral range'});reasons.push('PCR neutral range मध्ये आहे.');}
   if(ceAdd>0||peAdd>0){
-   if(peAdd>ceAdd*1.1){score+=1;reasons.push('PE OI addition, CE addition पेक्षा किमान 10% जास्त.');}
-   else if(ceAdd>peAdd*1.1){score-=1;reasons.push('CE OI addition, PE addition पेक्षा किमान 10% जास्त.');}
-   else reasons.push('CE/PE OI addition मध्ये स्पष्ट फरक नाही.');
-  } else reasons.push('Change in OI data अपुरा आहे.');
-  if(analytics.volPcr!==undefined){if(analytics.volPcr>=1.1){score+=1;reasons.push('Volume PCR 1.10 पेक्षा जास्त — Put-side volume जास्त.');}else if(analytics.volPcr<=0.9){score-=1;reasons.push('Volume PCR 0.90 पेक्षा कमी — Call-side volume जास्त.');}else reasons.push('Volume PCR neutral range मध्ये आहे.');}
+   if(peAdd>ceAdd*1.1){score+=1;breakdown.push({name:'OI Addition',points:1,detail:'PE addition जास्त'});reasons.push('PE OI addition, CE addition पेक्षा किमान 10% जास्त.');}
+   else if(ceAdd>peAdd*1.1){score-=1;breakdown.push({name:'OI Addition',points:-1,detail:'CE addition जास्त'});reasons.push('CE OI addition, PE addition पेक्षा किमान 10% जास्त.');}
+   else {breakdown.push({name:'OI Addition',points:0,detail:'स्पष्ट फरक नाही'});reasons.push('CE/PE OI addition मध्ये स्पष्ट फरक नाही.');}
+  } else {breakdown.push({name:'OI Addition',points:0,detail:'डेटा अपुरा'});reasons.push('Change in OI data अपुरा आहे.');}
+  if(analytics.volPcr!==undefined){if(analytics.volPcr>=1.1){score+=1;breakdown.push({name:'Volume PCR',points:1,detail:'Put-side volume जास्त'});reasons.push('Volume PCR 1.10 पेक्षा जास्त — Put-side volume जास्त.');}else if(analytics.volPcr<=0.9){score-=1;breakdown.push({name:'Volume PCR',points:-1,detail:'Call-side volume जास्त'});reasons.push('Volume PCR 0.90 पेक्षा कमी — Call-side volume जास्त.');}else {breakdown.push({name:'Volume PCR',points:0,detail:'Neutral range'});reasons.push('Volume PCR neutral range मध्ये आहे.');}}else breakdown.push({name:'Volume PCR',points:0,detail:'डेटा उपलब्ध नाही'});
   // Option premium direction, weighted by traded volume, across strikes within 500 points of Spot.
   const premiumRows=analysisRows.filter(r=>Math.abs(r.strike-spot)<=500&&r.change!==undefined&&r.change!==0);
   let bullishPremium=0,bearishPremium=0;
   for(const r of premiumRows){const weight=Math.max(1,r.volume||0),premiumChange=r.change??0;if((r.side==='CE'&&premiumChange>0)||(r.side==='PE'&&premiumChange<0))bullishPremium+=weight;else bearishPremium+=weight;}
-  if(premiumRows.length>=4&&bullishPremium>bearishPremium*1.2){score+=1;reasons.push('Spot जवळ CE premium वाढ / PE premium घट — volume-weighted bullish option flow.');}
-  else if(premiumRows.length>=4&&bearishPremium>bullishPremium*1.2){score-=1;reasons.push('Spot जवळ CE premium घट / PE premium वाढ — volume-weighted bearish option flow.');}
-  else reasons.push(premiumRows.length<4?'Spot जवळ पुरेसा premium-change data नाही.':'CE/PE premium movement मध्ये स्पष्ट दिशा नाही.');
+  if(premiumRows.length>=4&&bullishPremium>bearishPremium*1.2){score+=1;breakdown.push({name:'Premium Movement',points:1,detail:'Volume-weighted bullish'});reasons.push('Spot जवळ CE premium वाढ / PE premium घट — volume-weighted bullish option flow.');}
+  else if(premiumRows.length>=4&&bearishPremium>bullishPremium*1.2){score-=1;breakdown.push({name:'Premium Movement',points:-1,detail:'Volume-weighted bearish'});reasons.push('Spot जवळ CE premium घट / PE premium वाढ — volume-weighted bearish option flow.');}
+  else {breakdown.push({name:'Premium Movement',points:0,detail:premiumRows.length<4?'डेटा अपुरा':'स्पष्ट दिशा नाही'});reasons.push(premiumRows.length<4?'Spot जवळ पुरेसा premium-change data नाही.':'CE/PE premium movement मध्ये स्पष्ट दिशा नाही.');}
   if(analytics.maxPain!==undefined)reasons.push('Max Pain '+fmt(analytics.maxPain)+' हा फक्त expiry OI संदर्भ आहे; directional score मध्ये गुण जोडले जात नाहीत.');
   const label=score>=5?'STRONG BULLISH':score>=3?'BULLISH BIAS':score<=-5?'STRONG BEARISH':score<=-3?'BEARISH BIAS':'SIDEWAYS / WAIT';
   const tone=score>=3?'text-emerald-300':score<=-3?'text-rose-300':'text-amber-200';
   const supportText=analytics.support===undefined?'near support उपलब्ध नाही':`Near Support ${fmt(analytics.support)}`;const resistanceText=analytics.resistance===undefined?'near resistance उपलब्ध नाही':`Near Resistance ${fmt(analytics.resistance)}`;
   const trigger=score>=3?`${resistanceText} च्या वर EOD close आणि पुढील session confirmation मिळाल्यावरच bullish setup विचारात घ्या.`:score<=-3?`${supportText} च्या खाली EOD close आणि पुढील session confirmation मिळाल्यावरच bearish setup विचारात घ्या.`:`${supportText} आणि ${resistanceText} यांच्या दरम्यान स्पष्ट breakout/breakdown व OI confirmation येईपर्यंत trade टाळा.`;
-  return {label,tone,score,reasons,trigger};
+  return {label,tone,score,reasons,breakdown,trigger};
  },[appliedSpotPrice,analysisRows,analytics]);
  const levelWatch=useMemo(()=>{
   const supportRow=analytics.support===undefined?undefined:analysisRows.find(r=>r.side==='PE'&&r.strike===analytics.support);
@@ -277,6 +277,7 @@ export const NiftyOptionsCsvScannerView:React.FC=()=>{
    <section className="rounded-2xl border border-violet-300/20 bg-gradient-to-br from-[#17152c] to-[#0b1421] p-4 sm:p-5">
     <div className="flex flex-wrap items-center justify-between gap-2"><div><p className="text-[11px] font-bold tracking-[.18em] text-violet-200">MOTI · EOD TRADE DECISION ENGINE</p><h2 className="mt-1 text-lg font-black text-white">Market Bias & Confirmation</h2></div><span className={"rounded-lg bg-black/25 px-3 py-2 text-sm font-black "+tradeDecision.tone}>{tradeDecision.label}</span></div>
     <p className="mt-2 text-xs text-slate-400">Score: {tradeDecision.score>0?'+':''}{tradeDecision.score} · निवडलेल्या expiry आणि uploaded EOD snapshot मधील संपूर्ण NSE CSV data वर आधारित.</p>
+    <div className="mt-3 rounded-lg border border-violet-300/15 bg-black/20 p-3"><div className="flex items-center justify-between gap-2"><p className="text-xs font-bold text-violet-200">Score Breakdown</p><span className="text-xs font-black text-white">{tradeDecision.score>0?'+':''}{tradeDecision.score} / 5</span></div><div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">{tradeDecision.breakdown.map((item,i)=><div key={i} className="flex items-center justify-between gap-3 rounded-lg bg-black/25 px-3 py-2"><div><p className="text-xs font-semibold text-white">{item.name}</p><p className="text-[10px] text-slate-400">{item.detail}</p></div><span className={'text-sm font-black '+(item.points>0?'text-emerald-300':item.points<0?'text-rose-300':'text-slate-400')}>{item.points>0?'+':''}{item.points}</span></div>)}</div><p className="mt-2 text-[10px] text-slate-500">Max Pain या breakdown मध्ये गुण देत नाही; तो स्वतंत्र expiry संदर्भ आहे.</p></div>
     <div className="mt-3 rounded-lg bg-black/25 p-3"><p className="text-xs font-bold text-cyan-200">Confirmation needed</p><p className="mt-1 text-sm text-white">{tradeDecision.trigger}</p></div>
     <div className="mt-3"><p className="text-xs font-bold text-slate-300">Bias reasons</p><ul className="mt-2 space-y-1.5">{tradeDecision.reasons.map((reason,i)=><li key={i} className="text-xs leading-relaxed text-slate-300">• {reason}</li>)}</ul></div>
     <p className="mt-3 text-[10px] leading-relaxed text-amber-200/80">हा नियमाधारित EOD bias आहे; buy/sell recommendation नाही. Intraday OHLC/ATR नसल्याने अचूक Entry, Stop-loss व Targets मोजता येत नाहीत. पुढील session मध्ये price action आणि OI पुन्हा तपासा.</p>
