@@ -237,18 +237,21 @@ export const NiftyOptionsCsvScannerView:React.FC=()=>{
    const byDate=new Map<string,CsvSnapshot>();for(const snap of snapshots){const old=byDate.get(snap.date);if(!old||old.uploadedAt.localeCompare(snap.uploadedAt)<0)byDate.set(snap.date,snap);}
    const daily=[...byDate.values()].sort((a,b)=>a.date.localeCompare(b.date));
    const latest=daily[daily.length-1];if(!latest)return null;
-   const completeDaily=daily.filter(item=>isCompleteOptionChain(item.rows));
-   const previous=completeDaily.filter(item=>item.date<latest.date).at(-1);
-   const data=latest.rows||[],complete=isCompleteOptionChain(data),ce=data.filter(r=>r.side==='CE'),pe=data.filter(r=>r.side==='PE'),spot=number(latest.spotPrice);
-   if(!complete)return {expiry,date:latest.date,spot,ceOi:undefined,peOi:undefined,pcr:undefined,volumePcr:undefined,maxPain:undefined,support:undefined,resistance:undefined,ceOiChange:undefined,peOiChange:undefined,spotChange:undefined,hasPrevious:false,complete:false};
+   const latestRows=latest.rows||[];
+   const complete=isCompleteOptionChain(latestRows);
+   const data=getAnalyzableOptionRows(latestRows);
+   const previous=daily.filter(item=>item.date<latest.date&&getAnalyzableOptionRows(item.rows||[]).length>0).at(-1);
+   const spot=number(latest.spotPrice);
+   if(!data.length)return {expiry,date:latest.date,spot,ceOi:undefined,peOi:undefined,pcr:undefined,volumePcr:undefined,maxPain:undefined,support:undefined,resistance:undefined,ceOiChange:undefined,peOiChange:undefined,spotChange:undefined,hasPrevious:false,complete:false};
+   const ce=data.filter(r=>r.side==='CE'),pe=data.filter(r=>r.side==='PE');
    const ceOi=sum(data,'CE','oi'),peOi=sum(data,'PE','oi'),ceVol=sum(data,'CE','volume'),peVol=sum(data,'PE','volume');
    const strikes=[...new Set(data.map(r=>r.strike))].sort((a,b)=>a-b);
    const maxPain=strikes.map(settle=>({strike:settle,payout:data.reduce((total,r)=>total+(r.side==='CE'?Math.max(0,settle-r.strike):Math.max(0,r.strike-settle))*(r.oi||0),0)})).sort((a,b)=>a.payout-b.payout)[0]?.strike;
    const highest=(list:OptionRow[])=>[...list].sort((a,b)=>(b.oi||0)-(a.oi||0))[0]?.strike;
    const support=spot===undefined?undefined:highest(pe.filter(r=>r.strike<spot&&r.strike>=spot-500));
    const resistance=spot===undefined?undefined:highest(ce.filter(r=>r.strike>spot&&r.strike<=spot+500));
-   const prevRows=previous?.rows||[];
-   return {expiry,date:latest.date,spot,ceOi,peOi,pcr:ceOi?peOi/ceOi:undefined,volumePcr:hasFullSideCoverage(data,'volume')&&ceVol>0&&peVol>0?peVol/ceVol:undefined,maxPain,support,resistance,ceOiChange:previous?ceOi-sum(prevRows,'CE','oi'):undefined,peOiChange:previous?peOi-sum(prevRows,'PE','oi'):undefined,spotChange:previous&&spot!==undefined&&number(previous.spotPrice)!==undefined?spot-(number(previous.spotPrice) as number):undefined,hasPrevious:!!previous,complete:true};
+   const prevRows=getAnalyzableOptionRows(previous?.rows||[]);
+   return {expiry,date:latest.date,spot,ceOi,peOi,pcr:ceOi?peOi/ceOi:undefined,volumePcr:hasFullSideCoverage(data,'volume')&&ceVol>0&&peVol>0?peVol/ceVol:undefined,maxPain,support,resistance,ceOiChange:previous?ceOi-sum(prevRows,'CE','oi'):undefined,peOiChange:previous?peOi-sum(prevRows,'PE','oi'):undefined,spotChange:previous&&spot!==undefined&&number(previous.spotPrice)!==undefined?spot-(number(previous.spotPrice) as number):undefined,hasPrevious:!!previous,complete};
   }).filter((x):x is NonNullable<typeof x>=>x!==null).sort((a,b)=>a.expiry.localeCompare(b.expiry));
  },[history]);
  const expiryStrikeMovements=useMemo(()=>expiryDailyHistory.slice(1).flatMap((snapshot,index)=>{
