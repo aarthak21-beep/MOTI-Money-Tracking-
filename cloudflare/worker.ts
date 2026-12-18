@@ -2371,7 +2371,6 @@ export default {
         const json = JSON.stringify(snapshot.rows);
         if (new TextEncoder().encode(json).byteLength > 4 * 1024 * 1024) return response({ error: 'Snapshot exceeds 4 MB.' }, 413, origin);
         const seen = new Set();
-        const strikes = new Map();
         const numericFields = ['oi', 'oiChange', 'volume', 'iv', 'ltp', 'change', 'bid', 'ask'];
         for (const row of snapshot.rows) {
           const strike = row?.strike;
@@ -2382,8 +2381,9 @@ export default {
           const key = strike + '|' + side;
           if (seen.has(key)) return response({ error: 'Duplicate strike/side row in snapshot.' }, 400, origin);
           seen.add(key);
-          if (typeof row.oi !== 'number' || !Number.isFinite(row.oi) || row.oi < 0) {
-            return response({ error: 'Every CE/PE row must have a valid non-negative numeric Open Interest.' }, 400, origin);
+          // Missing OI is retained as unavailable; analytics must not treat it as zero.
+          if (row.oi !== undefined && (typeof row.oi !== 'number' || !Number.isFinite(row.oi) || row.oi < 0)) {
+            return response({ error: 'Open Interest must be a non-negative number when supplied.' }, 400, origin);
           }
           for (const field of numericFields) {
             const value = row[field];
@@ -2393,14 +2393,6 @@ export default {
             if (value !== undefined && ['volume', 'iv', 'ltp', 'bid', 'ask'].includes(field) && value < 0) {
               return response({ error: field + ' cannot be negative.' }, 400, origin);
             }
-          }
-          const sides = strikes.get(strike) || new Set();
-          sides.add(side);
-          strikes.set(strike, sides);
-        }
-        for (const [strike, sides] of strikes) {
-          if (!sides.has('CE') || !sides.has('PE')) {
-            return response({ error: 'Incomplete CE/PE pair at strike ' + strike + '.' }, 400, origin);
           }
         }
         const updatedAt = new Date().toISOString();
