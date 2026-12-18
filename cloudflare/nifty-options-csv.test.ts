@@ -58,3 +58,31 @@ test('rejects duplicate strike-side rows', () => {
     /एकापेक्षा जास्त वेळा/
   );
 });
+
+test('treats blank or dash Volume cells as zero when NSE Volume columns exist', () => {
+  const cells = Array(21).fill('');
+  cells[10]='22000'; cells[0]='100'; cells[20]='120';
+  cells[2]='-'; cells[18]='';
+  const rows=parse([pairedHeader,cells.join(',')].join('\\n'));
+  assert.equal(rows.find(r=>r.side==='CE')?.volume,0);
+  assert.equal(rows.find(r=>r.side==='PE')?.volume,0);
+});
+
+test('keeps CE/PE pair when OI cells are blank; OI is not pair existence', () => {
+  const cells = Array(21).fill('');
+  cells[10]='22000'; cells[2]='-'; cells[18]='-';
+  const rows=parse([pairedHeader,cells.join(',')].join('\\n'));
+  assert.equal(rows.length,2);
+  assert.ok(rows.every(r=>r.oi===undefined));
+  assert.ok(rows.every(r=>r.volume===0));
+});
+
+test('treats missing CONTRACTS values as zero in direct-side Bhavcopy', () => {
+  const header='SYMBOL,EXPIRY_DT,STRIKE_PR,OPTION_TYP,OPEN_INT,CHG_IN_OI,CONTRACTS,CLOSE';
+  const rows=parse([header,
+    'NIFTY,31-Dec-2026,22000,CE,100,10,-,120',
+    'NIFTY,31-Dec-2026,22000,PE,120,15,,110'
+  ].join('\\n'));
+  assert.equal(rows.find(r=>r.side==='CE')?.volume,0);
+  assert.equal(rows.find(r=>r.side==='PE')?.volume,0);
+});
