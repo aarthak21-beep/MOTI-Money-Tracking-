@@ -46,7 +46,7 @@ test('parses NSE bhavcopy OPTION_TYP and OPEN_INT while excluding other symbols'
 
 test('keeps unmatched CE or PE strike rows instead of filtering them out', () => {
   const header='SYMBOL,EXPIRY_DT,STRIKE_PR,OPTION_TYP,OPEN_INT,CHG_IN_OI,CONTRACTS,CLOSE';
-  const rows=parse([header,'NIFTY,31-Dec-2026,22000,CE,100,10,200,120','NIFTY,31-Dec-2026,22100,CE,110,5,180,115','NIFTY,31-Dec-2026,22100,PE,130,8,190,105'].join('\\n'));
+  const rows=parse([header,'NIFTY,31-Dec-2026,22000,CE,100,10,200,120','NIFTY,31-Dec-2026,22100,CE,110,5,180,115','NIFTY,31-Dec-2026,22100,PE,130,8,190,105'].join('\n'));
   assert.equal(rows.length,3);
   assert.ok(rows.some(r=>r.strike===22000&&r.side==='CE'));
 });
