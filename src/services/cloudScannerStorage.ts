@@ -10,7 +10,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   // Keep the timeout active until the complete response body has been read.
   // fetch() alone only waits for headers; large D1 JSON responses can stall later.
   const isRead = !init.method || init.method.toUpperCase() === 'GET';
-  const maxAttempts = isRead ? 2 : 3;
+  const maxAttempts = 3;
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 45000);
@@ -39,7 +39,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   }
   if (!response) {
     const detail = lastError instanceof Error ? lastError.message : String(lastError || 'Network request failed');
-    throw new Error(`Cloudflare request failed after 3 attempts: ${detail}`);
+    throw new Error(`Cloudflare request failed after ${maxAttempts} attempts: ${detail}`);
   }
   const parsed = body || ({} as T & { error?: string; details?: string });
   if (!response.ok) {
