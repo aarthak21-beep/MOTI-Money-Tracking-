@@ -240,8 +240,15 @@ export const NiftyOptionsCsvScannerView:React.FC=()=>{
    const highest=(list:OptionRow[])=>[...list].sort((a,b)=>(b.oi||0)-(a.oi||0))[0]?.strike;
    const support=!oiUsable||spot===undefined?undefined:highest(oiPe.filter(r=>r.strike<spot&&r.strike>=spot-500));
    const resistance=!oiUsable||spot===undefined?undefined:highest(oiCe.filter(r=>r.strike>spot&&r.strike<=spot+500));
-   const prevRows=getAnalyzableOptionRows(previous?.rows||[]),prevOiComplete=hasCompleteOiCoverage(prevRows);
-   return {expiry,date:latest.date,spot,oiCoverage,ceOi,peOi,pcr:oiUsable&&ceOi?peOi!/ceOi:undefined,volumePcr:hasFullSideCoverage(data,'volume')&&ceVol>0&&peVol>0?peVol/ceVol:undefined,maxPain,support,resistance,ceOiChange:previous&&hasCompleteOiCoverage(data)&&prevOiComplete?ceOi!-sum(prevRows,'CE','oi'):undefined,peOiChange:previous&&hasCompleteOiCoverage(data)&&prevOiComplete?peOi!-sum(prevRows,'PE','oi'):undefined,spotChange:previous&&spot!==undefined&&number(previous.spotPrice)!==undefined?spot-(number(previous.spotPrice) as number):undefined,hasPrevious:!!previous,complete};
+   const prevRows=getAnalyzableOptionRows(previous?.rows||[]);
+   // Compare only strike/side rows with valid OI in both dates; missing OI or newly listed strikes are never treated as zero.
+   const matchedOiDelta=(side:Side):number|undefined=>{
+    if(!previous)return undefined;
+    const oldOi=new Map(prevRows.filter(r=>r.side===side&&r.oi!==undefined&&Number.isFinite(r.oi)&&r.oi>=0).map(r=>[r.strike,r.oi as number]));
+    const matched=data.filter(r=>r.side===side&&r.oi!==undefined&&Number.isFinite(r.oi)&&r.oi>=0&&oldOi.has(r.strike));
+    return matched.length?matched.reduce((total,r)=>total+(r.oi as number)-(oldOi.get(r.strike) as number),0):undefined;
+   };
+   return {expiry,date:latest.date,spot,oiCoverage,ceOi,peOi,pcr:oiUsable&&ceOi?peOi!/ceOi:undefined,volumePcr:hasFullSideCoverage(data,'volume')&&ceVol>0&&peVol>0?peVol/ceVol:undefined,maxPain,support,resistance,ceOiChange:matchedOiDelta('CE'),peOiChange:matchedOiDelta('PE'),spotChange:previous&&spot!==undefined&&number(previous.spotPrice)!==undefined?spot-(number(previous.spotPrice) as number):undefined,hasPrevious:!!previous,complete};
   }).filter((x):x is NonNullable<typeof x>=>x!==null).sort((a,b)=>a.expiry.localeCompare(b.expiry));
  },[history]);
  const expiryStrikeMovements=useMemo(()=>expiryDailyHistory.slice(1).flatMap((snapshot,index)=>{
