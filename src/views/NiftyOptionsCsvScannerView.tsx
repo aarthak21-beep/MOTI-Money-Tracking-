@@ -228,7 +228,7 @@ export const NiftyOptionsCsvScannerView:React.FC=()=>{
    const data=getAnalyzableOptionRows(latestRows);
    const previous=daily.filter(item=>item.date<latest.date&&getAnalyzableOptionRows(item.rows||[]).length>0).at(-1);
    const spot=number(latest.spotPrice);
-   if(!data.length)return {expiry,date:latest.date,spot,oiCoverage:'0/0',ceOi:undefined,peOi:undefined,pcr:undefined,volumePcr:undefined,maxPain:undefined,support:undefined,resistance:undefined,ceOiChange:undefined,peOiChange:undefined,spotChange:undefined,hasPrevious:false,complete:false};
+   if(!data.length)return {expiry,date:latest.date,spot,oiCoverage:'0/0',volumeCoverage:'0/0',ceOi:undefined,peOi:undefined,pcr:undefined,volumePcr:undefined,maxPain:undefined,support:undefined,resistance:undefined,ceOiChange:undefined,peOiChange:undefined,spotChange:undefined,hasPrevious:false,complete:false};
    const ce=data.filter(r=>r.side==='CE'),pe=data.filter(r=>r.side==='PE');
    const oiRows=data.filter(r=>r.oi!==undefined&&Number.isFinite(r.oi)&&r.oi>=0);
    const oiCe=oiRows.filter(r=>r.side==='CE'),oiPe=oiRows.filter(r=>r.side==='PE');
