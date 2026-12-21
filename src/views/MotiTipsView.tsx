@@ -147,7 +147,7 @@ export const MotiTipsView: React.FC = () => {
   useEffect(() => { void refresh(); }, []);
 
   const visible = useMemo(() => rows
-    .filter(row => row.close >= 10 && row.close <= 30)
+    .filter(row => row.close >= 120 && row.close <= 250)
     .filter(row => row.symbol.includes(query.trim().toUpperCase()))
     .filter(row => !showWatchlist || watchlist.includes(row.symbol))
     .sort((a, b) => {
@@ -217,7 +217,7 @@ export const MotiTipsView: React.FC = () => {
 
   const sectorStats = useMemo(() => {
     const groups = new Map<string, { count: number; breakouts: number; score: number }>();
-    rows.filter(row => row.close >= 10 && row.close <= 30).forEach(row => {
+    rows.filter(row => row.close >= 120 && row.close <= 250).forEach(row => {
       if (!row.sector) return;
       const item = groups.get(row.sector) || { count: 0, breakouts: 0, score: 0 };
       item.count++; item.breakouts += Number(row.breakout10 || row.breakout20 || row.breakout30); item.score += row.qualityScore;
@@ -251,12 +251,12 @@ export const MotiTipsView: React.FC = () => {
   return <div className="mx-auto max-w-7xl space-y-5">
     <div className="flex flex-wrap items-start justify-between gap-3">
       <div><div className="flex items-center gap-2"><Activity className="h-5 w-5 text-emerald-300" /><h1 className="text-xl font-black text-white">MOTI Tips</h1></div>
-        <p className="mt-1 text-sm text-slate-400">Swing + Smart Money डेटामधील ₹१० ते ₹३० किंमतीचे NSE EQ शेअर्स.</p></div>
+        <p className="mt-1 text-sm text-slate-400">Swing + Smart Money डेटामधील ₹१२० ते ₹२५० किंमतीचे NSE EQ शेअर्स.</p></div>
       <button onClick={() => void refresh()} disabled={loading} className="inline-flex items-center gap-2 rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-xs font-semibold text-slate-200 disabled:opacity-50"><RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} /> डेटा पुन्हा वाचा</button>
     </div>
 
     <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-      <div className="rounded-xl border border-white/10 bg-[#0b1421] p-3"><p className="text-xs text-slate-400">₹१०–₹३० शेअर्स</p><p className="mt-1 text-2xl font-black text-white">{visible.length}</p></div>
+      <div className="rounded-xl border border-white/10 bg-[#0b1421] p-3"><p className="text-xs text-slate-400">₹१२०–₹२५० शेअर्स</p><p className="mt-1 text-2xl font-black text-white">{visible.length}</p></div>
       <div className="rounded-xl border border-white/10 bg-[#0b1421] p-3"><p className="text-xs text-slate-400">Watchlist</p><p className="mt-1 text-2xl font-black text-white">{watchlist.length}</p></div>
       <div className="rounded-xl border border-white/10 bg-[#0b1421] p-3"><p className="text-xs text-slate-400">Sector data</p><p className="mt-1 text-lg font-black text-white">{sectorStats.length ? sectorStats.length + ' sectors' : 'Unavailable'}</p></div>
       <div className="rounded-xl border border-white/10 bg-[#0b1421] p-3"><p className="text-xs text-slate-400">शेवटचे वाचन</p><p className="mt-1 text-sm font-bold text-white">{updated || '—'}</p></div>
@@ -319,7 +319,7 @@ export const MotiTipsView: React.FC = () => {
       {buyCandidates.length ? <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{buyCandidates.slice(0,6).map(row => <div key={row.symbol} className="rounded-lg border border-white/10 p-3"><div className="flex items-center justify-between"><b className="text-white">{row.symbol}</b><b className="text-emerald-300">{row.qualityScore}/100</b></div><p className="mt-1 text-xs text-slate-300">{money(row.close)} · 20D breakout · {row.volumeRatio?.toFixed(2)}x volume</p><button onClick={() => { setKind('buy'); setSymbolInput(row.symbol); setPriceInput(String(row.close)); setLedgerMsg('Buy entry तयार आहे. प्रत्यक्ष खरेदी केल्यानंतर Quantity भरून नोंद सेव्ह कर.'); setShowWallet(true); }} className="mt-2 rounded-md border border-emerald-300/30 px-3 py-1 text-xs font-semibold text-emerald-200">Prepare Buy Entry</button></div>)}</div> : <p className="mt-3 text-xs text-slate-400">सध्याच्या डेटामध्ये सर्व निकष पूर्ण करणारा उमेदवार नाही. चुकीचे BUY signals दाखवण्यापेक्षा प्रतीक्षा योग्य.</p>}
     </section>
     <div className="overflow-hidden rounded-xl border border-white/10 bg-[#0b1421]">
-      <div className="flex items-center justify-between border-b border-white/10 px-4 py-3"><h2 className="text-sm font-bold text-white">Best Buy &amp; Hold Scanner · ₹१०–₹३०</h2><span className="text-xs text-slate-400">{visible.length} शेअर्स</span></div>
+      <div className="flex items-center justify-between border-b border-white/10 px-4 py-3"><h2 className="text-sm font-bold text-white">Best Buy &amp; Hold Scanner · ₹१२०–₹२५०</h2><span className="text-xs text-slate-400">{visible.length} शेअर्स</span></div>
       {loading ? <div className="p-8 text-center text-sm text-slate-400">Swing आणि Smart Money डेटा वाचत आहे...</div> :
         visible.length === 0 ? <div className="p-8 text-center text-sm text-slate-400">या फिल्टरमध्ये शेअर्स सापडले नाहीत.</div> :
         <div className="overflow-x-auto"><table className="w-full min-w-[850px] text-left text-xs">
