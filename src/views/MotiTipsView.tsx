@@ -12,6 +12,10 @@ type Row = {
 type Backtest = { signals: number; wins: number; avgReturn: number };
 type WalletEntry = { symbol: string; entryPrice: number; entryDate: string; addedAt: string };
 type LedgerEntry = { id: string; type: 'deposit' | 'buy'; symbol?: string; qty?: number; price?: number; amount: number; date: string };
+type PaperHolding = { symbol: string; qty: number; cost: number; addedAt: string };
+type PaperTransaction = { id: string; type: 'buy' | 'exit'; symbol: string; qty: number; price: number; amount: number; pnl?: number; date: string };
+const PAPER_HOLDINGS_KEY = 'moti-paper-investment-holdings-v1';
+const PAPER_HISTORY_KEY = 'moti-paper-investment-history-v1';
 const LEDGER_KEY = 'moti-investment-ledger-v1';
 const WALLET_KEY = 'moti-tips-wallet-v1';
 const WATCH_KEY = 'moti-tips-watchlist-v1';
@@ -49,12 +53,20 @@ export const MotiTipsView: React.FC = () => {
   const [ledgerDate, setLedgerDate] = useState(new Date().toISOString().slice(0,10));
   const [ledgerMsg, setLedgerMsg] = useState('');
   const [editingLedgerId, setEditingLedgerId] = useState<string | null>(null);
+  const [paperHoldings, setPaperHoldings] = useState<PaperHolding[]>(() => { try { return JSON.parse(localStorage.getItem(PAPER_HOLDINGS_KEY) || '[]') as PaperHolding[]; } catch { return []; } });
+  const [paperHistory, setPaperHistory] = useState<PaperTransaction[]>(() => { try { return JSON.parse(localStorage.getItem(PAPER_HISTORY_KEY) || '[]') as PaperTransaction[]; } catch { return []; } });
+  const [paperSymbol, setPaperSymbol] = useState('');
+  const [paperQty, setPaperQty] = useState('1');
+  const [paperPrice, setPaperPrice] = useState('');
+  const [paperMessage, setPaperMessage] = useState('');
 
   const [backtest, setBacktest] = useState<Backtest>({ signals: 0, wins: 0, avgReturn: 0 });
 
   useEffect(() => { localStorage.setItem(WATCH_KEY, JSON.stringify(watchlist)); }, [watchlist]);
   useEffect(() => { localStorage.setItem(WALLET_KEY, JSON.stringify(wallet)); }, [wallet]);
   useEffect(() => { localStorage.setItem(LEDGER_KEY, JSON.stringify(ledger)); }, [ledger]);
+  useEffect(() => { localStorage.setItem(PAPER_HOLDINGS_KEY, JSON.stringify(paperHoldings)); }, [paperHoldings]);
+  useEffect(() => { localStorage.setItem(PAPER_HISTORY_KEY, JSON.stringify(paperHistory)); }, [paperHistory]);
 
   const refresh = async () => {
     setLoading(true); setErrors([]);
@@ -180,6 +192,51 @@ export const MotiTipsView: React.FC = () => {
   }).sort((a, b) => b.pnlPct - a.pnlPct), [wallet, rows]);
 
 
+
+  const paperWeekStart = (() => { const d = new Date(); d.setHours(0,0,0,0); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return d.toISOString().slice(0,10); })();
+  const paperWeeklySpent = paperHistory.filter(x => x.type === 'buy' && x.date.slice(0,10) >= paperWeekStart).reduce((sum, x) => sum + x.amount, 0);
+  const paperWeeklyRemaining = Math.max(0, 200 - paperWeeklySpent);
+  const paperHoldingsView = paperHoldings.map(holding => {
+    const current = rows.find(row => row.symbol === holding.symbol)?.close;
+    const currentPrice = current ?? holding.cost / holding.qty;
+    const avg = holding.cost / holding.qty;
+    const target = avg * 1.15;
+    return { ...holding, avg, currentPrice, target, value: currentPrice * holding.qty, pnl: (currentPrice * holding.qty) - holding.cost, targetReached: currentPrice >= target };
+  });
+  const addPaperBuy = () => {
+    const symbol = paperSymbol.trim().toUpperCase();
+    const qty = Number(paperQty), price = Number(paperPrice), amount = qty * price;
+    const existing = paperHoldings.find(item => item.symbol === symbol);
+    if (!symbol || !Number.isInteger(qty) || qty <= 0 || !Number.isFinite(price) || price <= 0) { setPaperMessage('योग्य NSE Symbol, पूर्ण Quantity आणि Buy Price भरा.'); return; }
+    if (!existing && paperHoldings.length >= 5) { setPaperMessage('एकावेळी जास्तीत जास्त 5 active stocks ठेवता येतील.'); return; }
+    if (amount > paperWeeklyRemaining + 0.000001) { setPaperMessage('या आठवड्यात उरलेले बजेट ' + money(paperWeeklyRemaining) + ' आहे. Quantity किंवा Price कमी करा.'); return; }
+    const tx: PaperTransaction = { id: 'paper-' + Date.now(), type: 'buy', symbol, qty, price, amount, date: new Date().toISOString() };
+    setPaperHoldings(old => {
+      const found = old.find(item => item.symbol === symbol);
+      return found
+        ? old.map(item => item.symbol === symbol ? { ...item, qty: item.qty + qty, cost: item.cost + amount, addedAt: tx.date } : item)
+        : [...old, { symbol, qty, cost: amount, addedAt: tx.date }];
+    });
+    setPaperHistory(old => [...old, tx]);
+    setPaperMessage(symbol + ' ची Paper Buy नोंदवली.');
+    setPaperSymbol(''); setPaperQty('1'); setPaperPrice('');
+  };
+  const paperFullExit = (symbol: string, price: number) => {
+    const holding = paperHoldings.find(item => item.symbol === symbol);
+    if (!holding || !Number.isFinite(price) || price <= 0) return;
+    const amount = holding.qty * price;
+    const pnl = amount - holding.cost;
+    const tx: PaperTransaction = { id: 'paper-' + Date.now(), type: 'exit', symbol, qty: holding.qty, price, amount, pnl, date: new Date().toISOString() };
+    setPaperHoldings(old => old.filter(item => item.symbol !== symbol));
+    setPaperHistory(old => [...old, tx]);
+    setPaperMessage(symbol + ' ची पूर्ण Paper Exit नोंदवली. P/L: ' + money(pnl));
+  };
+  const preparePaperBuy = (row: Row) => {
+    setPaperSymbol(row.symbol); setPaperPrice(String(row.close));
+    setPaperQty(String(Math.max(1, Math.floor(paperWeeklyRemaining / row.close))));
+    setPaperMessage('Paper Buy साठी तपशील भरून नोंद करा. प्रत्यक्ष order जाणार नाही.');
+  };
+
   const cashBalance = ledger.reduce((sum, x) => sum + (x.type === 'deposit' ? x.amount : -x.amount), 0);
   const deposits = ledger.filter(x => x.type === 'deposit').reduce((s,x) => s + x.amount, 0);
   const buys = ledger.filter(x => x.type === 'buy').reduce((s,x) => s + x.amount, 0);
@@ -270,6 +327,41 @@ export const MotiTipsView: React.FC = () => {
       <div className="rounded-xl border border-white/10 bg-[#0b1421] p-3"><p className="text-xs text-slate-400">शेवटचे वाचन</p><p className="mt-1 text-sm font-bold text-white">{updated || '—'}</p></div>
     </div>
 
+
+    <section className="overflow-hidden rounded-xl border border-sky-300/20 bg-[#0b1421]">
+      <div className="border-b border-white/10 px-4 py-3">
+        <h2 className="text-sm font-black text-white">MOTI Paper Investment Tracker</h2>
+        <p className="mt-1 text-xs text-slate-400">फक्त simulation · प्रत्यक्ष खरेदी किंवा Wallet वर परिणाम नाही</p>
+      </div>
+      <div className="space-y-4 p-3">
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          <div className="rounded-lg bg-white/[0.04] p-3"><p className="text-xs text-slate-400">Weekly Budget</p><b className="text-white">₹200</b></div>
+          <div className="rounded-lg bg-white/[0.04] p-3"><p className="text-xs text-slate-400">या आठवड्यात वापरले</p><b className="text-white">{money(paperWeeklySpent)}</b></div>
+          <div className="rounded-lg bg-white/[0.04] p-3"><p className="text-xs text-slate-400">उरलेले बजेट</p><b className="text-emerald-300">{money(paperWeeklyRemaining)}</b></div>
+          <div className="rounded-lg bg-white/[0.04] p-3"><p className="text-xs text-slate-400">Active Stocks</p><b className="text-white">{paperHoldings.length} / 5</b></div>
+        </div>
+        <div className="rounded-lg border border-white/10 p-3">
+          <h3 className="mb-2 text-sm font-bold text-white">Paper Buy / Add Buy</h3>
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            <input value={paperSymbol} onChange={e => setPaperSymbol(e.target.value.toUpperCase())} placeholder="NSE Symbol" className="rounded-lg bg-[#07101c] p-2 text-sm text-white" />
+            <input type="number" min="1" step="1" value={paperQty} onChange={e => setPaperQty(e.target.value)} placeholder="पूर्ण Quantity" className="rounded-lg bg-[#07101c] p-2 text-sm text-white" />
+            <input type="number" min="0.01" step="0.01" value={paperPrice} onChange={e => setPaperPrice(e.target.value)} placeholder="Buy Price ₹" className="rounded-lg bg-[#07101c] p-2 text-sm text-white" />
+            <button onClick={addPaperBuy} className="rounded-lg bg-sky-300 px-3 py-2 text-xs font-bold text-slate-950">Paper Buy सेव्ह</button>
+          </div>
+          {paperMessage && <p className="mt-2 text-xs text-sky-200">{paperMessage}</p>}
+          <p className="mt-2 text-[10px] leading-4 text-slate-500">प्रत्येक आठवड्यात एकूण Paper Buy ₹200 पर्यंत. Add Buy साठीही त्याच आठवड्याचे उरलेले बजेट वापरले जाईल. नवीन active stock घेताना 5-stock मर्यादा लागू.</p>
+        </div>
+        <div>
+          <h3 className="mb-2 text-sm font-bold text-white">Paper Holdings · +15% Full Exit Target</h3>
+          {paperHoldingsView.length ? <div className="overflow-x-auto"><table className="w-full min-w-[720px] text-left text-xs"><thead className="text-slate-400"><tr><th className="p-2">Stock</th><th className="p-2">Qty</th><th className="p-2">Avg Buy</th><th className="p-2">Latest Close</th><th className="p-2">+15% Target</th><th className="p-2">P/L</th><th className="p-2">Action</th></tr></thead><tbody>{paperHoldingsView.map(item => <tr key={item.symbol} className="border-t border-white/[0.06]"><td className="p-2 font-bold text-white">{item.symbol}</td><td className="p-2">{item.qty}</td><td className="p-2">{money(item.avg)}</td><td className="p-2">{money(item.currentPrice)}</td><td className="p-2 text-sky-200">{money(item.target)}</td><td className={'p-2 font-bold ' + (item.pnl >= 0 ? 'text-emerald-300' : 'text-rose-300')}>{money(item.pnl)}</td><td className="p-2"><button onClick={() => paperFullExit(item.symbol, item.currentPrice)} className={'rounded-md border px-2 py-1 font-bold ' + (item.targetReached ? 'border-emerald-300/40 text-emerald-200' : 'border-white/15 text-slate-300')}>{item.targetReached ? 'Target hit · Full Exit' : 'Manual Full Exit'}</button></td></tr>)}</tbody></table></div> : <p className="text-xs text-slate-400">अजून Paper Buy नोंद नाही.</p>}
+        </div>
+        <div>
+          <h3 className="mb-2 text-sm font-bold text-white">Paper Transaction History</h3>
+          {paperHistory.length ? [...paperHistory].reverse().slice(0,20).map(tx => <div key={tx.id} className="flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.06] py-2 text-xs"><span className="text-slate-300">{new Date(tx.date).toLocaleString('mr-IN')} · {tx.type === 'buy' ? 'BUY' : 'FULL EXIT'} · {tx.symbol} · {tx.qty} @ {money(tx.price)}</span><b className={tx.type === 'exit' ? ((tx.pnl ?? 0) >= 0 ? 'text-emerald-300' : 'text-rose-300') : 'text-white'}>{tx.type === 'exit' ? 'P/L ' + money(tx.pnl ?? 0) : money(tx.amount)}</b></div>) : <p className="text-xs text-slate-400">Paper transactions येथे दिसतील.</p>}
+        </div>
+        <p className="text-[10px] leading-4 text-slate-500">हा tracker या browser/device मध्ये localStorage मध्ये सेव्ह होतो; cloud sync नाही. Latest Close हा उपलब्ध scanner data आहे, live quote नाही. Target hit झाल्यावर Full Exit बटण दाबून simulation नोंदवा; automatic order होत नाही. Brokerage/taxes समाविष्ट नाहीत.</p>
+      </div>
+    </section>
 
     <section className="overflow-hidden rounded-xl border border-emerald-300/20 bg-[#0b1421]">
       <button onClick={() => setShowWallet(v => !v)} className="flex w-full items-center justify-between px-4 py-3 text-left">
