@@ -277,6 +277,28 @@ export const StockTradingView: React.FC<StockTradingViewProps> = ({
 
     const totalInvestment = ep * qty;
     const cmp = currentMarketPrice ? Number(currentMarketPrice) : ep;
+    const targetProfit = targetEarnings.trim() ? Number(targetEarnings) : undefined;
+
+    if (currentMarketPrice.trim() && (!Number.isFinite(cmp) || cmp <= 0)) {
+      window.alert('Enter a valid positive CMP.');
+      return;
+    }
+    if (targetEarnings.trim() && (!Number.isFinite(targetProfit) || (targetProfit as number) <= 0)) {
+      window.alert('Target Profit must be a positive amount.');
+      return;
+    }
+
+    if (tradeType === 'BUY' && tradeStatus === 'OPEN') {
+      const otherOpenSymbols = new Set(
+        trades
+          .filter((trade) => trade.status === 'OPEN' && trade.id !== editingTrade?.id)
+          .map((trade) => trade.stockName.trim().toUpperCase())
+      );
+      if (!otherOpenSymbols.has(symbol) && otherOpenSymbols.size >= 2) {
+        window.alert('You can hold a maximum of 2 different stocks at a time. Exit one stock before adding another.');
+        return;
+      }
+    }
 
     if (!editingTrade && tradeType === 'SELL') {
       const openPositions = trades.filter(
@@ -336,7 +358,7 @@ export const StockTradingView: React.FC<StockTradingViewProps> = ({
       return;
     }
 
-    const target = targetEarnings ? Number(targetEarnings) : undefined;
+    const target = targetProfit;
     let actualPnl: number | undefined;
     let netPnl: number | undefined;
     let pnlPercentage: number | undefined;
@@ -423,6 +445,10 @@ export const StockTradingView: React.FC<StockTradingViewProps> = ({
       } else {
         onSaveTrades([...trades, newTrade]);
       }
+    }
+
+    if (tradeType === 'BUY' && targetProfit && cmp >= ep + targetProfit / qty) {
+      window.alert('Target reached for ' + symbol + '. Review the position and use Exit Trade when you are ready. No broker order is placed automatically.');
     }
 
     setIsModalOpen(false);
@@ -836,6 +862,19 @@ export const StockTradingView: React.FC<StockTradingViewProps> = ({
                   <input type="number" min="1" step="1" required value={quantity} onChange={(e) => setQuantity(e.target.value)} className="mt-1 w-full rounded-xl border border-[#1e2e4f] bg-[#070d18] px-3 py-2 text-xs font-bold text-white focus:border-emerald-300 outline-none" />
                 </div>
               </div>
+              {tradeType === 'BUY' && (
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-300">Target Profit (₹)</label>
+                    <input type="number" min="0.01" step="any" placeholder="e.g. 500" value={targetEarnings} onChange={(e) => setTargetEarnings(e.target.value)} className="mt-1 w-full rounded-xl border border-[#1e2e4f] bg-[#070d18] px-3 py-2 text-xs font-bold text-white focus:border-emerald-300 outline-none" />
+                    <p className="mt-1 text-[10px] text-slate-500">Target price = Entry + Target Profit ÷ Qty</p>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-300">CMP (₹ · manual)</label>
+                    <input type="number" min="0.01" step="any" placeholder="Current market price" value={currentMarketPrice} onChange={(e) => setCurrentMarketPrice(e.target.value)} className="mt-1 w-full rounded-xl border border-[#1e2e4f] bg-[#070d18] px-3 py-2 text-xs font-bold text-white focus:border-emerald-300 outline-none" />
+                  </div>
+                </div>
+              )}
               <button type="submit" className="mt-3 w-full rounded-xl bg-gradient-to-r from-emerald-300 to-cyan-300 py-3 text-xs font-bold text-slate-950 shadow-lg hover:from-emerald-200 hover:to-cyan-200 transition-all cursor-pointer">
                 {editingTrade ? 'Save Trade' : 'Save Trade'}
               </button>
