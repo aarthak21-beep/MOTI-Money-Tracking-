@@ -23,6 +23,7 @@ import { EquityRiskCalculator } from './EquityRiskCalculator';
 import { EquityTradeCalendar } from './EquityTradeCalendar';
 import { MonthlyTradingReview } from './MonthlyTradingReview';
 import { OpenPortfolioAllocation } from './OpenPortfolioAllocation';
+import { TradingIntelligenceInsights } from './TradingIntelligenceInsights';
 
 interface StockTradingViewProps {
   trades: StockTrade[];
@@ -102,6 +103,7 @@ export const StockTradingView: React.FC<StockTradingViewProps> = ({
   const [currentMarketPrice, setCurrentMarketPrice] = useState('');
   const [notes, setNotes] = useState('');
   const [strategy, setStrategy] = useState('');
+  const [sector, setSector] = useState('');
   // One-time cleanup on load: legacy duplicate OPEN entries become one weighted-average position.
   useEffect(() => {
     const consolidated = consolidateOpenPositions(trades);
@@ -234,6 +236,7 @@ export const StockTradingView: React.FC<StockTradingViewProps> = ({
       setCurrentMarketPrice(trade.currentMarketPrice ? String(trade.currentMarketPrice) : '');
       setNotes(trade.notes || '');
       setStrategy(trade.strategy || '');
+      setSector(trade.sector || '');
     } else {
       const today = new Date();
       const formatted = `${String(today.getDate()).padStart(2, '0')}-${String(
@@ -252,6 +255,7 @@ export const StockTradingView: React.FC<StockTradingViewProps> = ({
       setCurrentMarketPrice('');
       setNotes('');
       setStrategy('');
+      setSector('');
     }
     setIsModalOpen(true);
   };
@@ -369,6 +373,8 @@ export const StockTradingView: React.FC<StockTradingViewProps> = ({
               currentMarketPrice: cmp,
               notes,
               strategy: strategy || undefined,
+        sector: sector.trim() || undefined,
+              sector: sector.trim() || undefined,
             }
           : t
       );
@@ -785,6 +791,7 @@ export const StockTradingView: React.FC<StockTradingViewProps> = ({
           </div>
           <div className="reports-tools-content space-y-6">
             {/* Detailed trading performance analytics; read-only and never mutates saved trades */}
+            <TradingIntelligenceInsights trades={trades} />
             <TradingAnalyticsView trades={trades} />
             <EquityTradeCalendar trades={trades} />
             <MonthlyTradingReview trades={trades} />
@@ -825,6 +832,10 @@ export const StockTradingView: React.FC<StockTradingViewProps> = ({
               <div>
                 <label className="block text-xs font-semibold text-slate-300">Stock Name</label>
                 <input type="text" required placeholder="RELIANCE, INFY" value={stockName} onChange={(e) => setStockName(e.target.value)} className="mt-1 w-full rounded-xl border border-[#1e2e4f] bg-[#070d18] px-3 py-2 text-xs uppercase font-bold text-white focus:border-emerald-300 outline-none" />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-300">Sector (optional)</label>
+                <input type="text" placeholder="e.g. Banking, IT, Auto" value={sector} onChange={(e) => setSector(e.target.value)} className="mt-1 w-full rounded-xl border border-[#1e2e4f] bg-[#070d18] px-3 py-2 text-xs text-white focus:border-emerald-300 outline-none" />
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
