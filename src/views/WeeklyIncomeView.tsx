@@ -35,11 +35,11 @@ export const WeeklyIncomeView: React.FC<Props> = ({ records, profile, trades, on
   useEffect(() => {
     const existingDates = new Set(records.map((record) => record.weekStartDate));
     const planned: WeeklyIncomeRecord[] = [];
-    for (let day = new Date(Date.UTC(2027, 0, 1)); day.getUTCFullYear() === 2027; day.setUTCDate(day.getUTCDate() + 7)) {
-      const dateText = `${String(day.getUTCDate()).padStart(2, '0')}-${String(day.getUTCMonth() + 1).padStart(2, '0')}-2027`;
+    for (let day = new Date(Date.UTC(2027, 0, 1)); day.getUTCFullYear() <= 2031; day.setUTCDate(day.getUTCDate() + 7)) {
+      const dateText = `${String(day.getUTCDate()).padStart(2, '0')}-${String(day.getUTCMonth() + 1).padStart(2, '0')}-${day.getUTCFullYear()}`;
       if (existingDates.has(dateText)) continue;
       planned.push({
-        id: `capital_2027_${dateText.replace(/-/g, '')}`,
+        id: `capital_${day.getUTCFullYear()}_${dateText.replace(/-/g, '')}`,
         serialNumber: 0,
         weekStartDate: dateText,
         weekEndDate: dateText,
