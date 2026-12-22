@@ -19,7 +19,6 @@ import {
 import { StockTrade, UserProfile } from '../types';
 import { formatINR, downloadCSV, printFinancialReport } from '../utils/exportUtils';
 import { TradingAnalyticsView } from './TradingAnalyticsView';
-import { EquityRiskCalculator } from './EquityRiskCalculator';
 import { EquityTradeCalendar } from './EquityTradeCalendar';
 import { MonthlyTradingReview } from './MonthlyTradingReview';
 import { OpenPortfolioAllocation } from './OpenPortfolioAllocation';
@@ -797,7 +796,6 @@ export const StockTradingView: React.FC<StockTradingViewProps> = ({
             <EquityTradeCalendar trades={trades} />
             <MonthlyTradingReview trades={trades} />
             <OpenPortfolioAllocation trades={trades} />
-            <EquityRiskCalculator />
           </div>
         </div>
       )}
