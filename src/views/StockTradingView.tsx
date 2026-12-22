@@ -102,6 +102,24 @@ export const StockTradingView: React.FC<StockTradingViewProps> = ({
   const [currentMarketPrice, setCurrentMarketPrice] = useState('');
   const [notes, setNotes] = useState('');
   const [strategy, setStrategy] = useState('');
+  type WeeklyFundEntry = { id: string; amount: number; date: string };
+  const WEEKLY_FUND_KEY = 'moti-equity-weekly-fund-v1';
+  const [weeklyFundEntries, setWeeklyFundEntries] = useState<WeeklyFundEntry[]>(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(WEEKLY_FUND_KEY) || '[]');
+      return Array.isArray(saved) ? saved : [];
+    } catch { return []; }
+  });
+  const [weeklyFundAmount, setWeeklyFundAmount] = useState('1500');
+  const [weeklyFundDate, setWeeklyFundDate] = useState(() => {
+    const d = new Date();
+    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  });
+  const WEEKLY_TARGET_PERCENT = 3;
+
+  useEffect(() => {
+    localStorage.setItem(WEEKLY_FUND_KEY, JSON.stringify(weeklyFundEntries));
+  }, [weeklyFundEntries]);
 
   // One-time cleanup on load: legacy duplicate OPEN entries become one weighted-average position.
   useEffect(() => {
@@ -125,6 +143,40 @@ export const StockTradingView: React.FC<StockTradingViewProps> = ({
     if (!day || !month || !year) return false;
     const now = new Date();
     return day === now.getDate() && month === now.getMonth() + 1 && year === now.getFullYear();
+  };
+
+  const dateToIso = (value?: string) => {
+    if (!value) return '';
+    const [day, month, year] = value.split('-');
+    return day && month && year ? year + '-' + month.padStart(2, '0') + '-' + day.padStart(2, '0') : '';
+  };
+  const mondayKey = (isoDate: string) => {
+    if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(isoDate)) return '';
+    const date = new Date(isoDate + 'T12:00:00');
+    date.setDate(date.getDate() - ((date.getDay() + 6) % 7));
+    return date.getFullYear() + '-' + String(date.getMonth() + 1).padStart(2, '0') + '-' + String(date.getDate()).padStart(2, '0');
+  };
+  const todayIso = (() => {
+    const d = new Date();
+    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  })();
+  const currentWeekKey = mondayKey(todayIso);
+  const thisWeekFundEntries = weeklyFundEntries.filter(entry => mondayKey(entry.date) === currentWeekKey);
+  const thisWeekFund = thisWeekFundEntries.reduce((sum, entry) => sum + entry.amount, 0);
+  const thisWeekTarget = thisWeekFund * WEEKLY_TARGET_PERCENT / 100;
+  const thisWeekClosedTrades = trades.filter(trade =>
+    trade.status === 'CLOSED' && mondayKey(dateToIso(trade.exitDate)) === currentWeekKey
+  );
+  const thisWeekRealizedPnl = thisWeekClosedTrades.reduce(
+    (sum, trade) => sum + (Number(trade.netPnl ?? trade.actualPnl) || 0), 0
+  );
+  const targetProgress = thisWeekTarget > 0 ? thisWeekRealizedPnl / thisWeekTarget * 100 : 0;
+  const targetRemaining = thisWeekTarget - thisWeekRealizedPnl;
+  const addWeeklyFund = () => {
+    const amount = Number(weeklyFundAmount);
+    if (!Number.isFinite(amount) || amount <= 0 || !weeklyFundDate) return;
+    setWeeklyFundEntries(old => [...old, { id: String(Date.now()), amount, date: weeklyFundDate }]);
+    setWeeklyFundAmount('1500');
   };
 
   // Performance analytics
@@ -637,6 +689,36 @@ export const StockTradingView: React.FC<StockTradingViewProps> = ({
           </p>
         </div>
       </div>
+      )}
+
+      {activeTab === 'overview' && (
+        <section className="space-y-4 rounded-2xl border border-emerald-300/20 bg-gradient-to-br from-[#102b2b] via-[#0b1925] to-[#0a1220] p-4 shadow-xl shadow-black/20 sm:p-5">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <div className="text-[10px] font-bold uppercase tracking-[0.18em] text-emerald-300">Weekly fund discipline</div>
+              <h2 className="mt-1 text-lg font-black text-white">WEEKLY FUND & 3% TARGET</h2>
+              <p className="mt-1 text-xs text-slate-400">या आठवड्यात जमा केलेल्या Fund वर 3% target. फक्त closed trades चा realized Net P&L मोजला जातो.</p>
+            </div>
+            <span className="rounded-full border border-emerald-300/20 bg-emerald-300/10 px-3 py-1 text-[10px] font-bold text-emerald-200">Mon – Sun</span>
+          </div>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <div className="rounded-xl border border-white/10 bg-black/20 p-3"><p className="text-[10px] text-slate-400">या आठवड्याचा Fund</p><p className="mt-1 text-xl font-black text-white">₹{formatINR(thisWeekFund)}</p></div>
+            <div className="rounded-xl border border-white/10 bg-black/20 p-3"><p className="text-[10px] text-slate-400">3% Weekly Target</p><p className="mt-1 text-xl font-black text-cyan-300">₹{formatINR(thisWeekTarget)}</p></div>
+            <div className="rounded-xl border border-white/10 bg-black/20 p-3"><p className="text-[10px] text-slate-400">या आठवड्याचा Net P&L</p><p className={`mt-1 text-xl font-black ${thisWeekRealizedPnl >= 0 ? 'text-emerald-300' : 'text-rose-300'}`}>{thisWeekRealizedPnl >= 0 ? '+' : '-'}₹{formatINR(Math.abs(thisWeekRealizedPnl))}</p></div>
+            <div className="rounded-xl border border-white/10 bg-black/20 p-3"><p className="text-[10px] text-slate-400">{targetRemaining <= 0 && thisWeekTarget > 0 ? 'Target Status' : 'Target बाकी'}</p><p className={`mt-1 text-xl font-black ${targetRemaining <= 0 && thisWeekTarget > 0 ? 'text-emerald-300' : 'text-amber-300'}`}>{thisWeekTarget > 0 ? (targetRemaining <= 0 ? 'Completed' : '₹' + formatINR(targetRemaining)) : 'Fund add करा'}</p></div>
+          </div>
+          <div>
+            <div className="mb-1.5 flex justify-between text-[10px] text-slate-400"><span>Weekly target progress</span><span>{thisWeekTarget > 0 ? targetProgress.toFixed(1) + '%' : '0%'}</span></div>
+            <div className="h-2 overflow-hidden rounded-full bg-slate-800"><div className="h-full rounded-full bg-gradient-to-r from-emerald-400 to-cyan-300 transition-all" style={{ width: Math.max(0, Math.min(100, targetProgress)) + '%' }} /></div>
+          </div>
+          <div className="grid gap-2 sm:grid-cols-[1fr_1fr_auto]">
+            <label className="text-[10px] font-semibold text-slate-400">ADD WEEKLY FUND (₹)<input type="number" min="1" step="0.01" value={weeklyFundAmount} onChange={e => setWeeklyFundAmount(e.target.value)} placeholder="1500" className="mt-1 w-full rounded-lg border border-[#263858] bg-[#070d18] px-3 py-2.5 text-sm font-bold text-white outline-none focus:border-emerald-300" /></label>
+            <label className="text-[10px] font-semibold text-slate-400">DEPOSIT DATE<input type="date" value={weeklyFundDate} onChange={e => setWeeklyFundDate(e.target.value)} className="mt-1 w-full rounded-lg border border-[#263858] bg-[#070d18] px-3 py-2.5 text-sm font-bold text-white [color-scheme:dark] outline-none focus:border-emerald-300" /></label>
+            <button type="button" onClick={addWeeklyFund} className="self-end rounded-lg bg-emerald-300 px-4 py-2.5 text-xs font-black text-slate-950 transition hover:bg-emerald-200">+ Add Fund</button>
+          </div>
+          {thisWeekFundEntries.length > 0 && <div className="flex flex-wrap gap-2 text-[10px] text-slate-400"><span className="font-bold text-slate-300">या आठवड्यातील deposits:</span>{thisWeekFundEntries.map(entry => <span key={entry.id} className="rounded-lg border border-white/10 bg-black/20 px-2 py-1">₹{formatINR(entry.amount)} · {entry.date}</span>)}</div>}
+          <p className="text-[10px] leading-relaxed text-slate-500">उदाहरण: ₹1,500 Fund × 3% = ₹45 target. पुढील आठवड्यात जमा केलेल्या रकमेवर नवीन target आपोआप मोजला जाईल. Open positions चा unrealized P&L target मध्ये धरलेला नाही. Fund नोंदी या browser/device च्या local storage मध्ये सेव्ह होतात; broker/bank शी sync होत नाहीत. हा target tracker आहे, guaranteed return नाही.</p>
+        </section>
       )}
 
       {/* Equity Trading workspace navigation - placed directly above the trade ledger */}
