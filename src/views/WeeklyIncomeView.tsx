@@ -31,27 +31,13 @@ export const WeeklyIncomeView: React.FC<Props> = ({ records, profile, trades, on
   const [addition, setAddition] = useState('0.00');
   const [rate, setRate] = useState('3');
 
-  // Ensure the complete 2027 weekly plan exists without overwriting saved entries.
+  // Remove only the synthetic future-plan rows created by the old auto-fill.
+  // Keep user-created weekly records and all their saved values intact.
   useEffect(() => {
-    const existingDates = new Set(records.map((record) => record.weekStartDate));
-    const planned: WeeklyIncomeRecord[] = [];
-    for (let day = new Date(Date.UTC(2027, 0, 1)); day.getUTCFullYear() <= 2031; day.setUTCDate(day.getUTCDate() + 7)) {
-      const dateText = `${String(day.getUTCDate()).padStart(2, '0')}-${String(day.getUTCMonth() + 1).padStart(2, '0')}-${day.getUTCFullYear()}`;
-      if (existingDates.has(dateText)) continue;
-      planned.push({
-        id: `capital_${day.getUTCFullYear()}_${dateText.replace(/-/g, '')}`,
-        serialNumber: 0,
-        weekStartDate: dateText,
-        weekEndDate: dateText,
-        openingBalance: 0,
-        weeklyIncome: 1500,
-        salary: 0, businessIncome: 0, freelanceIncome: 0, commission: 0, bonus: 0,
-        otherIncome: 0, totalIncome: 1500, weeklyExpenses: 0,
-        finalAmount: 0, paymentStatus: 'Paid' as const,
-        customFields: { targetRate: 3 },
-      });
-    }
-    if (planned.length) onSaveRecords([...records, ...planned]);
+    const kept = records.filter((record) =>
+      !/^capital_20(?:27|28|29|30|31)_\d{8}$/.test(record.id)
+    );
+    if (kept.length !== records.length) onSaveRecords(kept);
   }, [records, onSaveRecords]);
 
   const latest = [...records].sort((a, b) => {
@@ -61,9 +47,6 @@ export const WeeklyIncomeView: React.FC<Props> = ({ records, profile, trades, on
     };
     return toKey(a.weekStartDate) - toKey(b.weekStartDate);
   }).at(-1);
-  const latestTarget = latest?.finalAmount || 0;
-  const totalAdded = records.reduce((sum, item) => sum + (Number(item.weeklyIncome) || 0), 0);
-
   const calculated = useMemo(() => {
     const dateKey = (value: string) => {
       const parts = (value || '').split('-');
@@ -95,6 +78,8 @@ export const WeeklyIncomeView: React.FC<Props> = ({ records, profile, trades, on
     });
   }, [records, trades]);
   const latestActual = Number(calculated[calculated.length - 1]?.customFields?.actualCapital) || 0;
+  const latestTarget = Number(calculated[calculated.length - 1]?.finalAmount) || 0;
+  const totalAdded = records.reduce((sum, item) => sum + (Number(item.weeklyIncome) || 0), 0);
 
   const openNew = () => {
     setEditing(null);
