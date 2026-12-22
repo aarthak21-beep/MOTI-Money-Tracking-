@@ -151,7 +151,7 @@ export const StockTradingView: React.FC<StockTradingViewProps> = ({
     return day && month && year ? year + '-' + month.padStart(2, '0') + '-' + day.padStart(2, '0') : '';
   };
   const mondayKey = (isoDate: string) => {
-    if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(isoDate)) return '';
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(isoDate)) return '';
     const date = new Date(isoDate + 'T12:00:00');
     date.setDate(date.getDate() - ((date.getDay() + 6) % 7));
     return date.getFullYear() + '-' + String(date.getMonth() + 1).padStart(2, '0') + '-' + String(date.getDate()).padStart(2, '0');
