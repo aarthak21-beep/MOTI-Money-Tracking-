@@ -56,6 +56,10 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   return parsed as T;
 }
 
+export const loadNseIndustryMap = async (): Promise<{ sectorBySymbol: Record<string, string>; source?: string; fetchedAt?: string }> => {
+  return await request<{ sectorBySymbol: Record<string, string>; source?: string; fetchedAt?: string }>('/api/nse-industry-map');
+};
+
 export const loadNiftyOptionsCsvSnapshots = async <T,>(): Promise<T[]> => {
   const snapshots: T[] = [];
   let offset = 0;
