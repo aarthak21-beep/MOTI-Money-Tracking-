@@ -111,43 +111,62 @@ function response(body, status, origin) {
   });
 }
 
-// Official NSE index constituent CSVs provide symbol-to-industry metadata.
+// Official NSE/NSE Indices constituent CSVs provide symbol-to-industry metadata.
 let nseIndustryCache = { fetchedAt: 0, map: null };
 async function getNseIndustryMap() {
   const now = Date.now();
   if (nseIndustryCache.map && now - nseIndustryCache.fetchedAt < 12 * 60 * 60 * 1000) {
     return { map: nseIndustryCache.map, fetchedAt: nseIndustryCache.fetchedAt };
   }
-  const urls = [
-    'https://nsearchives.nseindia.com/content/indices/ind_niftytotalmarket_list.csv',
-    'https://nsearchives.nseindia.com/content/indices/ind_nifty500list.csv',
-    'https://nsearchives.nseindia.com/content/indices/ind_niftymicrocap250_list.csv'
+
+  // NSE archive hostnames are intermittently blocked from cloud runtimes.
+  // Try the archive aliases and NSE Indices' own constituent mirror per index.
+  const files = [
+    ['ind_niftytotalmarket_list.csv', 'total-market'],
+    ['ind_nifty500list.csv', 'nifty-500'],
+    ['ind_niftymicrocap250_list.csv', 'microcap-250'],
+    ['ind_niftymidcap150list.csv', 'midcap-150'],
+    ['ind_niftysmallcap250list.csv', 'smallcap-250']
   ];
-  const map = {};
   const errors = [];
-  for (const url of urls) {
-    try {
-      const upstream = await fetch(url, { headers: {
-        'user-agent': 'Mozilla/5.0 (compatible; MOTI-Finova/1.0)',
-        'accept': 'text/csv,*/*',
-        'referer': 'https://www.nseindia.com/'
-      }, cf: { cacheTtl: 43200 } });
-      if (!upstream.ok) { errors.push(upstream.status + ' ' + url); continue; }
-      const lines = (await upstream.text()).replace(/^\\uFEFF/, '').split(/\\r?\\n/).filter(Boolean);
-      if (!lines.length) continue;
-      const headers = nseCsvCells(lines[0]).map(x => x.toLowerCase().replace(/[^a-z]/g, ''));
-      const symbolIndex = headers.indexOf('symbol');
-      const industryIndex = headers.indexOf('industry');
-      if (symbolIndex < 0 || industryIndex < 0) continue;
-      for (const line of lines.slice(1)) {
-        const cells = nseCsvCells(line);
-        const symbol = String(cells[symbolIndex] || '').trim().toUpperCase();
-        const industry = String(cells[industryIndex] || '').trim();
-        if (symbol && industry && !map[symbol]) map[symbol] = industry;
+  const fetchIndexCsv = async (file, label) => {
+    const urls = [
+      'https://nsearchives.nseindia.com/content/indices/' + file,
+      'https://archives.nseindia.com/content/indices/' + file,
+      'https://www.niftyindices.com/IndexConstituent/' + file,
+      'https://niftyindices.com/IndexConstituent/' + file
+    ];
+    for (const url of urls) {
+      try {
+        const upstream = await fetch(url, { headers: {
+          'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120.0.0.0 Safari/537.36',
+          'accept': 'text/csv,application/octet-stream,*/*',
+          'referer': 'https://www.niftyindices.com/'
+        }, cf: { cacheTtl: 43200 } });
+        if (!upstream.ok) { errors.push(label + ': HTTP ' + upstream.status + ' (' + new URL(url).host + ')'); continue; }
+        const csv = (await upstream.text()).replace(/^\uFEFF/, '');
+        const lines = csv.split(/\r?\n/).filter(Boolean);
+        if (!lines.length) { errors.push(label + ': empty CSV (' + new URL(url).host + ')'); continue; }
+        const headers = nseCsvCells(lines[0]).map(x => x.replace(/^\uFEFF/, '').trim().toLowerCase().replace(/[^a-z]/g, ''));
+        const symbolIndex = headers.indexOf('symbol');
+        const industryIndex = headers.indexOf('industry');
+        if (symbolIndex < 0 || industryIndex < 0) { errors.push(label + ': expected columns missing (' + new URL(url).host + ')'); continue; }
+        return lines.slice(1).map(line => nseCsvCells(line)).filter(cells => cells.length > Math.max(symbolIndex, industryIndex))
+          .map(cells => [String(cells[symbolIndex] || '').trim().toUpperCase(), String(cells[industryIndex] || '').trim()])
+          .filter(([symbol, industry]) => symbol && industry);
+      } catch (error) {
+        errors.push(label + ': ' + String(error?.message || error) + ' (' + new URL(url).host + ')');
       }
-    } catch (error) { errors.push(String(error?.message || error)); }
+    }
+    return [];
+  };
+
+  const results = await Promise.all(files.map(([file, label]) => fetchIndexCsv(file, label)));
+  const map = {};
+  for (const rows of results) for (const [symbol, industry] of rows) if (!map[symbol]) map[symbol] = industry;
+  if (!Object.keys(map).length) {
+    throw new Error('NSE industry data could not be fetched from NSE archive or NSE Indices mirrors. ' + errors.slice(-12).join('; '));
   }
-  if (!Object.keys(map).length) throw new Error('Official NSE industry lists are currently unavailable. ' + errors.join('; '));
   nseIndustryCache = { fetchedAt: now, map };
   return { map, fetchedAt: now };
 }
