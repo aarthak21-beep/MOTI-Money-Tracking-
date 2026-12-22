@@ -687,9 +687,9 @@ export const StockTradingView: React.FC<StockTradingViewProps> = ({
               <th className="py-3 px-3 text-right">Investment</th>
               <th className="py-3 px-3">Exit Date</th>
               <th className="py-3 px-3 text-right">Exit</th>
-              <th className="py-3 px-3 text-right">CMI</th>
-              <th className="py-3 px-3 text-right">Target Earn</th>
-              <th className="py-3 px-3 text-right">Net P&amp;L</th>
+              <th className="py-3 px-3 text-right">CMP / Exit</th>
+              <th className="py-3 px-3 text-right">Current Value / Target</th>
+              <th className="py-3 px-3 text-right">Unrealized / Net P&amp;L</th>
               <th className="py-3 px-3 text-right">Total P&amp;L</th>
               <th className="py-3 px-3 text-right">%</th>
               <th className="py-3 px-3 text-center">Actions</th>
@@ -702,9 +702,12 @@ export const StockTradingView: React.FC<StockTradingViewProps> = ({
               filteredTrades.map((t) => {
                 const closed = t.status === 'CLOSED' && Number(t.exitPrice) > 0;
                 const exit = closed ? Number(t.exitPrice) : 0;
+                const cmp = Number(t.currentMarketPrice) > 0 ? Number(t.currentMarketPrice) : t.entryPrice;
+                const currentValue = closed ? 0 : cmp * t.quantity;
                 const targetEarn = closed ? exit - t.entryPrice : 0;
                 const grossPnl = closed ? (exit - t.entryPrice) * t.quantity : 0;
-                const pnl = closed ? grossPnl : 0;
+                const openPnl = closed ? 0 : (cmp - t.entryPrice) * t.quantity;
+                const pnl = closed ? grossPnl : openPnl;
                 const pct = t.entryPrice > 0 && closed ? (pnl / (t.entryPrice * t.quantity)) * 100 : 0;
                 const totalPnl = trades.slice(0, trades.indexOf(t) + 1)
                   .reduce((sum, trade) => sum + (trade.status === 'CLOSED' ? (Number(trade.actualPnl ?? trade.netPnl) || 0) : 0), 0);
@@ -718,9 +721,9 @@ export const StockTradingView: React.FC<StockTradingViewProps> = ({
                     <td className="py-3 px-3 text-right font-bold text-cyan-300">₹{formatINR(t.totalInvestment)}</td>
                     <td className="py-3 px-3 whitespace-nowrap text-slate-300">{closed ? (t.exitDate || '-') : '-'}</td>
                     <td className="py-3 px-3 text-right font-bold text-white">{closed ? '₹' + formatINR(exit) : '-'}</td>
-                    <td className="py-3 px-3 text-right text-slate-400">{closed ? "₹" + formatINR(exit * t.quantity) : "-"}</td>
-                    <td className="py-3 px-3 text-right text-slate-200">{closed ? '₹' + formatINR(targetEarn) : '-'}</td>
-                    <td className={`py-3 px-3 text-right font-bold ${pnl >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>{closed ? (pnl >= 0 ? '+' : '-') + '₹' + formatINR(Math.abs(pnl)) : '-'}</td>
+                    <td className="py-3 px-3 text-right text-slate-400">{'₹' + formatINR(closed ? exit * t.quantity : cmp)}</td>
+                    <td className="py-3 px-3 text-right text-cyan-300">{closed ? '₹' + formatINR(targetEarn) : '₹' + formatINR(currentValue)}</td>
+                    <td className={`py-3 px-3 text-right font-bold ${pnl >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>{(closed || t.status === 'OPEN') ? (pnl >= 0 ? '+' : '-') + '₹' + formatINR(Math.abs(pnl)) : '-'}</td>
                     <td className="py-3 px-3 text-right font-black text-white">{closed ? '₹' + formatINR(totalPnl) : '-'}</td>
                     <td className={`py-3 px-3 text-right font-bold ${pct >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>{closed ? pct.toFixed(2) + '%' : '-'}</td>
                     <td className="py-3 px-3 text-center">
