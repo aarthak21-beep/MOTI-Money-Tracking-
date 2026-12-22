@@ -272,40 +272,40 @@ export const MotiTipsView: React.FC = () => {
     }
   };
 
-  return <div className="mx-auto max-w-7xl space-y-5">
-    <div className="flex flex-wrap items-start justify-between gap-3">
-      <div><div className="flex items-center gap-2"><Activity className="h-5 w-5 text-emerald-300" /><h1 className="text-xl font-black text-white">MOTI Tips</h1></div>
+  return <div className="relative mx-auto max-w-7xl space-y-6 overflow-hidden rounded-2xl bg-[#050b14] p-3 text-slate-200 sm:p-5"><div className="pointer-events-none absolute -left-24 -top-24 h-72 w-72 rounded-full bg-emerald-400/10 blur-3xl" /><div className="pointer-events-none absolute right-0 top-64 h-72 w-72 rounded-full bg-cyan-400/10 blur-3xl" /><div className="relative space-y-6">
+    <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-emerald-300/15 bg-gradient-to-br from-[#102b2b] via-[#0b1925] to-[#0a1220] p-5 shadow-xl shadow-black/20">
+      <div><div className="flex items-center gap-2"><span className="rounded-xl bg-emerald-300/10 p-2.5"><Activity className="h-6 w-6 text-emerald-300" /></span><h1 className="text-2xl font-black tracking-tight text-white sm:text-3xl">MOTI <span className="text-emerald-300">Tips</span></h1></div>
         <p className="mt-1 text-sm text-slate-400">Swing + Smart Money डेटामधील ₹१२० ते ₹२५० किंमतीचे NSE EQ शेअर्स.</p></div>
-      <button onClick={() => void refresh()} disabled={loading} className="inline-flex items-center gap-2 rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-xs font-semibold text-slate-200 disabled:opacity-50"><RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} /> डेटा पुन्हा वाचा</button>
+      <button onClick={() => void refresh()} disabled={loading} className="inline-flex items-center gap-2 rounded-xl border border-emerald-300/25 bg-emerald-300/10 px-4 py-2.5 text-xs font-bold text-emerald-100 shadow-lg transition hover:bg-emerald-300/20 disabled:opacity-50"><RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} /> डेटा पुन्हा वाचा</button>
     </div>
 
     <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-      <div className="rounded-xl border border-white/10 bg-[#0b1421] p-3"><p className="text-xs text-slate-400">₹१२०–₹२५० शेअर्स</p><p className="mt-1 text-2xl font-black text-white">{visible.length}</p></div>
+      <div className="rounded-2xl border border-white/[0.08] bg-gradient-to-br from-[#111f2e] to-[#0a1420] p-4 shadow-lg shadow-black/20 transition hover:-translate-y-0.5 hover:border-emerald-300/20"><p className="text-xs text-slate-400">₹१२०–₹२५० शेअर्स</p><p className="mt-1 text-2xl font-black text-white">{visible.length}</p></div>
       <div className="rounded-xl border border-white/10 bg-[#0b1421] p-3"><p className="text-xs text-slate-400">Watchlist</p><p className="mt-1 text-2xl font-black text-white">{watchlist.length}</p></div>
       <div className="rounded-xl border border-white/10 bg-[#0b1421] p-3"><p className="text-xs text-slate-400">NSE Industry data</p><p className="mt-1 text-lg font-black text-white">{sectorStats.length ? sectorStats.length + ' sectors' : 'Unavailable'}</p></div>
       <div className="rounded-xl border border-white/10 bg-[#0b1421] p-3"><p className="text-xs text-slate-400">शेवटचे वाचन</p><p className="mt-1 text-sm font-bold text-white">{updated || '—'}</p></div>
     </div>
 
 
-    <section className="overflow-hidden rounded-xl border border-emerald-300/20 bg-[#0b1421]">
-      <button onClick={() => setShowWallet(v => !v)} className="flex w-full items-center justify-between px-4 py-3 text-left">
+    <section className="overflow-hidden rounded-2xl border border-emerald-300/20 bg-gradient-to-br from-[#10232b] via-[#0b1724] to-[#0a1220] shadow-2xl shadow-black/30">
+      <button onClick={() => setShowWallet(v => !v)} className="flex w-full items-center justify-between px-5 py-4 text-left transition hover:bg-white/[0.03]">
         <div><h2 className="text-sm font-black text-white">MOTI Investment Wallet</h2><p className="mt-1 text-xs text-slate-400">जुना Wallet + Real Buy/Sell व्यवहार, Holdings आणि Portfolio</p></div>
         <span className="text-xs text-emerald-300">{showWallet ? 'Hide −' : 'Open +'}</span>
       </button>
-      {showWallet && <div className="space-y-4 border-t border-white/10 p-3">
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
-          <div className="rounded-lg bg-white/[0.04] p-3"><p className="text-xs text-slate-400">एकूण जमा</p><b className="text-white">{money(deposits)}</b></div>
+      {showWallet && <div className="space-y-5 border-t border-white/10 bg-black/10 p-4 sm:p-5">
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+          <div className="rounded-xl border border-white/[0.06] bg-white/[0.045] p-3 shadow-inner"><p className="text-xs text-slate-400">एकूण जमा</p><b className="text-white">{money(deposits)}</b></div>
           <div className="rounded-lg bg-white/[0.04] p-3"><p className="text-xs text-slate-400">एकूण खरेदी</p><b className="text-white">{money(buys)}</b></div>
           <div className="rounded-lg bg-white/[0.04] p-3"><p className="text-xs text-slate-400">Cash Balance</p><b className="text-emerald-300">{money(cashBalance)}</b></div>
           <div className="rounded-lg bg-white/[0.04] p-3"><p className="text-xs text-slate-400">Portfolio Value</p><b className="text-white">{money(portfolioValue)}</b></div>
           <div className="rounded-lg bg-white/[0.04] p-3"><p className="text-xs text-slate-400">या आठवड्याचा Fund</p><b className="text-sky-200">{money(weeklyFund)}</b><p className="mt-1 text-[10px] text-slate-500">Buy: {money(weeklySpent)} · शिल्लक: {money(weeklyFundRemaining)}</p></div>
         </div>
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-          <div className="rounded-lg border border-white/10 bg-white/[0.03] p-3"><p className="text-xs text-slate-400">सध्याची गुंतवणूक (Cost)</p><b className="text-white">{money(investedValue)}</b></div>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <div className="rounded-xl border border-white/[0.08] bg-gradient-to-br from-white/[0.06] to-white/[0.02] p-4"><p className="text-xs text-slate-400">सध्याची गुंतवणूक (Cost)</p><b className="text-white">{money(investedValue)}</b></div>
           <div className="rounded-lg border border-white/10 bg-white/[0.03] p-3"><p className="text-xs text-slate-400">Unrealized P&amp;L · उपलब्ध Close वर</p><b className={unrealizedPnl >= 0 ? 'text-emerald-300' : 'text-rose-300'}>{unrealizedPnl >= 0 ? '+' : ''}{money(unrealizedPnl)} ({unrealizedPnl >= 0 ? '+' : ''}{unrealizedPnlPct.toFixed(2)}%)</b><p className="mt-1 text-[10px] text-slate-500">{pricedHoldings.length}/{holdings.length} Holdings ला scanner price उपलब्ध</p></div>
           <div className="rounded-lg border border-white/10 bg-white/[0.03] p-3"><p className="text-xs text-slate-400">Latest मूल्यांकन</p><b className="text-white">{money(portfolioValue)}</b><p className="mt-1 text-[10px] text-slate-500">ज्या शेअरचा नवीन Close नाही, त्यासाठी Avg Buy धरला आहे.</p></div>
         </div>
-        <div className="rounded-lg border border-white/10 p-3">
+        <div className="rounded-2xl border border-white/[0.09] bg-[#07111d]/80 p-4 shadow-inner">
           <h3 className="mb-2 text-sm font-bold text-white">{editingLedgerId ? 'व्यवहार Edit करा' : 'नवीन व्यवहार'}</h3>
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
             <select value={kind} onChange={e => setKind(e.target.value as typeof kind)} className="rounded-lg bg-[#07101c] p-2 text-sm text-white"><option value="deposit">पैसे जमा</option><option value="buy">प्रत्यक्ष खरेदी</option><option value="sell">प्रत्यक्ष विक्री</option></select>
@@ -320,7 +320,7 @@ export const MotiTipsView: React.FC = () => {
           {ledgerMsg && <p className="mt-2 text-xs text-emerald-300">{ledgerMsg}</p>}
         </div>
         <div><h3 className="mb-2 text-sm font-bold text-white">माझे Holdings · +15% आणि +20% Targets</h3>
-          {holdings.length ? <div className="overflow-x-auto"><table className="w-full min-w-[680px] text-left text-xs"><thead className="text-slate-400"><tr><th className="p-2">शेअर</th><th className="p-2">Qty</th><th className="p-2">Avg Buy</th><th className="p-2">Latest Close</th><th className="p-2">+15% Target</th><th className="p-2">+20% Target</th><th className="p-2">Value</th><th className="p-2">P/L</th><th className="p-2">Action</th></tr></thead><tbody>{holdings.map(h => <tr key={h.symbol} className="border-t border-white/[0.06]"><td className="p-2 font-bold text-white">{h.symbol}</td><td className="p-2">{h.qty}</td><td className="p-2">{money(h.avg)}</td><td className="p-2">{money(h.close)}</td><td className="p-2">{money(h.avg * 1.15)}</td><td className="p-2">{money(h.avg * 1.20)}</td><td className="p-2">{money(h.value)}</td><td className={"p-2 font-bold " + (h.pnl >= 0 ? "text-emerald-300" : "text-rose-300")}>{money(h.pnl)}</td><td className="p-2"><button onClick={() => { setKind("sell"); setSymbolInput(h.symbol); setQtyInput(String(h.qty)); setPriceInput(String(h.close)); setShowWallet(true); setLedgerMsg("पूर्ण विक्रीसाठी प्रत्यक्ष Sell Price तपासा आणि नोंद सेव्ह करा."); }} className="rounded-md border border-rose-300/25 px-2 py-1 text-rose-200">Full Exit</button></td></tr>)}</tbody></table></div> : <p className="text-xs text-slate-400">खरेदी नोंदवल्यावर Holdings दिसतील.</p>}
+          {holdings.length ? <div className="overflow-x-auto"><table className="w-full min-w-[680px] text-left text-xs [&_tbody_tr]:transition-colors [&_tbody_tr:hover]:bg-emerald-300/[0.045] [&_th]:font-semibold [&_th]:tracking-wide"><thead className="text-slate-400"><tr><th className="p-2">शेअर</th><th className="p-2">Qty</th><th className="p-2">Avg Buy</th><th className="p-2">Latest Close</th><th className="p-2">+15% Target</th><th className="p-2">+20% Target</th><th className="p-2">Value</th><th className="p-2">P/L</th><th className="p-2">Action</th></tr></thead><tbody>{holdings.map(h => <tr key={h.symbol} className="border-t border-white/[0.06]"><td className="p-2 font-bold text-white">{h.symbol}</td><td className="p-2">{h.qty}</td><td className="p-2">{money(h.avg)}</td><td className="p-2">{money(h.close)}</td><td className="p-2">{money(h.avg * 1.15)}</td><td className="p-2">{money(h.avg * 1.20)}</td><td className="p-2">{money(h.value)}</td><td className={"p-2 font-bold " + (h.pnl >= 0 ? "text-emerald-300" : "text-rose-300")}>{money(h.pnl)}</td><td className="p-2"><button onClick={() => { setKind("sell"); setSymbolInput(h.symbol); setQtyInput(String(h.qty)); setPriceInput(String(h.close)); setShowWallet(true); setLedgerMsg("पूर्ण विक्रीसाठी प्रत्यक्ष Sell Price तपासा आणि नोंद सेव्ह करा."); }} className="rounded-md border border-rose-300/25 px-2 py-1 text-rose-200">Full Exit</button></td></tr>)}</tbody></table></div> : <p className="text-xs text-slate-400">खरेदी नोंदवल्यावर Holdings दिसतील.</p>}
         </div>
         <div><h3 className="mb-2 text-sm font-bold text-white">Transaction History</h3>
           {ledger.length ? [...ledger].sort((a,b) => b.date.localeCompare(a.date)).map(x => <div key={x.id} className="flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.06] py-2 text-xs"><span className="text-slate-300">{x.date} · {x.type === 'deposit' ? 'जमा' : x.type === 'buy' ? 'खरेदी' : 'विक्री'} {x.symbol || ''} {x.qty ? '× ' + x.qty : ''}{x.price !== undefined ? ' @ ' + money(x.price) : ''}</span><div className="flex items-center gap-3"><b className="text-white">{money(x.amount)}</b><button type="button" onClick={() => startEditLedger(x)} className="rounded-md border border-sky-300/25 px-2 py-1 font-semibold text-sky-200 hover:bg-sky-300/10">Edit</button></div></div>) : <p className="text-xs text-slate-400">अजून नोंदी नाहीत.</p>}
@@ -335,7 +335,7 @@ export const MotiTipsView: React.FC = () => {
 
     {errors.length > 0 && <div className="rounded-xl border border-amber-300/20 bg-amber-300/5 p-3 text-xs text-amber-100"><p className="font-bold">काही डेटा स्रोत वाचता आले नाहीत</p>{errors.map(error => <p key={error} className="mt-1">{error}</p>)}</div>}
 
-    <div className="flex flex-col gap-2 sm:flex-row">
+    <div className="flex flex-col gap-2 rounded-2xl border border-white/[0.08] bg-[#0b1724] p-3 shadow-lg sm:flex-row">
       <div className="relative flex-1"><Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" /><input value={query} onChange={event => setQuery(event.target.value)} placeholder="शेअरचे नाव शोधा..." className="w-full rounded-xl border border-white/10 bg-[#0b1421] py-3 pl-10 pr-3 text-sm text-white outline-none focus:border-emerald-300/40" /></div>
       <select value={sortBy} onChange={event => setSortBy(event.target.value as typeof sortBy)} aria-label="Sort stocks" className="rounded-xl border border-white/10 bg-[#0b1421] px-3 py-3 text-sm text-white outline-none">
         <option value="qualityScore">Quality Score</option><option value="strength30">30D Breakout</option><option value="strength20">20D Breakout</option><option value="strength10">10D Breakout</option><option value="volumeRatio">Volume ratio</option><option value="close">Share price</option><option value="symbol">Stock name</option>
@@ -344,15 +344,15 @@ export const MotiTipsView: React.FC = () => {
       <button onClick={() => setShowWatchlist(value => !value)} className={`inline-flex items-center justify-center gap-2 rounded-xl border px-4 py-3 text-sm font-semibold ${showWatchlist ? 'border-amber-300/40 bg-amber-300/10 text-amber-200' : 'border-white/10 bg-[#0b1421] text-white'}`}><Star className="h-4 w-4" /> {showWatchlist ? 'सर्व शेअर्स' : 'Watchlist'}</button>
     </div>
 
-    <section className="rounded-xl border border-emerald-300/20 bg-[#0b1421] p-4">
+    <section className="rounded-2xl border border-emerald-300/20 bg-gradient-to-br from-[#102b2b] via-[#0d1d29] to-[#0a1420] p-5 shadow-xl shadow-emerald-950/10">
       <div className="flex items-center justify-between gap-2"><div><h2 className="text-sm font-black text-white">Top Buy & Hold Candidates</h2><p className="mt-1 text-xs text-slate-400">Score 70+ · 20D breakout · 1.5x volume</p></div><span className="text-xs text-emerald-300">{buyCandidates.length} candidates</span></div>
-      {buyCandidates.length ? <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{buyCandidates.slice(0,6).map(row => <div key={row.symbol} className="rounded-lg border border-white/10 p-3"><div className="flex items-center justify-between"><b className="text-white">{row.symbol}</b><b className="text-emerald-300">{row.qualityScore}/100</b></div><p className="mt-1 text-xs text-slate-300">{money(row.close)} · 20D breakout · {row.volumeRatio?.toFixed(2)}x volume</p><button onClick={() => { setKind('buy'); setSymbolInput(row.symbol); setPriceInput(String(row.close)); setLedgerMsg('Buy entry तयार आहे. प्रत्यक्ष खरेदी केल्यानंतर Quantity भरून नोंद सेव्ह कर.'); setShowWallet(true); }} className="mt-2 rounded-md border border-emerald-300/30 px-3 py-1 text-xs font-semibold text-emerald-200">Prepare Buy Entry</button></div>)}</div> : <p className="mt-3 text-xs text-slate-400">सध्याच्या डेटामध्ये सर्व निकष पूर्ण करणारा उमेदवार नाही. चुकीचे BUY signals दाखवण्यापेक्षा प्रतीक्षा योग्य.</p>}
+      {buyCandidates.length ? <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{buyCandidates.slice(0,6).map(row => <div key={row.symbol} className="rounded-xl border border-emerald-300/15 bg-gradient-to-br from-emerald-300/[0.07] to-white/[0.015] p-4 shadow-lg transition hover:-translate-y-0.5 hover:border-emerald-300/30"><div className="flex items-center justify-between"><b className="text-white">{row.symbol}</b><b className="text-emerald-300">{row.qualityScore}/100</b></div><p className="mt-1 text-xs text-slate-300">{money(row.close)} · 20D breakout · {row.volumeRatio?.toFixed(2)}x volume</p><button onClick={() => { setKind('buy'); setSymbolInput(row.symbol); setPriceInput(String(row.close)); setLedgerMsg('Buy entry तयार आहे. प्रत्यक्ष खरेदी केल्यानंतर Quantity भरून नोंद सेव्ह कर.'); setShowWallet(true); }} className="mt-2 rounded-md border border-emerald-300/30 px-3 py-1 text-xs font-semibold text-emerald-200">Prepare Buy Entry</button></div>)}</div> : <p className="mt-3 text-xs text-slate-400">सध्याच्या डेटामध्ये सर्व निकष पूर्ण करणारा उमेदवार नाही. चुकीचे BUY signals दाखवण्यापेक्षा प्रतीक्षा योग्य.</p>}
     </section>
-    <div className="overflow-hidden rounded-xl border border-white/10 bg-[#0b1421]">
+    <div className="overflow-hidden rounded-2xl border border-white/[0.08] bg-gradient-to-b from-[#101e2c] to-[#08121e] shadow-xl shadow-black/25">
       <div className="flex items-center justify-between border-b border-white/10 px-4 py-3"><h2 className="text-sm font-bold text-white">Best Buy &amp; Hold Scanner · ₹१२०–₹२५०</h2><span className="text-xs text-slate-400">{visible.length} शेअर्स</span></div>
       {loading ? <div className="p-8 text-center text-sm text-slate-400">Swing आणि Smart Money डेटा वाचत आहे...</div> :
         visible.length === 0 ? <div className="p-8 text-center text-sm text-slate-400">या फिल्टरमध्ये शेअर्स सापडले नाहीत.</div> :
-        <div className="overflow-x-auto"><table className="w-full min-w-[850px] text-left text-xs">
+        <div className="overflow-x-auto"><table className="w-full min-w-[850px] text-left text-xs [&_tbody_tr]:transition-colors [&_tbody_tr:hover]:bg-emerald-300/[0.045] [&_th]:font-semibold [&_th]:tracking-wide">
           <thead className="bg-white/[0.03] text-slate-400"><tr><th className="px-3 py-3">★</th><th className="px-3 py-3">शेअर / Close</th><th className="px-3 py-3">Wallet</th><th className="px-3 py-3">तारीख</th><th className="px-3 py-3">Score / Status</th><th className="px-3 py-3">Breakout</th><th className="px-3 py-3">Volume alert</th><th className="px-3 py-3">Retest / Alert</th><th className="px-3 py-3">Sources</th><th className="px-3 py-3">Delete</th></tr></thead>
           <tbody>{visible.map(row => <tr key={row.symbol} className="border-t border-white/[0.06]">
             <td className="px-3 py-3"><button onClick={() => toggleWatch(row.symbol)} aria-label={watchlist.includes(row.symbol) ? 'Remove from watchlist' : 'Add to watchlist'} className={watchlist.includes(row.symbol) ? 'text-amber-300' : 'text-slate-500'}><Star className="h-4 w-4" fill={watchlist.includes(row.symbol) ? 'currentColor' : 'none'} /></button></td>
@@ -370,7 +370,7 @@ export const MotiTipsView: React.FC = () => {
     </div>
 
     <div className="grid gap-4 lg:grid-cols-2">
-      <section className="rounded-xl border border-white/10 bg-[#0b1421] p-4">
+      <section className="rounded-2xl border border-white/[0.08] bg-gradient-to-br from-[#101f2d] to-[#09131f] p-5 shadow-xl shadow-black/20">
         <div className="mb-2 flex items-center gap-2"><BarChart3 className="h-4 w-4 text-sky-300" /><h3 className="text-sm font-bold text-white">Historical Backtest</h3></div>
         <div className="grid grid-cols-3 gap-2 text-center"><div><p className="text-lg font-black text-white">{backtest.signals}</p><p className="text-[11px] text-slate-400">10D signals</p></div><div><p className="text-lg font-black text-emerald-300">{backtest.signals ? ((backtest.wins / backtest.signals) * 100).toFixed(1) + '%' : '—'}</p><p className="text-[11px] text-slate-400">5-session win rate</p></div><div><p className="text-lg font-black text-white">{backtest.signals ? (backtest.avgReturn > 0 ? '+' : '') + backtest.avgReturn.toFixed(2) + '%' : '—'}</p><p className="text-[11px] text-slate-400">Avg. 5-session return</p></div></div><p className="mt-2 text-[11px] leading-5 text-slate-500">मागील 10 sessions च्या highest high पेक्षा close वर गेलेला signal; पुढील 5 उपलब्ध sessions नंतरचा close-to-close return. Costs/slippage वजा नाहीत; overlapping signals असू शकतात. पुरेसा history नसेल तर संख्या कमी/शून्य दिसेल.</p>
       </section>
@@ -379,5 +379,5 @@ export const MotiTipsView: React.FC = () => {
         {sectorStats.length ? <div className="space-y-2">{sectorStats.slice(0,8).map(item => <div key={item.sector} className="flex justify-between gap-3 text-xs"><span className="text-slate-300">{item.sector}</span><span className="text-emerald-300">{(item.score / item.count).toFixed(0)} avg score · {item.breakouts}/{item.count} breakouts</span></div>)}</div> : <p className="text-xs leading-5 text-slate-400">NSE च्या अधिकृत index constituent CSV मधील Industry classification वापरली जाते. संबंधित NSE index lists मध्ये नसलेले शेअर्स unclassified राहतील; अंदाजाने classification जोडलेली नाही.</p>}
       </section>
     </div>
-  </div>;
+  </div></div>;
 };
