@@ -111,6 +111,47 @@ function response(body, status, origin) {
   });
 }
 
+// Official NSE index constituent CSVs provide symbol-to-industry metadata.
+let nseIndustryCache = { fetchedAt: 0, map: null };
+async function getNseIndustryMap() {
+  const now = Date.now();
+  if (nseIndustryCache.map && now - nseIndustryCache.fetchedAt < 12 * 60 * 60 * 1000) {
+    return { map: nseIndustryCache.map, fetchedAt: nseIndustryCache.fetchedAt };
+  }
+  const urls = [
+    'https://nsearchives.nseindia.com/content/indices/ind_niftytotalmarket_list.csv',
+    'https://nsearchives.nseindia.com/content/indices/ind_nifty500list.csv',
+    'https://nsearchives.nseindia.com/content/indices/ind_niftymicrocap250_list.csv'
+  ];
+  const map = {};
+  const errors = [];
+  for (const url of urls) {
+    try {
+      const upstream = await fetch(url, { headers: {
+        'user-agent': 'Mozilla/5.0 (compatible; MOTI-Finova/1.0)',
+        'accept': 'text/csv,*/*',
+        'referer': 'https://www.nseindia.com/'
+      }, cf: { cacheTtl: 43200 } });
+      if (!upstream.ok) { errors.push(upstream.status + ' ' + url); continue; }
+      const lines = (await upstream.text()).replace(/^\\uFEFF/, '').split(/\\r?\\n/).filter(Boolean);
+      if (!lines.length) continue;
+      const headers = nseCsvCells(lines[0]).map(x => x.toLowerCase().replace(/[^a-z]/g, ''));
+      const symbolIndex = headers.indexOf('symbol');
+      const industryIndex = headers.indexOf('industry');
+      if (symbolIndex < 0 || industryIndex < 0) continue;
+      for (const line of lines.slice(1)) {
+        const cells = nseCsvCells(line);
+        const symbol = String(cells[symbolIndex] || '').trim().toUpperCase();
+        const industry = String(cells[industryIndex] || '').trim();
+        if (symbol && industry && !map[symbol]) map[symbol] = industry;
+      }
+    } catch (error) { errors.push(String(error?.message || error)); }
+  }
+  if (!Object.keys(map).length) throw new Error('Official NSE industry lists are currently unavailable. ' + errors.join('; '));
+  nseIndustryCache = { fetchedAt: now, map };
+  return { map, fetchedAt: now };
+}
+
 const SESSION_TTL_SECONDS = 12 * 60 * 60;
 const PIN_FAILURE_LIMIT = 5;
 const PIN_WINDOW_MS = 15 * 60 * 1000;
@@ -753,6 +794,17 @@ export default {
 
     if (requestOrigin && !isAllowedOrigin(requestOrigin, env)) {
       return response({ error: 'Origin not allowed' }, 403, origin);
+    }
+
+    if (url.pathname === '/api/nse-industry-map' && request.method === 'GET') {
+      const authorizedUserId = await authorizeFinovaUser(request, env);
+      if (!authorizedUserId) return response({ error: 'Sign in with an approved MOTI Finova account to continue.' }, 401, origin);
+      try {
+        const result = await getNseIndustryMap();
+        return response({ sectorBySymbol: result.map, source: 'NSE India index constituent CSV industry field', fetchedAt: new Date(result.fetchedAt).toISOString(), classification: 'Industry label from official NSE constituent files; symbols outside covered indices remain unclassified.' }, 200, origin);
+      } catch (error) {
+        return response({ error: 'NSE industry classification unavailable.', details: String(error?.message || error) }, 502, origin);
+      }
     }
 
     if (url.pathname === '/api/health' && request.method === 'GET') {
