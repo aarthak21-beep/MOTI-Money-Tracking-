@@ -186,8 +186,10 @@ export const MotiTipsView: React.FC = () => {
   const deposits = ledger.filter(x => x.type === 'deposit').reduce((s,x) => s + x.amount, 0);
   const buys = ledger.filter(x => x.type === 'buy').reduce((s,x) => s + x.amount, 0);
   const weekKey = (v: string) => { const d = new Date(v + 'T12:00:00'); d.setDate(d.getDate() - ((d.getDay()+6)%7)); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); };
-  const weeklySpent = ledger.filter(x => x.type === 'buy' && weekKey(x.date) === weekKey(new Date().toISOString().slice(0,10))).reduce((s,x) => s+x.amount,0);
-  const weeklyRemaining = Math.max(0,200-weeklySpent);
+  const currentWeekKey = weekKey(localDateKey(new Date()));
+  const weeklyFund = ledger.filter(x => x.type === 'deposit' && weekKey(x.date) === currentWeekKey).reduce((s,x) => s + x.amount, 0);
+  const weeklySpent = ledger.filter(x => x.type === 'buy' && weekKey(x.date) === currentWeekKey).reduce((s,x) => s + x.amount, 0);
+  const weeklyFundRemaining = weeklyFund - weeklySpent;
   const holdings = useMemo(() => {
     const m = new Map<string, { qty: number; cost: number }>();
     [...ledger].sort((a,b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id)).forEach(x => {
@@ -219,7 +221,7 @@ export const MotiTipsView: React.FC = () => {
     const amount = kind === 'deposit' ? Number(amountInput) : qty * price;
     if (!ledgerDate || !Number.isFinite(amount) || amount <= 0 || (kind !== 'deposit' && (!symbolInput.trim() || !Number.isInteger(qty) || qty <= 0 || price <= 0))) { setLedgerMsg('योग्य रक्कम / शेअर / Quantity / Price भरा.'); return; }
     if (kind === 'sell' && qty > (holdings.find(h => h.symbol === symbolInput.trim().toUpperCase())?.qty || 0)) { setLedgerMsg('Sell Quantity उपलब्ध Holdings पेक्षा जास्त आहे.'); return; }
-    if (kind === 'buy') { const active = new Set(holdings.map(h => h.symbol)); if (!active.has(symbolInput.trim().toUpperCase()) && active.size >= 5) { setLedgerMsg('एकावेळी जास्तीत जास्त 5 Active Stocks ठेवता येतील.'); return; } const wk = (v: string) => { const d = new Date(v + 'T12:00:00'); d.setDate(d.getDate() - ((d.getDay()+6)%7)); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }; const nowWeek = wk(new Date().toISOString().slice(0,10)); const spent = ledger.filter(x => x.type === 'buy' && wk(x.date) === nowWeek && x.id !== editingLedgerId).reduce((s,x) => s+x.amount,0); if (wk(ledgerDate) === nowWeek && spent + amount > 200) { setLedgerMsg('या आठवड्याचे ₹200 बजेट ओलांडते. उरलेले ₹'+Math.max(0,200-spent).toFixed(2)+' आहे.'); return; } }
+    if (kind === 'buy') { const active = new Set(holdings.map(h => h.symbol)); if (!active.has(symbolInput.trim().toUpperCase()) && active.size >= 5) { setLedgerMsg('एकावेळी जास्तीत जास्त 5 Active Stocks ठेवता येतील.'); return; } }
     const existing = editingLedgerId ? ledger.find(x => x.id === editingLedgerId) : undefined;
     if (editingLedgerId && !existing) { setLedgerMsg('हा व्यवहार सापडला नाही. पुन्हा Transaction History मधून Edit करा.'); resetLedgerForm(); return; }
     const oldCashEffect = existing ? (existing.type === 'deposit' || existing.type === 'sell' ? existing.amount : -existing.amount) : 0;
@@ -290,7 +292,7 @@ export const MotiTipsView: React.FC = () => {
           <div className="rounded-lg bg-white/[0.04] p-3"><p className="text-xs text-slate-400">एकूण खरेदी</p><b className="text-white">{money(buys)}</b></div>
           <div className="rounded-lg bg-white/[0.04] p-3"><p className="text-xs text-slate-400">Cash Balance</p><b className="text-emerald-300">{money(cashBalance)}</b></div>
           <div className="rounded-lg bg-white/[0.04] p-3"><p className="text-xs text-slate-400">Portfolio Value</p><b className="text-white">{money(portfolioValue)}</b></div>
-          <div className="rounded-lg bg-white/[0.04] p-3"><p className="text-xs text-slate-400">या आठवड्यात उरलेले बजेट</p><b className="text-sky-200">{money(weeklyRemaining)} / ₹200</b><p className="mt-1 text-[10px] text-slate-500">या आठवड्यातील Buy नोंदी वजा करून</p></div>
+          <div className="rounded-lg bg-white/[0.04] p-3"><p className="text-xs text-slate-400">या आठवड्याचा Fund</p><b className="text-sky-200">{money(weeklyFund)}</b><p className="mt-1 text-[10px] text-slate-500">Buy: {money(weeklySpent)} · शिल्लक: {money(weeklyFundRemaining)}</p></div>
         </div>
         <div className="rounded-lg border border-white/10 p-3">
           <h3 className="mb-2 text-sm font-bold text-white">{editingLedgerId ? 'व्यवहार Edit करा' : 'नवीन व्यवहार'}</h3>
