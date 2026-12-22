@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { CalendarDays, Plus, Download, Pencil, Trash2, X, Save, TrendingUp } from 'lucide-react';
 import { WeeklyIncomeRecord, UserProfile, StockTrade } from '../types';
 import { formatINR, downloadCSV } from '../utils/exportUtils';
@@ -30,6 +30,29 @@ export const WeeklyIncomeView: React.FC<Props> = ({ records, profile, trades, on
   const [date, setDate] = useState('');
   const [addition, setAddition] = useState('0.00');
   const [rate, setRate] = useState('3');
+
+  // Ensure the complete 2027 weekly plan exists without overwriting saved entries.
+  useEffect(() => {
+    const existingDates = new Set(records.map((record) => record.weekStartDate));
+    const planned: WeeklyIncomeRecord[] = [];
+    for (let day = new Date(Date.UTC(2027, 0, 1)); day.getUTCFullYear() === 2027; day.setUTCDate(day.getUTCDate() + 7)) {
+      const dateText = `${String(day.getUTCDate()).padStart(2, '0')}-${String(day.getUTCMonth() + 1).padStart(2, '0')}-2027`;
+      if (existingDates.has(dateText)) continue;
+      planned.push({
+        id: `capital_2027_${dateText.replace(/-/g, '')}`,
+        serialNumber: 0,
+        weekStartDate: dateText,
+        weekEndDate: dateText,
+        openingBalance: 0,
+        weeklyIncome: 1500,
+        salary: 0, businessIncome: 0, freelanceIncome: 0, commission: 0, bonus: 0,
+        otherIncome: 0, totalIncome: 1500, weeklyExpenses: 0,
+        finalAmount: 0, paymentStatus: 'Paid' as const,
+        customFields: { targetRate: 3 },
+      });
+    }
+    if (planned.length) onSaveRecords([...records, ...planned]);
+  }, [records, onSaveRecords]);
 
   const latest = [...records].sort((a, b) => {
     const toKey = (value: string) => {
