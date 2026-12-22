@@ -373,7 +373,6 @@ export const StockTradingView: React.FC<StockTradingViewProps> = ({
               currentMarketPrice: cmp,
               notes,
               strategy: strategy || undefined,
-        sector: sector.trim() || undefined,
               sector: sector.trim() || undefined,
             }
           : t
@@ -399,6 +398,7 @@ export const StockTradingView: React.FC<StockTradingViewProps> = ({
         currentMarketPrice: cmp,
         notes,
         strategy: strategy || undefined,
+        sector: sector.trim() || undefined,
       };
       if (newTrade.status === 'OPEN') {
         const existingIndex = trades.findIndex(
@@ -418,6 +418,7 @@ export const StockTradingView: React.FC<StockTradingViewProps> = ({
                 totalInvestment: combinedInvestment,
                 currentMarketPrice: currentMarketPrice ? cmp : (trade.currentMarketPrice || weightedAverageEntry),
                 targetEarnings: target ?? trade.targetEarnings,
+                sector: sector.trim() || trade.sector,
                 notes: [trade.notes, notes].filter(Boolean).join(' | '),
               }
             : trade
