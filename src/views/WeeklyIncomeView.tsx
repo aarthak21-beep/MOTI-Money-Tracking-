@@ -61,9 +61,6 @@ export const WeeklyIncomeView: React.FC<Props> = ({ records, profile, trades, on
     };
     return toKey(a.weekStartDate) - toKey(b.weekStartDate);
   }).at(-1);
-  const latestTarget = latest?.finalAmount || 0;
-  const totalAdded = records.reduce((sum, item) => sum + (Number(item.weeklyIncome) || 0), 0);
-
   const calculated = useMemo(() => {
     const dateKey = (value: string) => {
       const parts = (value || '').split('-');
@@ -95,6 +92,28 @@ export const WeeklyIncomeView: React.FC<Props> = ({ records, profile, trades, on
     });
   }, [records, trades]);
   const latestActual = Number(calculated[calculated.length - 1]?.customFields?.actualCapital) || 0;
+
+  // Dashboard cards show only real activity dated up to today; future plan rows stay in the table.
+  const toDateKey = (value?: string) => {
+    if (!value) return 0;
+    const [day, month, year] = value.split('-').map(Number);
+    if (!day || !month || !year) return 0;
+    return year * 10000 + month * 100 + day;
+  };
+  const now = new Date();
+  const todayKey = now.getFullYear() * 10000 + (now.getMonth() + 1) * 100 + now.getDate();
+  const actualAdditionsToDate = records.reduce((sum, record) =>
+    toDateKey(record.weekStartDate) > 0 && toDateKey(record.weekStartDate) <= todayKey
+      ? sum + (Number(record.weeklyIncome) || 0) : sum, 0);
+  const closedTradesToDate = trades.filter((trade) =>
+    trade.status === 'CLOSED' && toDateKey(trade.exitDate) > 0 && toDateKey(trade.exitDate) <= todayKey
+  );
+  const realizedPnlToDate = closedTradesToDate.reduce((sum, trade) =>
+    sum + (Number(trade.netPnl ?? trade.actualPnl) || 0), 0);
+  const latestClosedTrade = [...closedTradesToDate].sort((a, b) =>
+    toDateKey(a.exitDate) - toDateKey(b.exitDate)
+  ).at(-1);
+  const actualCapitalToDate = actualAdditionsToDate + realizedPnlToDate;
   const openNew = () => {
     setEditing(null);
     if (latest?.weekStartDate) {
@@ -195,10 +214,10 @@ export const WeeklyIncomeView: React.FC<Props> = ({ records, profile, trades, on
     </div>
 
     <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-      <div className="rounded-2xl border border-cyan-300/20 bg-gradient-to-br from-[#102333] to-[#0b1421] p-4"><p className="text-xs text-slate-400">Latest Target Capital</p><p className="mt-1 text-xl font-black text-cyan-300">{money(latestTarget, profile.currencySymbol)}</p><p className="text-[10px] text-slate-500">Planned final amount</p></div>
-      <div className="rounded-2xl border border-emerald-300/20 bg-gradient-to-br from-[#102820] to-[#0b1421] p-4"><p className="text-xs text-slate-400">Actual Capital</p><p className="mt-1 text-xl font-black text-emerald-300">{money(latestActual, profile.currencySymbol)}</p><p className="text-[10px] text-slate-500">Extra additions + closed trade net P&L</p></div>
-      <div className="rounded-2xl border border-white/[0.09] bg-gradient-to-br from-[#111d2d] to-[#0b1421] p-4"><p className="text-xs text-slate-400">Extra Added</p><p className="mt-1 text-xl font-black text-white">{money(totalAdded, profile.currencySymbol)}</p><p className="text-[10px] text-slate-500">Outside earnings added</p></div>
-      <div className="rounded-2xl border border-white/[0.09] bg-gradient-to-br from-[#111d2d] to-[#0b1421] p-4"><p className="text-xs text-slate-400">Ahead / Short</p><p className={`mt-1 text-xl font-black ${latestActual >= latestTarget && latestActual > 0 ? 'text-emerald-300' : 'text-rose-300'}`}>{calculated.length ? money(latestActual - latestTarget, profile.currencySymbol) : '—'}</p><p className="text-[10px] text-slate-500">Actual minus target</p></div>
+      <div className="rounded-2xl border border-cyan-300/20 bg-gradient-to-br from-[#102333] to-[#0b1421] p-4"><p className="text-xs text-slate-400">Latest Closed Trade P&amp;L</p><p className={`mt-1 text-xl font-black ${Number(latestClosedTrade?.netPnl ?? latestClosedTrade?.actualPnl ?? 0) >= 0 ? 'text-cyan-300' : 'text-rose-300'}`}>{latestClosedTrade ? money(Number(latestClosedTrade.netPnl ?? latestClosedTrade.actualPnl) || 0, profile.currencySymbol) : money(0, profile.currencySymbol)}</p><p className="text-[10px] text-slate-500">{latestClosedTrade?.exitDate ? `Exit date: ${latestClosedTrade.exitDate}` : 'No closed trade yet'}</p></div>
+      <div className="rounded-2xl border border-emerald-300/20 bg-gradient-to-br from-[#102820] to-[#0b1421] p-4"><p className="text-xs text-slate-400">Actual Capital</p><p className="mt-1 text-xl font-black text-emerald-300">{money(actualCapitalToDate, profile.currencySymbol)}</p><p className="text-[10px] text-slate-500">Actual additions + realized net P&amp;L</p></div>
+      <div className="rounded-2xl border border-white/[0.09] bg-gradient-to-br from-[#111d2d] to-[#0b1421] p-4"><p className="text-xs text-slate-400">Extra Added</p><p className="mt-1 text-xl font-black text-white">{money(actualAdditionsToDate, profile.currencySymbol)}</p><p className="text-[10px] text-slate-500">Additions dated up to today</p></div>
+      <div className="rounded-2xl border border-white/[0.09] bg-gradient-to-br from-[#111d2d] to-[#0b1421] p-4"><p className="text-xs text-slate-400">Total Realized Trade P&amp;L</p><p className={`mt-1 text-xl font-black ${realizedPnlToDate >= 0 ? 'text-emerald-300' : 'text-rose-300'}`}>{money(realizedPnlToDate, profile.currencySymbol)}</p><p className="text-[10px] text-slate-500">Closed trades up to today</p></div>
     </div>
 
     <div className="max-h-[72vh] overflow-auto rounded-2xl border border-white/[0.09] bg-gradient-to-br from-[#111d2d] to-[#0b1421] shadow-xl">
