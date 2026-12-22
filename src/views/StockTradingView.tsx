@@ -731,6 +731,10 @@ export const StockTradingView: React.FC<StockTradingViewProps> = ({
                 const cmp = Number(t.currentMarketPrice) > 0 ? Number(t.currentMarketPrice) : t.entryPrice;
                 const currentValue = closed ? 0 : cmp * t.quantity;
                 const targetEarn = closed ? exit - t.entryPrice : 0;
+                const targetPrice = !closed && t.targetEarnings && t.quantity > 0
+                  ? t.entryPrice + t.targetEarnings / t.quantity
+                  : 0;
+                const targetReached = !closed && targetPrice > 0 && cmp >= targetPrice;
                 const grossPnl = closed ? (exit - t.entryPrice) * t.quantity : 0;
                 const openPnl = closed ? 0 : (cmp - t.entryPrice) * t.quantity;
                 const pnl = closed ? grossPnl : openPnl;
@@ -748,7 +752,11 @@ export const StockTradingView: React.FC<StockTradingViewProps> = ({
                     <td className="py-3 px-3 whitespace-nowrap text-slate-300">{closed ? (t.exitDate || '-') : '-'}</td>
                     <td className="py-3 px-3 text-right font-bold text-white">{closed ? '₹' + formatINR(exit) : '-'}</td>
                     <td className="py-3 px-3 text-right text-slate-400">{'₹' + formatINR(closed ? exit * t.quantity : cmp)}</td>
-                    <td className="py-3 px-3 text-right text-cyan-300">{closed ? '₹' + formatINR(targetEarn) : '₹' + formatINR(currentValue)}</td>
+                    <td className="py-3 px-3 text-right text-cyan-300">
+                      {closed ? '₹' + formatINR(targetEarn) : (
+                        <span>₹{formatINR(currentValue)}{targetPrice > 0 && <span className={targetReached ? 'ml-1 text-emerald-300 font-bold' : 'ml-1 text-slate-500'}> / Tgt ₹{formatINR(targetPrice)}{targetReached ? ' HIT' : ''}</span>}</span>
+                      )}
+                    </td>
                     <td className={`py-3 px-3 text-right font-bold ${pnl >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>{(closed || t.status === 'OPEN') ? (pnl >= 0 ? '+' : '-') + '₹' + formatINR(Math.abs(pnl)) : '-'}</td>
                     <td className="py-3 px-3 text-right font-black text-white">{closed ? '₹' + formatINR(totalPnl) : '-'}</td>
                     <td className={`py-3 px-3 text-right font-bold ${pct >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>{closed ? pct.toFixed(2) + '%' : '-'}</td>
