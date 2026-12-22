@@ -139,21 +139,32 @@ export const NiftyOptionsCsvScannerView:React.FC=()=>{
  },[analysisRows,appliedSpotPrice]);
  const tradeDecision=useMemo(()=>{
   const spot=number(appliedSpotPrice);
-  // Score OI direction from the full chain, including negative OI changes (unwinding).
-  const hasCompleteOiChange=hasFullSideCoverage(analysisRows,'oiChange');
-  const ceAdd=analysisRows.filter(r=>r.side==='CE').reduce((n,r)=>n+(r.oiChange||0),0);
-  const peAdd=analysisRows.filter(r=>r.side==='PE').reduce((n,r)=>n+(r.oiChange||0),0);
+  // Derive daily OI change from saved snapshots: match the same expiry + strike + side.
+  // Missing/new strikes are excluded rather than being treated as zero OI.
+  const previousOiSnapshot=activeExpirySnapshot?history
+   .filter(s=>s.expiry===activeExpirySnapshot.expiry&&s.date<activeExpirySnapshot.date)
+   .sort((a,b)=>b.date.localeCompare(a.date)||b.uploadedAt.localeCompare(a.uploadedAt))[0]:undefined;
+  const previousOiByKey=new Map(getAnalyzableOptionRows(previousOiSnapshot?.rows||[])
+   .filter(r=>r.oi!==undefined&&Number.isFinite(r.oi)&&r.oi>=0)
+   .map(r=>[r.strike+'|'+r.side,r.oi as number]));
+  const matchedOiRows=analysisRows.filter(r=>r.oi!==undefined&&Number.isFinite(r.oi)&&r.oi>=0&&previousOiByKey.has(r.strike+'|'+r.side));
+  const ceMatchedOi=matchedOiRows.filter(r=>r.side==='CE');
+  const peMatchedOi=matchedOiRows.filter(r=>r.side==='PE');
+  const ceAdd=ceMatchedOi.reduce((n,r)=>n+(r.oi as number)-(previousOiByKey.get(r.strike+'|CE') as number),0);
+  const peAdd=peMatchedOi.reduce((n,r)=>n+(r.oi as number)-(previousOiByKey.get(r.strike+'|PE') as number),0);
+  const hasComparableOi=!!previousOiSnapshot&&ceMatchedOi.length>0&&peMatchedOi.length>0;
   const oiThreshold=Math.max(1,Math.max(Math.abs(ceAdd),Math.abs(peAdd))*0.1);
   const reasons:string[]=[];const breakdown:{name:string;points:number;detail:string}[]=[];let score=0;
   if(spot===undefined||spot<=0||!analysisRows.length||analytics.pcr===undefined)return {label:'NO TRADE',tone:'text-amber-200',score:0,reasons:['Spot Price Apply करा आणि वैध CE/PE OI असलेली CSV निवडा.'],breakdown:[],trigger:'पुरेसा डेटा उपलब्ध नाही.'};
   if(analytics.pcr>=1.15){score+=2;breakdown.push({name:'PCR',points:2,detail:'Put OI तुलनेने मजबूत'});reasons.push('PCR 1.15 किंवा जास्त — Put OI तुलनेने मजबूत.');}
   else if(analytics.pcr<=0.85){score-=2;breakdown.push({name:'PCR',points:-2,detail:'Call OI तुलनेने मजबूत'});reasons.push('PCR 0.85 किंवा कमी — Call OI तुलनेने मजबूत.');}
   else {breakdown.push({name:'PCR',points:0,detail:'Neutral range'});reasons.push('PCR neutral range मध्ये आहे.');}
-  if(hasCompleteOiChange){
-   if(peAdd-ceAdd>oiThreshold){score+=1;breakdown.push({name:'OI Addition',points:1,detail:'PE net OI change जास्त'});reasons.push('संपूर्ण chain मध्ये PE net OI change, CE पेक्षा 10% पेक्षा जास्त आहे.');}
-   else if(ceAdd-peAdd>oiThreshold){score-=1;breakdown.push({name:'OI Addition',points:-1,detail:'CE net OI change जास्त'});reasons.push('संपूर्ण chain मध्ये CE net OI change, PE पेक्षा 10% पेक्षा जास्त आहे.');}
-   else {breakdown.push({name:'OI Addition',points:0,detail:'स्पष्ट फरक नाही'});reasons.push('संपूर्ण chain च्या CE/PE net OI change मध्ये स्पष्ट फरक नाही.');}
-  } else {breakdown.push({name:'OI Addition',points:0,detail:'डेटा अपुरा'});reasons.push('Change in OI data उपलब्ध नाही.');}
+  if(hasComparableOi){
+   const oiCoverageText=ceMatchedOi.length+' CE + '+peMatchedOi.length+' PE matched strikes; previous '+previousOiSnapshot!.date;
+   if(peAdd-ceAdd>oiThreshold){score+=1;breakdown.push({name:'OI Addition',points:1,detail:'PE net OI change जास्त · '+oiCoverageText});reasons.push('मागील '+previousOiSnapshot!.date+' च्या तुलनेत समान Strike वर PE net OI change, CE पेक्षा 10% पेक्षा जास्त आहे ('+oiCoverageText+').');}
+   else if(ceAdd-peAdd>oiThreshold){score-=1;breakdown.push({name:'OI Addition',points:-1,detail:'CE net OI change जास्त · '+oiCoverageText});reasons.push('मागील '+previousOiSnapshot!.date+' च्या तुलनेत समान Strike वर CE net OI change, PE पेक्षा 10% पेक्षा जास्त आहे ('+oiCoverageText+').');}
+   else {breakdown.push({name:'OI Addition',points:0,detail:'स्पष्ट फरक नाही · '+oiCoverageText});reasons.push('मागील '+previousOiSnapshot!.date+' शी तुलना: CE/PE net OI change मध्ये स्पष्ट फरक नाही ('+oiCoverageText+').');}
+  } else {breakdown.push({name:'OI Addition',points:0,detail:'मागील दिवसाशी तुलना उपलब्ध नाही'});reasons.push(previousOiSnapshot?'मागील CSV शी तुलना करण्यासाठी दोन्ही बाजूंना समान Strike + CE/PE चा वैध OI उपलब्ध नाही.':'याच expiry ची मागील trading-date CSV snapshot उपलब्ध नाही.');}
   if(analytics.volPcr!==undefined){if(analytics.volPcr>=1.1){score+=1;breakdown.push({name:'Volume PCR',points:1,detail:'Put-side volume जास्त'});reasons.push('Volume PCR 1.10 पेक्षा जास्त — Put-side volume जास्त.');}else if(analytics.volPcr<=0.9){score-=1;breakdown.push({name:'Volume PCR',points:-1,detail:'Call-side volume जास्त'});reasons.push('Volume PCR 0.90 पेक्षा कमी — Call-side volume जास्त.');}else {breakdown.push({name:'Volume PCR',points:0,detail:'Neutral range'});reasons.push('Volume PCR neutral range मध्ये आहे.');}}else breakdown.push({name:'Volume PCR',points:0,detail:'डेटा उपलब्ध नाही'});
   // Option premium direction, weighted by traded volume, across strikes within 500 points of Spot.
   const premiumScope=analysisRows.filter(r=>Math.abs(r.strike-spot)<=500);
@@ -170,7 +181,7 @@ export const NiftyOptionsCsvScannerView:React.FC=()=>{
   const supportText=analytics.support===undefined?'near support उपलब्ध नाही':`Near Support ${fmt(analytics.support)}`;const resistanceText=analytics.resistance===undefined?'near resistance उपलब्ध नाही':`Near Resistance ${fmt(analytics.resistance)}`;
   const trigger=score>=3?`${resistanceText} च्या वर EOD close आणि पुढील session confirmation मिळाल्यावरच bullish setup विचारात घ्या.`:score<=-3?`${supportText} च्या खाली EOD close आणि पुढील session confirmation मिळाल्यावरच bearish setup विचारात घ्या.`:`${supportText} आणि ${resistanceText} यांच्या दरम्यान स्पष्ट breakout/breakdown व OI confirmation येईपर्यंत trade टाळा.`;
   return {label,tone,score,reasons,breakdown,trigger};
- },[appliedSpotPrice,analysisRows,analytics]);
+ },[appliedSpotPrice,analysisRows,analytics,history,activeExpirySnapshot]);
  const levelWatch=useMemo(()=>{
   const supportRow=analytics.support===undefined?undefined:analysisRows.find(r=>r.side==='PE'&&r.strike===analytics.support);
   const resistanceRow=analytics.resistance===undefined?undefined:analysisRows.find(r=>r.side==='CE'&&r.strike===analytics.resistance);
