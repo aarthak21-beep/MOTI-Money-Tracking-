@@ -200,11 +200,17 @@ export const MotiTipsView: React.FC = () => {
       if (v.qty > 0) m.set(x.symbol,v); else m.delete(x.symbol);
     });
     return Array.from(m.entries()).filter(([,v]) => v.qty > 0).map(([symbol,v]) => {
-      const close = rows.find(r => r.symbol === symbol)?.close ?? v.cost/v.qty;
-      return { symbol, qty:v.qty, avg:v.cost/v.qty, close, value:close*v.qty, pnl:close*v.qty-v.cost };
+      const latest = rows.find(r => r.symbol === symbol);
+      const close = latest?.close ?? v.cost/v.qty;
+      return { symbol, qty:v.qty, avg:v.cost/v.qty, close, value:close*v.qty, pnl:close*v.qty-v.cost, hasLatestPrice: Boolean(latest), latestDate: latest?.date };
     });
   }, [ledger,rows]);
   const portfolioValue = holdings.reduce((s,x) => s + x.value,0);
+  const investedValue = holdings.reduce((s,x) => s + x.avg * x.qty,0);
+  const pricedHoldings = holdings.filter(x => x.hasLatestPrice);
+  const unrealizedPnl = pricedHoldings.reduce((s,x) => s + x.pnl,0);
+  const pricedInvestedValue = pricedHoldings.reduce((s,x) => s + x.avg * x.qty,0);
+  const unrealizedPnlPct = pricedInvestedValue > 0 ? unrealizedPnl / pricedInvestedValue * 100 : 0;
   const resetLedgerForm = () => {
     setEditingLedgerId(null); setKind('deposit'); setLedgerDate(new Date().toISOString().slice(0,10));
     setAmountInput(''); setSymbolInput(''); setQtyInput('1'); setPriceInput('');
@@ -294,6 +300,11 @@ export const MotiTipsView: React.FC = () => {
           <div className="rounded-lg bg-white/[0.04] p-3"><p className="text-xs text-slate-400">Portfolio Value</p><b className="text-white">{money(portfolioValue)}</b></div>
           <div className="rounded-lg bg-white/[0.04] p-3"><p className="text-xs text-slate-400">या आठवड्याचा Fund</p><b className="text-sky-200">{money(weeklyFund)}</b><p className="mt-1 text-[10px] text-slate-500">Buy: {money(weeklySpent)} · शिल्लक: {money(weeklyFundRemaining)}</p></div>
         </div>
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+          <div className="rounded-lg border border-white/10 bg-white/[0.03] p-3"><p className="text-xs text-slate-400">सध्याची गुंतवणूक (Cost)</p><b className="text-white">{money(investedValue)}</b></div>
+          <div className="rounded-lg border border-white/10 bg-white/[0.03] p-3"><p className="text-xs text-slate-400">Unrealized P&amp;L · उपलब्ध Close वर</p><b className={unrealizedPnl >= 0 ? 'text-emerald-300' : 'text-rose-300'}>{unrealizedPnl >= 0 ? '+' : ''}{money(unrealizedPnl)} ({unrealizedPnl >= 0 ? '+' : ''}{unrealizedPnlPct.toFixed(2)}%)</b><p className="mt-1 text-[10px] text-slate-500">{pricedHoldings.length}/{holdings.length} Holdings ला scanner price उपलब्ध</p></div>
+          <div className="rounded-lg border border-white/10 bg-white/[0.03] p-3"><p className="text-xs text-slate-400">Latest मूल्यांकन</p><b className="text-white">{money(portfolioValue)}</b><p className="mt-1 text-[10px] text-slate-500">ज्या शेअरचा नवीन Close नाही, त्यासाठी Avg Buy धरला आहे.</p></div>
+        </div>
         <div className="rounded-lg border border-white/10 p-3">
           <h3 className="mb-2 text-sm font-bold text-white">{editingLedgerId ? 'व्यवहार Edit करा' : 'नवीन व्यवहार'}</h3>
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
@@ -312,7 +323,7 @@ export const MotiTipsView: React.FC = () => {
           {holdings.length ? <div className="overflow-x-auto"><table className="w-full min-w-[680px] text-left text-xs"><thead className="text-slate-400"><tr><th className="p-2">शेअर</th><th className="p-2">Qty</th><th className="p-2">Avg Buy</th><th className="p-2">Latest Close</th><th className="p-2">+15% Target</th><th className="p-2">+20% Target</th><th className="p-2">Value</th><th className="p-2">P/L</th><th className="p-2">Action</th></tr></thead><tbody>{holdings.map(h => <tr key={h.symbol} className="border-t border-white/[0.06]"><td className="p-2 font-bold text-white">{h.symbol}</td><td className="p-2">{h.qty}</td><td className="p-2">{money(h.avg)}</td><td className="p-2">{money(h.close)}</td><td className="p-2">{money(h.avg * 1.15)}</td><td className="p-2">{money(h.avg * 1.20)}</td><td className="p-2">{money(h.value)}</td><td className={"p-2 font-bold " + (h.pnl >= 0 ? "text-emerald-300" : "text-rose-300")}>{money(h.pnl)}</td><td className="p-2"><button onClick={() => { setKind("sell"); setSymbolInput(h.symbol); setQtyInput(String(h.qty)); setPriceInput(String(h.close)); setShowWallet(true); setLedgerMsg("पूर्ण विक्रीसाठी प्रत्यक्ष Sell Price तपासा आणि नोंद सेव्ह करा."); }} className="rounded-md border border-rose-300/25 px-2 py-1 text-rose-200">Full Exit</button></td></tr>)}</tbody></table></div> : <p className="text-xs text-slate-400">खरेदी नोंदवल्यावर Holdings दिसतील.</p>}
         </div>
         <div><h3 className="mb-2 text-sm font-bold text-white">Transaction History</h3>
-          {ledger.length ? [...ledger].sort((a,b) => b.date.localeCompare(a.date)).map(x => <div key={x.id} className="flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.06] py-2 text-xs"><span className="text-slate-300">{x.date} · {x.type === 'deposit' ? 'जमा' : x.type === 'buy' ? 'खरेदी' : 'विक्री'} {x.symbol || ''} {x.qty ? '× ' + x.qty : ''}</span><div className="flex items-center gap-3"><b className="text-white">{money(x.amount)}</b><button type="button" onClick={() => startEditLedger(x)} className="rounded-md border border-sky-300/25 px-2 py-1 font-semibold text-sky-200 hover:bg-sky-300/10">Edit</button></div></div>) : <p className="text-xs text-slate-400">अजून नोंदी नाहीत.</p>}
+          {ledger.length ? [...ledger].sort((a,b) => b.date.localeCompare(a.date)).map(x => <div key={x.id} className="flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.06] py-2 text-xs"><span className="text-slate-300">{x.date} · {x.type === 'deposit' ? 'जमा' : x.type === 'buy' ? 'खरेदी' : 'विक्री'} {x.symbol || ''} {x.qty ? '× ' + x.qty : ''}{x.price !== undefined ? ' @ ' + money(x.price) : ''}</span><div className="flex items-center gap-3"><b className="text-white">{money(x.amount)}</b><button type="button" onClick={() => startEditLedger(x)} className="rounded-md border border-sky-300/25 px-2 py-1 font-semibold text-sky-200 hover:bg-sky-300/10">Edit</button></div></div>) : <p className="text-xs text-slate-400">अजून नोंदी नाहीत.</p>}
         </div>
         <p className="text-[10px] leading-4 text-slate-500">ही Real Buy/Sell नोंदवही आहे. Broker App मध्ये केलेले व्यवहार येथे manually नोंदवा; MOTI मधून थेट ऑर्डर execute होत नाही. Latest Close हा उपलब्ध scanner data आहे, live quote नाही. Brokerage/taxes समाविष्ट नाहीत. डेटा सध्या या browser/device मध्ये localStorage मध्ये सेव्ह होतो; cloud sync नाही. आधीचा Scanner/D1 डेटा बदललेला नाही.</p>
       </div>}
