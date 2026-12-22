@@ -193,8 +193,9 @@ export const MotiTipsView: React.FC = () => {
 
 
 
-  const paperWeekStart = (() => { const d = new Date(); d.setHours(0,0,0,0); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return d.toISOString().slice(0,10); })();
-  const paperWeeklySpent = paperHistory.filter(x => x.type === 'buy' && x.date.slice(0,10) >= paperWeekStart).reduce((sum, x) => sum + x.amount, 0);
+  const localDateKey = (d: Date) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
+  const paperWeekStart = (() => { const d = new Date(); d.setHours(0,0,0,0); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return localDateKey(d); })();
+  const paperWeeklySpent = paperHistory.filter(x => x.type === 'buy' && localDateKey(new Date(x.date)) >= paperWeekStart).reduce((sum, x) => sum + x.amount, 0);
   const paperWeeklyRemaining = Math.max(0, 200 - paperWeeklySpent);
   const paperHoldingsView = paperHoldings.map(holding => {
     const current = rows.find(row => row.symbol === holding.symbol)?.close;
@@ -423,11 +424,12 @@ export const MotiTipsView: React.FC = () => {
       {loading ? <div className="p-8 text-center text-sm text-slate-400">Swing आणि Smart Money डेटा वाचत आहे...</div> :
         visible.length === 0 ? <div className="p-8 text-center text-sm text-slate-400">या फिल्टरमध्ये शेअर्स सापडले नाहीत.</div> :
         <div className="overflow-x-auto"><table className="w-full min-w-[850px] text-left text-xs">
-          <thead className="bg-white/[0.03] text-slate-400"><tr><th className="px-3 py-3">★</th><th className="px-3 py-3">शेअर / Close</th><th className="px-3 py-3">Wallet</th><th className="px-3 py-3">तारीख</th><th className="px-3 py-3">Score / Status</th><th className="px-3 py-3">Breakout</th><th className="px-3 py-3">Volume alert</th><th className="px-3 py-3">Retest / Alert</th><th className="px-3 py-3">Sources</th><th className="px-3 py-3">Delete</th></tr></thead>
+          <thead className="bg-white/[0.03] text-slate-400"><tr><th className="px-3 py-3">★</th><th className="px-3 py-3">शेअर / Close</th><th className="px-3 py-3">Wallet</th><th className="px-3 py-3">Paper</th><th className="px-3 py-3">तारीख</th><th className="px-3 py-3">Score / Status</th><th className="px-3 py-3">Breakout</th><th className="px-3 py-3">Volume alert</th><th className="px-3 py-3">Retest / Alert</th><th className="px-3 py-3">Sources</th><th className="px-3 py-3">Delete</th></tr></thead>
           <tbody>{visible.map(row => <tr key={row.symbol} className="border-t border-white/[0.06]">
             <td className="px-3 py-3"><button onClick={() => toggleWatch(row.symbol)} aria-label={watchlist.includes(row.symbol) ? 'Remove from watchlist' : 'Add to watchlist'} className={watchlist.includes(row.symbol) ? 'text-amber-300' : 'text-slate-500'}><Star className="h-4 w-4" fill={watchlist.includes(row.symbol) ? 'currentColor' : 'none'} /></button></td>
             <td className="px-3 py-3"><div className="font-bold text-white">{row.symbol}</div><div className="font-semibold text-emerald-300">{money(row.close)}</div></td>
             <td className="px-3 py-3">{wallet.some(item => item.symbol === row.symbol) ? <span className="font-bold text-emerald-300">In Wallet ✓</span> : <button onClick={() => { setKind('buy'); setSymbolInput(row.symbol); setPriceInput(String(row.close)); setLedgerMsg('Buy entry तयार आहे. प्रत्यक्ष खरेदी केल्यानंतर Quantity भरून नोंद सेव्ह कर.'); setShowWallet(true); }} className="rounded-md border border-emerald-300/30 px-2 py-1 font-semibold text-emerald-200">Buy Entry</button>}</td>
+            <td className="px-3 py-3"><button onClick={() => preparePaperBuy(row)} disabled={paperWeeklyRemaining < row.close && !paperHoldings.some(item => item.symbol === row.symbol)} className="rounded-md border border-sky-300/30 px-2 py-1 font-semibold text-sky-200 disabled:opacity-40">Paper Buy</button></td>
             <td className="px-3 py-3 text-slate-300">{dateLabel(row.date)}</td>
             <td className="px-3 py-3"><span className={row.qualityScore >= 70 ? 'font-black text-emerald-300' : row.qualityScore >= 40 ? 'font-bold text-amber-200' : 'text-slate-300'}>{row.qualityScore}/100</span><div className="mt-1 text-[10px] font-bold text-slate-400">{getHoldLabel(row)}</div></td>
             <td className="px-3 py-3 text-slate-300">{(['10D','20D','30D'] as const).map((label, i) => { const ok = [row.breakout10,row.breakout20,row.breakout30][i]; return <div key={label} className={ok ? 'font-bold text-emerald-300' : 'text-slate-500'}>{label} {ok ? '✓' : '—'}</div>; })}</td>
