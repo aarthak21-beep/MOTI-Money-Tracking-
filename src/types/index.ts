@@ -60,6 +60,7 @@ export interface StockTrade {
   currentMarketPrice?: number; // for open position unrealized P&L
   notes?: string;
   strategy?: string;
+  sector?: string;
   entryReason?: string;
   exitNotes?: string;
   screenshots?: Array<{ name: string; dataUrl: string }>;
