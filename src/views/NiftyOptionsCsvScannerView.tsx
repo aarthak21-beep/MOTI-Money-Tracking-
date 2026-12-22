@@ -169,7 +169,8 @@ export const NiftyOptionsCsvScannerView:React.FC=()=>{
   const nearPe=spot===undefined?[]:pe.filter(r=>r.strike<spot&&r.strike>=spot-500),nearCe=spot===undefined?[]:ce.filter(r=>r.strike>spot&&r.strike<=spot+500);
   const nearSupport=maxBy(nearPe,'oi'),nearResistance=maxBy(nearCe,'oi');
   const volumeRows=analysisRows.filter(r=>r.volume!==undefined&&Number.isFinite(r.volume)&&r.volume>=0);const volumeCe=volumeRows.filter(r=>r.side==='CE'),volumePe=volumeRows.filter(r=>r.side==='PE');const volumeCeTotal=volumeCe.reduce((n,r)=>n+(r.volume||0),0),volumePeTotal=volumePe.reduce((n,r)=>n+(r.volume||0),0);const volPcr=volumeCe.length>0&&volumePe.length>0&&volumeCeTotal>0&&volumePeTotal>0?volumePeTotal/volumeCeTotal:undefined;
-  return {painByStrike,ceLevels:topLevels(nearCe,'oi'),peLevels:topLevels(nearPe,'oi'),ceAddLevels:topLevels(ce,'oiChange'),peAddLevels:topLevels(pe,'oiChange'),ceOi:sum(ce,'oi'),peOi:sum(pe,'oi'),ceVol:volumeCeTotal,peVol:volumePeTotal,pcr:sum(ce,'oi')?sum(pe,'oi')/sum(ce,'oi'):undefined,volPcr,callOi:maxBy(ce,'oi'),putOi:maxBy(pe,'oi'),callAdd:maxBy(ce,'oiChange'),putAdd:maxBy(pe,'oiChange'),maxPain:pain?.strike,atm,support:nearSupport?.strike,resistance:nearResistance?.strike,majorSupport:maxBy(pe,'oi')?.strike,majorResistance:maxBy(ce,'oi')?.strike};
+  const oiCoverageComplete=hasCompleteOiCoverage(analysisRows)&&ce.length>0&&pe.length>0;const pcr=oiCoverageComplete&&sum(ce,'oi')>0?sum(pe,'oi')/sum(ce,'oi'):undefined;
+  return {painByStrike,ceLevels:topLevels(nearCe,'oi'),peLevels:topLevels(nearPe,'oi'),ceAddLevels:topLevels(ce,'oiChange'),peAddLevels:topLevels(pe,'oiChange'),ceOi:sum(ce,'oi'),peOi:sum(pe,'oi'),ceVol:volumeCeTotal,peVol:volumePeTotal,pcr,oiCoverageComplete,oiCoverageText:analysisRows.filter(r=>r.oi!==undefined&&Number.isFinite(r.oi)&&r.oi>=0).length+'/'+analysisRows.length+' rows',volPcr,callOi:maxBy(ce,'oi'),putOi:maxBy(pe,'oi'),callAdd:maxBy(ce,'oiChange'),putAdd:maxBy(pe,'oiChange'),maxPain:pain?.strike,atm,support:nearSupport?.strike,resistance:nearResistance?.strike,majorSupport:maxBy(pe,'oi')?.strike,majorResistance:maxBy(ce,'oi')?.strike};
  },[analysisRows,appliedSpotPrice]);
  const tradeDecision=useMemo(()=>{
   const spot=number(appliedSpotPrice);
@@ -189,8 +190,9 @@ export const NiftyOptionsCsvScannerView:React.FC=()=>{
   const hasComparableOi=!!previousOiSnapshot&&ceMatchedOi.length>0&&peMatchedOi.length>0;
   const oiThreshold=Math.max(1,Math.max(Math.abs(ceAdd),Math.abs(peAdd))*0.1);
   const reasons:string[]=[];const breakdown:{name:string;points:number;detail:string}[]=[];let score=0;
-  if(spot===undefined||spot<=0||!analysisRows.length||analytics.pcr===undefined)return {label:'NO TRADE',tone:'text-amber-200',score:0,reasons:['Spot Price Apply करा आणि वैध CE/PE OI असलेली CSV निवडा.'],breakdown:[],trigger:'पुरेसा डेटा उपलब्ध नाही.'};
-  if(analytics.pcr>=1.15){score+=2;breakdown.push({name:'PCR',points:2,detail:'Put OI तुलनेने मजबूत'});reasons.push('PCR 1.15 किंवा जास्त — Put OI तुलनेने मजबूत.');}
+  if(spot===undefined||spot<=0||!analysisRows.length)return {label:'NO TRADE',tone:'text-amber-200',score:0,reasons:['Spot Price Apply करा आणि वैध CE/PE CSV निवडा.'],breakdown:[],trigger:'पुरेसा डेटा उपलब्ध नाही.'};
+  if(analytics.pcr===undefined){breakdown.push({name:'PCR',points:0,detail:'OI coverage अपूर्ण · '+analytics.oiCoverageText});reasons.push('संपूर्ण CE/PE chain मध्ये OI उपलब्ध नसल्यामुळे PCR score वगळला आहे; missing OI ला zero मानलेले नाही.');}
+  else if(analytics.pcr>=1.15){score+=2;breakdown.push({name:'PCR',points:2,detail:'Put OI तुलनेने मजबूत'});reasons.push('PCR 1.15 किंवा जास्त — Put OI तुलनेने मजबूत.');}
   else if(analytics.pcr<=0.85){score-=2;breakdown.push({name:'PCR',points:-2,detail:'Call OI तुलनेने मजबूत'});reasons.push('PCR 0.85 किंवा कमी — Call OI तुलनेने मजबूत.');}
   else {breakdown.push({name:'PCR',points:0,detail:'Neutral range'});reasons.push('PCR neutral range मध्ये आहे.');}
   if(hasComparableOi){
