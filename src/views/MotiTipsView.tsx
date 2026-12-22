@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Activity, RefreshCw, Search, Info, Star, Bell, BarChart3, Trash2 } from 'lucide-react';
-import { loadScannerData, deleteScannerSymbol } from '../services/cloudScannerStorage';
+import { loadScannerData, loadNseIndustryMap, deleteScannerSymbol } from '../services/cloudScannerStorage';
 
 type Source = 'Swing' | 'Smart Money';
 type Row = {
@@ -62,8 +62,16 @@ export const MotiTipsView: React.FC = () => {
       loadScannerData<unknown[]>('swing'), loadScannerData<unknown[]>('smart-money')
     ]);
     const names: Source[] = ['Swing', 'Smart Money'];
-    setErrors(results.flatMap((result, index) => result.status === 'rejected'
-      ? [names[index] + ': ' + (result.reason instanceof Error ? result.reason.message : String(result.reason))] : []));
+    const refreshErrors = results.flatMap((result, index) => result.status === 'rejected'
+      ? [names[index] + ': ' + (result.reason instanceof Error ? result.reason.message : String(result.reason))] : []);
+    let officialIndustryBySymbol: Record<string, string> = {};
+    try {
+      const classification = await loadNseIndustryMap();
+      officialIndustryBySymbol = classification.sectorBySymbol || {};
+    } catch (error) {
+      refreshErrors.push('NSE Industry classification: ' + (error instanceof Error ? error.message : String(error)));
+    }
+    setErrors(refreshErrors);
     const merged = new Map<string, Row>();
     results.forEach((result, index) => {
       if (result.status !== 'fulfilled' || !Array.isArray(result.value)) return;
@@ -83,7 +91,7 @@ export const MotiTipsView: React.FC = () => {
           breakout10: false, breakout20: false, breakout30: false, historyCount: 0,
           retest: false, qualityScore: 0,
           volume: num(item.volume) ?? old?.volume,
-          sector: String(item.sector || item.industry || old?.sector || '').trim() || undefined,
+          sector: String(item.sector || item.industry || officialIndustryBySymbol[symbol] || old?.sector || '').trim() || undefined,
           sources: Array.from(new Set([...(old?.sources || []), source]))
         });
       });
@@ -258,7 +266,7 @@ export const MotiTipsView: React.FC = () => {
     <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
       <div className="rounded-xl border border-white/10 bg-[#0b1421] p-3"><p className="text-xs text-slate-400">₹१२०–₹२५० शेअर्स</p><p className="mt-1 text-2xl font-black text-white">{visible.length}</p></div>
       <div className="rounded-xl border border-white/10 bg-[#0b1421] p-3"><p className="text-xs text-slate-400">Watchlist</p><p className="mt-1 text-2xl font-black text-white">{watchlist.length}</p></div>
-      <div className="rounded-xl border border-white/10 bg-[#0b1421] p-3"><p className="text-xs text-slate-400">Sector data</p><p className="mt-1 text-lg font-black text-white">{sectorStats.length ? sectorStats.length + ' sectors' : 'Unavailable'}</p></div>
+      <div className="rounded-xl border border-white/10 bg-[#0b1421] p-3"><p className="text-xs text-slate-400">NSE Industry data</p><p className="mt-1 text-lg font-black text-white">{sectorStats.length ? sectorStats.length + ' sectors' : 'Unavailable'}</p></div>
       <div className="rounded-xl border border-white/10 bg-[#0b1421] p-3"><p className="text-xs text-slate-400">शेवटचे वाचन</p><p className="mt-1 text-sm font-bold text-white">{updated || '—'}</p></div>
     </div>
 
@@ -345,8 +353,8 @@ export const MotiTipsView: React.FC = () => {
         <div className="grid grid-cols-3 gap-2 text-center"><div><p className="text-lg font-black text-white">{backtest.signals}</p><p className="text-[11px] text-slate-400">10D signals</p></div><div><p className="text-lg font-black text-emerald-300">{backtest.signals ? ((backtest.wins / backtest.signals) * 100).toFixed(1) + '%' : '—'}</p><p className="text-[11px] text-slate-400">5-session win rate</p></div><div><p className="text-lg font-black text-white">{backtest.signals ? (backtest.avgReturn > 0 ? '+' : '') + backtest.avgReturn.toFixed(2) + '%' : '—'}</p><p className="text-[11px] text-slate-400">Avg. 5-session return</p></div></div><p className="mt-2 text-[11px] leading-5 text-slate-500">मागील 10 sessions च्या highest high पेक्षा close वर गेलेला signal; पुढील 5 उपलब्ध sessions नंतरचा close-to-close return. Costs/slippage वजा नाहीत; overlapping signals असू शकतात. पुरेसा history नसेल तर संख्या कमी/शून्य दिसेल.</p>
       </section>
       <section className="rounded-xl border border-white/10 bg-[#0b1421] p-4">
-        <h3 className="mb-2 text-sm font-bold text-white">Sector Strength</h3>
-        {sectorStats.length ? <div className="space-y-2">{sectorStats.slice(0,8).map(item => <div key={item.sector} className="flex justify-between gap-3 text-xs"><span className="text-slate-300">{item.sector}</span><span className="text-emerald-300">{(item.score / item.count).toFixed(0)} avg score · {item.breakouts}/{item.count} breakouts</span></div>)}</div> : <p className="text-xs leading-5 text-slate-400">Swing / Smart Money source rows मध्ये sector किंवा industry field उपलब्ध नाही. त्यामुळे sector ranking दाखवलेली नाही; चुकीचा sector अंदाजाने जोडलेला नाही.</p>}
+        <h3 className="mb-2 text-sm font-bold text-white">Sector / Industry Strength</h3>
+        {sectorStats.length ? <div className="space-y-2">{sectorStats.slice(0,8).map(item => <div key={item.sector} className="flex justify-between gap-3 text-xs"><span className="text-slate-300">{item.sector}</span><span className="text-emerald-300">{(item.score / item.count).toFixed(0)} avg score · {item.breakouts}/{item.count} breakouts</span></div>)}</div> : <p className="text-xs leading-5 text-slate-400">NSE च्या अधिकृत index constituent CSV मधील Industry classification वापरली जाते. संबंधित NSE index lists मध्ये नसलेले शेअर्स unclassified राहतील; अंदाजाने classification जोडलेली नाही.</p>}
       </section>
     </div>
   </div>;
