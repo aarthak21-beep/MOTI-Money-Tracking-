@@ -5,24 +5,37 @@ type Candle = { date: string; open: number; high: number; low: number; close: nu
 type Finding = { name: string; kind: 'Bullish' | 'Bearish' | 'Neutral'; detail: string };
 
 const detectCandles = (a: Candle[]): Finding[] => {
-  if (a.length < 2) return [];
-  const c = a[a.length - 1], p = a[a.length - 2];
-  const range = Math.max(0, c.high - c.low), body = Math.abs(c.close - c.open);
-  if (!range) return [];
-  const upper = c.high - Math.max(c.open, c.close), lower = Math.min(c.open, c.close) - c.low;
   const out: Finding[] = [];
-  if (body / range <= 0.1) out.push({ name: 'Doji', kind: 'Neutral', detail: 'Open आणि close जवळपास समान — indecision.' });
-  else if (body / range <= 0.3 && upper >= body && lower >= body) out.push({ name: 'Spinning Top', kind: 'Neutral', detail: 'लहान body आणि दोन्ही बाजूंना wicks.' });
-  if (body > 0 && lower >= body * 2 && upper <= body * 0.6 && c.close >= c.open) out.push({ name: 'Hammer', kind: 'Bullish', detail: 'लांब lower wick; downtrend context आवश्यक.' });
-  if (body > 0 && upper >= body * 2 && lower <= body * 0.6 && c.close <= c.open) out.push({ name: 'Shooting Star', kind: 'Bearish', detail: 'लांब upper wick; uptrend context आवश्यक.' });
-  if (p.close < p.open && c.close > c.open && c.open <= p.close && c.close >= p.open) out.push({ name: 'Bullish Engulfing', kind: 'Bullish', detail: 'नवीन bullish body ने मागील bearish body व्यापली.' });
-  if (p.close > p.open && c.close < c.open && c.open >= p.close && c.close <= p.open) out.push({ name: 'Bearish Engulfing', kind: 'Bearish', detail: 'नवीन bearish body ने मागील bullish body व्यापली.' });
-  if (a.length >= 3) {
-    const q = a[a.length - 3];
-    if (q.close < q.open && body > Math.abs(q.close-q.open)*0.8 && c.close > (q.open+q.close)/2 && c.close > c.open && p.close < p.open) out.push({ name: 'Morning Star (approx.)', kind: 'Bullish', detail: 'तीन-candle reversal रचना; gap-based textbook confirmation नाही.' });
-    if (q.close > q.open && body > Math.abs(q.close-q.open)*0.8 && c.close < (q.open+q.close)/2 && c.close < c.open && p.close > p.open) out.push({ name: 'Evening Star (approx.)', kind: 'Bearish', detail: 'तीन-candle reversal रचना; gap-based textbook confirmation नाही.' });
-  }
-  return out;
+  // Scan every available candle for single-candle patterns, not only the latest one.
+  a.forEach((c, i) => {
+    const range = Math.max(0, c.high - c.low), body = Math.abs(c.close - c.open);
+    if (!range) return;
+    const upper = c.high - Math.max(c.open, c.close), lower = Math.min(c.open, c.close) - c.low;
+    const add = (name: string, kind: Finding['kind'], detail: string) => {
+      out.push({ name: `${name} · ${c.date}`, kind, detail });
+    };
+    if (body / range <= 0.1) add('Doji', 'Neutral', 'Open आणि close जवळपास समान — indecision; पुढील candle confirmation आवश्यक.');
+    else if (body / range <= 0.3 && upper >= body && lower >= body) add('Spinning Top', 'Neutral', 'लहान body आणि दोन्ही बाजूंना wicks — indecision.');
+    if (body > 0 && lower >= body * 2 && upper <= body * 0.6 && c.close >= c.open)
+      add('Hammer', 'Bullish', 'लांब lower wick; downtrend context आणि पुढील bullish confirmation आवश्यक.');
+    if (body > 0 && upper >= body * 2 && lower <= body * 0.6 && c.close <= c.open)
+      add('Shooting Star', 'Bearish', 'लांब upper wick; uptrend context आणि पुढील bearish confirmation आवश्यक.');
+    const p = a[i - 1];
+    if (p) {
+      if (p.close < p.open && c.close > c.open && c.open <= p.close && c.close >= p.open)
+        add('Bullish Engulfing', 'Bullish', 'नवीन bullish body ने मागील bearish body व्यापली.');
+      if (p.close > p.open && c.close < c.open && c.open >= p.close && c.close <= p.open)
+        add('Bearish Engulfing', 'Bearish', 'नवीन bearish body ने मागील bullish body व्यापली.');
+    }
+    const q = a[i - 2];
+    if (p && q) {
+      if (q.close < q.open && body > Math.abs(q.close-q.open)*0.8 && c.close > (q.open+q.close)/2 && c.close > c.open && p.close < p.open)
+        add('Morning Star (approx.)', 'Bullish', 'तीन-candle reversal रचना; gap-based textbook confirmation नाही.');
+      if (q.close > q.open && body > Math.abs(q.close-q.open)*0.8 && c.close < (q.open+q.close)/2 && c.close < c.open && p.close > p.open)
+        add('Evening Star (approx.)', 'Bearish', 'तीन-candle reversal रचना; gap-based textbook confirmation नाही.');
+    }
+  });
+  return out.slice(-24);
 };
 
 const detectFormations = (a: Candle[]): Finding[] => {
