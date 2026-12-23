@@ -191,10 +191,10 @@ export const NiftyOptionsCsvScannerView:React.FC=()=>{
   const oiThreshold=Math.max(1,Math.max(Math.abs(ceAdd),Math.abs(peAdd))*0.1);
   const reasons:string[]=[];const breakdown:{name:string;points:number;detail:string}[]=[];let score=0;
   if(spot===undefined||spot<=0||!analysisRows.length)return {label:'NO TRADE',tone:'text-amber-200',score:0,reasons:['Spot Price Apply करा आणि वैध CE/PE CSV निवडा.'],breakdown:[],trigger:'पुरेसा डेटा उपलब्ध नाही.'};
-  if(!analytics.oiCoverageComplete||analytics.pcr===undefined){breakdown.push({name:'PCR',points:0,detail:'OI coverage अपूर्ण · '+analytics.oiCoverageText});reasons.push('संपूर्ण CE/PE chain मध्ये OI coverage अपूर्ण असल्यामुळे PCR score वगळला आहे; PCR display मध्ये उपलब्ध वैध OI ची बेरीज दाखवली आहे, missing OI ला zero मानलेले नाही.');}
-  else if(analytics.pcr>=1.15){score+=2;breakdown.push({name:'PCR',points:2,detail:'Put OI तुलनेने मजबूत'});reasons.push('PCR 1.15 किंवा जास्त — Put OI तुलनेने मजबूत.');}
-  else if(analytics.pcr<=0.85){score-=2;breakdown.push({name:'PCR',points:-2,detail:'Call OI तुलनेने मजबूत'});reasons.push('PCR 0.85 किंवा कमी — Call OI तुलनेने मजबूत.');}
-  else {breakdown.push({name:'PCR',points:0,detail:'Neutral range'});reasons.push('PCR neutral range मध्ये आहे.');}
+  if(analytics.pcr===undefined){breakdown.push({name:'PCR',points:0,detail:'दोन्ही बाजूंचा वैध OI उपलब्ध नाही'});reasons.push('PCR score वगळला आहे: वैध CE आणि PE OI दोन्ही बाजूंना उपलब्ध नाहीत किंवा Total CE OI शून्य आहे.');}
+  else if(analytics.pcr>=1.15){score+=2;breakdown.push({name:'PCR',points:2,detail:'Put OI तुलनेने मजबूत · '+analytics.oiCoverageText});reasons.push('PCR '+analytics.pcr.toFixed(2)+' (PE OI ÷ CE OI) 1.15 किंवा जास्त — Put OI तुलनेने मजबूत; +2 गुण.');}
+  else if(analytics.pcr<=0.85){score-=2;breakdown.push({name:'PCR',points:-2,detail:'Call OI तुलनेने मजबूत · '+analytics.oiCoverageText});reasons.push('PCR '+analytics.pcr.toFixed(2)+' (PE OI ÷ CE OI) 0.85 किंवा कमी — Call OI तुलनेने मजबूत; −2 गुण.');}
+  else {breakdown.push({name:'PCR',points:0,detail:'Neutral range · '+analytics.oiCoverageText});reasons.push('PCR '+analytics.pcr.toFixed(2)+' neutral range (0.85 ते 1.15) मध्ये आहे; 0 गुण.');}
   if(hasComparableOi){
    const oiCoverageText=ceMatchedOi.length+' CE + '+peMatchedOi.length+' PE matched strikes; previous '+previousOiSnapshot!.date;
    if(peAdd-ceAdd>oiThreshold){score+=1;breakdown.push({name:'OI Addition',points:1,detail:'PE net OI change जास्त · '+oiCoverageText});reasons.push('मागील '+previousOiSnapshot!.date+' च्या तुलनेत समान Strike वर PE net OI change, CE पेक्षा 10% पेक्षा जास्त आहे ('+oiCoverageText+').');}
