@@ -174,42 +174,34 @@ export const NiftyOptionsCsvScannerView:React.FC=()=>{
  },[analysisRows,appliedSpotPrice]);
  const tradeDecision=useMemo(()=>{
   const spot=number(appliedSpotPrice);
-  // Derive daily OI change from saved snapshots: match the same expiry + strike + side.
-  // Missing/new strikes are excluded rather than being treated as zero OI.
-  const previousOiSnapshot=activeExpirySnapshot?history
-   .filter(s=>s.expiry===activeExpirySnapshot.expiry&&s.date<activeExpirySnapshot.date)
-   .sort((a,b)=>b.date.localeCompare(a.date)||b.uploadedAt.localeCompare(a.uploadedAt))[0]:undefined;
-  const previousOiByKey=new Map(getAnalyzableOptionRows(previousOiSnapshot?.rows||[])
-   .filter(r=>r.oi!==undefined&&Number.isFinite(r.oi)&&r.oi>=0)
-   .map(r=>[r.strike+'|'+r.side,r.oi as number]));
-  const matchedOiRows=analysisRows.filter(r=>r.oi!==undefined&&Number.isFinite(r.oi)&&r.oi>=0&&previousOiByKey.has(r.strike+'|'+r.side));
-  const ceMatchedOi=matchedOiRows.filter(r=>r.side==='CE');
-  const peMatchedOi=matchedOiRows.filter(r=>r.side==='PE');
-  const ceAdd=ceMatchedOi.reduce((n,r)=>n+(r.oi as number)-(previousOiByKey.get(r.strike+'|CE') as number),0);
-  const peAdd=peMatchedOi.reduce((n,r)=>n+(r.oi as number)-(previousOiByKey.get(r.strike+'|PE') as number),0);
-  const hasComparableOi=!!previousOiSnapshot&&ceMatchedOi.length>0&&peMatchedOi.length>0;
-  const oiThreshold=Math.max(1,Math.max(Math.abs(ceAdd),Math.abs(peAdd))*0.1);
+  // Use the NSE CSV's own Change in OI values for this EOD session.
+  // Missing values are never treated as zero; score only when both sides have complete coverage.
   const reasons:string[]=[];const breakdown:{name:string;points:number;detail:string}[]=[];let score=0;
   if(spot===undefined||spot<=0||!analysisRows.length)return {label:'NO TRADE',tone:'text-amber-200',score:0,reasons:['Spot Price Apply करा आणि वैध CE/PE CSV निवडा.'],breakdown:[],trigger:'पुरेसा डेटा उपलब्ध नाही.'};
   if(analytics.pcr===undefined){breakdown.push({name:'PCR',points:0,detail:'दोन्ही बाजूंचा वैध OI उपलब्ध नाही'});reasons.push('PCR score वगळला आहे: वैध CE आणि PE OI दोन्ही बाजूंना उपलब्ध नाहीत किंवा Total CE OI शून्य आहे.');}
   else if(analytics.pcr>=1.15){score+=2;breakdown.push({name:'PCR',points:2,detail:'Put OI तुलनेने मजबूत · '+analytics.oiCoverageText});reasons.push('PCR '+analytics.pcr.toFixed(2)+' (PE OI ÷ CE OI) 1.15 किंवा जास्त — Put OI तुलनेने मजबूत; +2 गुण.');}
   else if(analytics.pcr<=0.85){score-=2;breakdown.push({name:'PCR',points:-2,detail:'Call OI तुलनेने मजबूत · '+analytics.oiCoverageText});reasons.push('PCR '+analytics.pcr.toFixed(2)+' (PE OI ÷ CE OI) 0.85 किंवा कमी — Call OI तुलनेने मजबूत; −2 गुण.');}
   else {breakdown.push({name:'PCR',points:0,detail:'Neutral range · '+analytics.oiCoverageText});reasons.push('PCR '+analytics.pcr.toFixed(2)+' neutral range (0.85 ते 1.15) मध्ये आहे; 0 गुण.');}
-  if(hasComparableOi){
-   const oiCoverageText=ceMatchedOi.length+' CE + '+peMatchedOi.length+' PE matched strikes; previous '+previousOiSnapshot!.date;
-   if(peAdd-ceAdd>oiThreshold){score+=1;breakdown.push({name:'OI Addition',points:1,detail:'PE net OI change जास्त · '+oiCoverageText});reasons.push('मागील '+previousOiSnapshot!.date+' च्या तुलनेत समान Strike वर PE net OI change, CE पेक्षा 10% पेक्षा जास्त आहे ('+oiCoverageText+').');}
-   else if(ceAdd-peAdd>oiThreshold){score-=1;breakdown.push({name:'OI Addition',points:-1,detail:'CE net OI change जास्त · '+oiCoverageText});reasons.push('मागील '+previousOiSnapshot!.date+' च्या तुलनेत समान Strike वर CE net OI change, PE पेक्षा 10% पेक्षा जास्त आहे ('+oiCoverageText+').');}
-   else {breakdown.push({name:'OI Addition',points:0,detail:'स्पष्ट फरक नाही · '+oiCoverageText});reasons.push('मागील '+previousOiSnapshot!.date+' शी तुलना: CE/PE net OI change मध्ये स्पष्ट फरक नाही ('+oiCoverageText+').');}
-  } else {breakdown.push({name:'OI Addition',points:0,detail:'मागील दिवसाशी तुलना उपलब्ध नाही'});reasons.push(previousOiSnapshot?'मागील CSV शी तुलना करण्यासाठी दोन्ही बाजूंना समान Strike + CE/PE चा वैध OI उपलब्ध नाही.':'याच expiry ची मागील trading-date CSV snapshot उपलब्ध नाही.');}
-  if(analytics.volPcr!==undefined){if(analytics.volPcr>=1.1){score+=1;breakdown.push({name:'Volume PCR',points:1,detail:'Put-side volume जास्त'});reasons.push('Volume PCR 1.10 पेक्षा जास्त — Put-side volume जास्त.');}else if(analytics.volPcr<=0.9){score-=1;breakdown.push({name:'Volume PCR',points:-1,detail:'Call-side volume जास्त'});reasons.push('Volume PCR 0.90 पेक्षा कमी — Call-side volume जास्त.');}else {breakdown.push({name:'Volume PCR',points:0,detail:'Neutral range'});reasons.push('Volume PCR neutral range मध्ये आहे.');}}else breakdown.push({name:'Volume PCR',points:0,detail:'डेटा उपलब्ध नाही'});
-  // Option premium direction, weighted by traded volume, across strikes within 500 points of Spot.
+  const oiChangeComplete=hasFullSideCoverage(analysisRows,'oiChange');
+  if(oiChangeComplete){
+   const ceOiChange=analysisRows.filter(r=>r.side==='CE').reduce((n,r)=>n+(r.oiChange as number),0);
+   const peOiChange=analysisRows.filter(r=>r.side==='PE').reduce((n,r)=>n+(r.oiChange as number),0);
+   const oiThreshold=Math.max(1,Math.max(Math.abs(ceOiChange),Math.abs(peOiChange))*0.1);
+   const oiCoverageText=analysisRows.filter(r=>r.side==='CE').length+' CE + '+analysisRows.filter(r=>r.side==='PE').length+' PE rows · CSV Change in OI';
+   if(peOiChange-ceOiChange>oiThreshold){score+=1;breakdown.push({name:'OI Addition',points:1,detail:'PE net OI change जास्त · '+oiCoverageText});reasons.push('CSV Change in OI नुसार PE net addition CE पेक्षा 10% पेक्षा जास्त आहे; +1 गुण ('+oiCoverageText+').');}
+   else if(ceOiChange-peOiChange>oiThreshold){score-=1;breakdown.push({name:'OI Addition',points:-1,detail:'CE net OI change जास्त · '+oiCoverageText});reasons.push('CSV Change in OI नुसार CE net addition PE पेक्षा 10% पेक्षा जास्त आहे; −1 गुण ('+oiCoverageText+').');}
+   else {breakdown.push({name:'OI Addition',points:0,detail:'स्पष्ट फरक नाही · '+oiCoverageText});reasons.push('CSV Change in OI मध्ये CE/PE net addition चा स्पष्ट फरक नाही; 0 गुण ('+oiCoverageText+').');}
+  } else {breakdown.push({name:'OI Addition',points:0,detail:'CE/PE Change in OI coverage अपूर्ण'});reasons.push('CE आणि PE दोन्ही बाजूंच्या प्रत्येक row साठी वैध Change in OI उपलब्ध नसल्यामुळे OI Addition score वगळला आहे; missing values zero मानलेले नाहीत.');}
+  const volumeCoverageComplete=hasFullSideCoverage(analysisRows,'volume');
+  if(analytics.volPcr!==undefined&&volumeCoverageComplete){if(analytics.volPcr>=1.1){score+=1;breakdown.push({name:'Volume PCR',points:1,detail:'Put-side volume जास्त · पूर्ण coverage'});reasons.push('Volume PCR '+analytics.volPcr.toFixed(2)+' 1.10 पेक्षा जास्त — Put-side volume जास्त; +1 गुण.');}else if(analytics.volPcr<=0.9){score-=1;breakdown.push({name:'Volume PCR',points:-1,detail:'Call-side volume जास्त · पूर्ण coverage'});reasons.push('Volume PCR '+analytics.volPcr.toFixed(2)+' 0.90 पेक्षा कमी — Call-side volume जास्त; −1 गुण.');}else {breakdown.push({name:'Volume PCR',points:0,detail:'Neutral range · पूर्ण coverage'});reasons.push('Volume PCR '+analytics.volPcr.toFixed(2)+' neutral range मध्ये आहे; 0 गुण.');}}else breakdown.push({name:'Volume PCR',points:0,detail:'Volume coverage अपूर्ण / डेटा उपलब्ध नाही'});
+  // Weight premium movement by both traded volume and absolute premium change.
   const premiumScope=analysisRows.filter(r=>Math.abs(r.strike-spot)<=500);
   const premiumDataComplete=hasFullSideCoverage(premiumScope,'change')&&hasFullSideCoverage(premiumScope,'volume');
-  const premiumRows=premiumScope.filter(r=>r.change!==undefined&&r.change!==0&&r.volume!==undefined&&r.volume>0);
+  const premiumRows=premiumScope.filter(r=>r.change!==undefined&&Number.isFinite(r.change)&&r.volume!==undefined&&Number.isFinite(r.volume)&&r.volume>0);
   let bullishPremium=0,bearishPremium=0;
-  for(const r of premiumRows){const weight=r.volume as number,premiumChange=r.change??0;if((r.side==='CE'&&premiumChange>0)||(r.side==='PE'&&premiumChange<0))bullishPremium+=weight;else bearishPremium+=weight;}
-  if(premiumDataComplete&&premiumRows.length>=4&&premiumRows.some(r=>r.side==='CE')&&premiumRows.some(r=>r.side==='PE')&&bullishPremium>bearishPremium*1.2){score+=1;breakdown.push({name:'Premium Movement',points:1,detail:'Volume-weighted bullish'});reasons.push('Spot जवळ CE premium वाढ / PE premium घट — volume-weighted bullish option flow.');}
-  else if(premiumDataComplete&&premiumRows.length>=4&&premiumRows.some(r=>r.side==='CE')&&premiumRows.some(r=>r.side==='PE')&&bearishPremium>bullishPremium*1.2){score-=1;breakdown.push({name:'Premium Movement',points:-1,detail:'Volume-weighted bearish'});reasons.push('Spot जवळ CE premium घट / PE premium वाढ — volume-weighted bearish option flow.');}
+  for(const r of premiumRows){const weight=(r.volume as number)*Math.abs(r.change as number);if((r.side==='CE'&&(r.change as number)>0)||(r.side==='PE'&&(r.change as number)<0))bullishPremium+=weight;else if((r.side==='CE'&&(r.change as number)<0)||(r.side==='PE'&&(r.change as number)>0))bearishPremium+=weight;}
+  if(premiumDataComplete&&premiumRows.length>=4&&premiumRows.some(r=>r.side==='CE')&&premiumRows.some(r=>r.side==='PE')&&bullishPremium>bearishPremium*1.2){score+=1;breakdown.push({name:'Premium Movement',points:1,detail:'Volume × premium-change weighted bullish'});reasons.push('Spot जवळ CE premium वाढ / PE premium घट — volume आणि premium बदलाच्या magnitude नुसार weighted bullish flow; +1 गुण.');}
+  else if(premiumDataComplete&&premiumRows.length>=4&&premiumRows.some(r=>r.side==='CE')&&premiumRows.some(r=>r.side==='PE')&&bearishPremium>bullishPremium*1.2){score-=1;breakdown.push({name:'Premium Movement',points:-1,detail:'Volume × premium-change weighted bearish'});reasons.push('Spot जवळ CE premium घट / PE premium वाढ — volume आणि premium बदलाच्या magnitude नुसार weighted bearish flow; −1 गुण.');}
   else {breakdown.push({name:'Premium Movement',points:0,detail:!premiumDataComplete||premiumRows.length<4?'डेटा अपुरा':'स्पष्ट दिशा नाही'});reasons.push(!premiumDataComplete||premiumRows.length<4?'Spot जवळ CE/PE premium-change आणि volume चा पूर्ण डेटा उपलब्ध नाही.':'CE/PE premium movement मध्ये स्पष्ट दिशा नाही.');}
   if(analytics.maxPain!==undefined)reasons.push('Max Pain '+fmt(analytics.maxPain)+' हा फक्त expiry OI संदर्भ आहे; directional score मध्ये गुण जोडले जात नाहीत.');
   const label=score>=5?'STRONG BULLISH':score>=3?'BULLISH BIAS':score<=-5?'STRONG BEARISH':score<=-3?'BEARISH BIAS':'SIDEWAYS / WAIT';
