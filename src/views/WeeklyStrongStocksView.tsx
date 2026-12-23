@@ -100,12 +100,6 @@ export const WeeklyStrongStocksView: React.FC = () => {
   useEffect(() => { void refresh(); }, []);
   const latestStoredDate = rows.reduce((latest, row) => row.date > latest ? row.date : latest, '');
   const stocks = useMemo<WeeklyStock[]>(() => {
-    const marketSessions = new Map<string, Set<string>>();
-    rows.forEach(r => {
-      const key = weekStart(r.date);
-      const dates = marketSessions.get(key) || new Set<string>();
-      dates.add(r.date); marketSessions.set(key, dates);
-    });
     const grouped = new Map<string, StockRow[]>();
     rows.forEach(r => { const list = grouped.get(r.symbol) || []; list.push(r); grouped.set(r.symbol, list); });
     const cutoff = lastCompletedWeekStart();
@@ -116,15 +110,12 @@ export const WeeklyStrongStocksView: React.FC = () => {
       history.forEach(r => { const key = weekStart(r.date); const list = byWeek.get(key) || []; list.push(r); byWeek.set(key, list); });
       const bars: WeekBar[] = [...byWeek.entries()]
         .filter(([key, days]) => {
-          const expectedDates = marketSessions.get(key);
-          // A stock can legitimately have fewer saved rows than the market-wide
-          // session set (listing/suspension/source coverage). Do not reject its
-          // entire week solely because another symbol has an extra session row.
-          // Require at least 3 distinct valid trading sessions for a usable week.
-          if (key > cutoff || !expectedDates || expectedDates.size < 3) return false;
+          // Only completed weeks are eligible. Judge data completeness per
+          // symbol: an unrelated symbol or missing market-wide row must not
+          // invalidate this stock's otherwise complete weekly candle.
+          if (key > cutoff) return false;
           const uniqueDates = new Set(days.map(day => day.date));
           return uniqueDates.size >= 3 && days.every(day =>
-            expectedDates.has(day.date) &&
             (day.open === undefined || Number.isFinite(day.open)) &&
             Number.isFinite(day.high) && Number.isFinite(day.low) &&
             Number.isFinite(day.close) && Number.isFinite(day.volume)
@@ -142,8 +133,8 @@ export const WeeklyStrongStocksView: React.FC = () => {
       // Original eligibility rule: at least five valid completed weekly candles.
       // Missing calendar weeks do not invalidate otherwise usable historical bars.
       const latest = bars[bars.length - 1];
-      // Keep the Weekly Strong universe within the requested ₹1,000–₹2,900 latest-close range.
-      if (latest.close < 1000 || latest.close > 2900) return;
+      // Do not apply an arbitrary share-price gate: every EQ stock with
+      // sufficient completed weekly history is eligible for the same STRONG rules.
       const previous = bars[bars.length - 2];
       const base = bars.slice(-5, -1);
       const resistance = Math.max(...base.map(bar => bar.high));
