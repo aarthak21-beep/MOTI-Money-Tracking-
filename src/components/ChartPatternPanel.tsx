@@ -101,7 +101,7 @@ export const ChartPatternPanel: React.FC<{ rows: PatternOHLC[]; timeframe?: 'dai
   const candleStep=552/Math.max(points.length,1);
   const candleWidth=Math.max(3,Math.min(12,candleStep*0.58));
   const latestCandle=points[points.length-1];
-  return <section className="rounded-2xl border border-violet-300/20 bg-[#0b1421] p-4 sm:p-5 space-y-3">
+  return <section className="moti-pattern-panel rounded-2xl border border-violet-300/20 bg-[#0b1421] p-4 sm:p-5 space-y-3">
     <div className="flex flex-wrap items-center justify-between gap-2"><div><h2 className="font-bold text-white">{title}</h2><p className="text-xs text-slate-400">Candlestick + chart formations · {timeframe==='weekly'?'Weekly':'Daily'} OHLC · CSV history only</p></div>
       <select value={selected} onChange={e=>setSymbol(e.target.value)} className="rounded-lg border border-white/10 bg-[#070d18] px-3 py-2 text-sm text-white" aria-label="Select stock">{symbols.map(s=><option key={s} value={s}>{s}</option>)}</select></div>
     {!candles.length ? <p className="py-5 text-center text-sm text-slate-500">Pattern तपासण्यासाठी पुरेसा OHLC CSV data उपलब्ध नाही.</p> : <>
