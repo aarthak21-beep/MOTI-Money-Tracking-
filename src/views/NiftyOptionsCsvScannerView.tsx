@@ -325,9 +325,15 @@ const addOptionTrade=async()=>{const strike=number(tradeStrike),quantity=number(
  }).sort((a,b)=>b.uploadedAt.localeCompare(a.uploadedAt)||Math.abs(b.delta)-Math.abs(a.delta)),[expiryDailyHistory]);
 
  const eodBacktest=useMemo(()=>{
-  const pairs=backtestDailyHistory.slice(0,-1).map((snapshot,index)=>{
-   const next=backtestDailyHistory[index+1];const previous=backtestDailyHistory[index-1];const spot=number(snapshot.spotPrice),nextSpot=number(next.spotPrice);
+  const pairs=backtestDailyHistory.map((snapshot,index)=>{
+   const next=backtestDailyHistory[index+1];const previous=backtestDailyHistory[index-1];
+   // Prefer the next actual saved NIFTY trading-session candle; fall back to the next same-expiry CSV snapshot only when OHLC is unavailable.
+   const nextOhlc=niftyOhlcRows.find(candle=>candle.date>snapshot.date);
+   const spot=number(snapshot.spotPrice),nextSpot=nextOhlc?.close??(next?number(next.spotPrice):undefined);
    if(spot===undefined||nextSpot===undefined||spot<=0)return null;
+   const nextDate=nextOhlc?.date??next?.date;
+   if(!nextDate)return null;
+   const outcomeSource=nextOhlc?'Next NIFTY OHLC session':'Next saved same-expiry CSV';
    const scopedRows=getAnalyzableOptionRows(snapshot.rows);const validOi=scopedRows.filter(r=>r.oi!==undefined&&Number.isFinite(r.oi)&&r.oi>=0);const ce=validOi.filter(r=>r.side==='CE'),pe=validOi.filter(r=>r.side==='PE');
    const ceOi=ce.reduce((n,r)=>n+(r.oi as number),0),peOi=pe.reduce((n,r)=>n+(r.oi as number),0);
    if(ceOi<=0||peOi<=0||!ce.length||!pe.length)return null;
@@ -352,11 +358,11 @@ const addOptionTrade=async()=>{const strike=number(tradeStrike),quantity=number(
    const premiumScope=scopedRows.filter(r=>Math.abs(r.strike-spot)<=500);const premiumDataComplete=hasFullSideCoverage(premiumScope,'change')&&hasFullSideCoverage(premiumScope,'volume');const premiumRows=premiumScope.filter(r=>r.change!==undefined&&r.change!==0&&r.volume!==undefined&&r.volume>0);let bullishPremium=0,bearishPremium=0;for(const r of premiumRows){const weight=r.volume as number,premiumChange=r.change??0;if((r.side==='CE'&&premiumChange>0)||(r.side==='PE'&&premiumChange<0))bullishPremium+=weight;else bearishPremium+=weight;}if(premiumDataComplete&&premiumRows.length>=4&&premiumRows.some(r=>r.side==='CE')&&premiumRows.some(r=>r.side==='PE')&&bullishPremium>bearishPremium*1.2)score++;else if(premiumDataComplete&&premiumRows.length>=4&&premiumRows.some(r=>r.side==='CE')&&premiumRows.some(r=>r.side==='PE')&&bearishPremium>bullishPremium*1.2)score--;
    const signal=score>=3?'UP':score<=-3?'DOWN':'WAIT';
    const actual=nextSpot>spot?'UP':nextSpot<spot?'DOWN':'FLAT';
-   return {date:snapshot.date,nextDate:next.date,spot,nextSpot,signal,score,actual,correct:signal!=='WAIT'&&signal===actual,move:nextSpot-spot,pcr,oiDeltaSource,oiCoverage:validOi.length+'/'+scopedRows.length};
+   return {date:snapshot.date,nextDate,spot,nextSpot,signal,score,actual,correct:signal!=='WAIT'&&signal===actual,move:nextSpot-spot,pcr,oiDeltaSource,oiCoverage:validOi.length+'/'+scopedRows.length,outcomeSource};
   }).filter((x):x is NonNullable<typeof x>=>x!==null);
   const trades=pairs.filter(x=>x.signal!=='WAIT');
   return {pairs,trades,correct:trades.filter(x=>x.correct).length,accuracy:trades.length?trades.filter(x=>x.correct).length/trades.length*100:undefined};
- },[backtestDailyHistory]); const backtestAnalytics=useMemo(()=>{
+ },[backtestDailyHistory,niftyOhlcRows]); const backtestAnalytics=useMemo(()=>{
   const evaluated=eodBacktest.trades;
   const accuracy=(items:typeof evaluated)=>items.length?items.filter(x=>x.correct).length/items.length*100:undefined;
   const ranges=[{label:'PCR < 0.85',test:(p:number)=>p<0.85},{label:'PCR 0.85–1.15',test:(p:number)=>p>=0.85&&p<=1.15},{label:'PCR > 1.15',test:(p:number)=>p>1.15}].map(range=>{const items=evaluated.filter(x=>range.test(x.pcr));return {...range,count:items.length,accuracy:accuracy(items)};});
