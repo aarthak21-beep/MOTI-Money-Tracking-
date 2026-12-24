@@ -1,3 +1,4 @@
+import { CommonStockAnalysisPanel } from '../components/CommonStockAnalysisPanel';
 import { ChartPatternPanel } from '../components/ChartPatternPanel';
 import React, { useEffect, useMemo, useState } from 'react';
 import { Activity, Upload, RefreshCw, FileSpreadsheet, Info, Download, Trash2 } from 'lucide-react';
@@ -708,6 +709,7 @@ export const SwingScannerView: React.FC = () => {
   };
 
   return <div className="space-y-5">
+    <CommonStockAnalysisPanel rows={records} title="Common Stock Analysis · Swing" />
     <ChartPatternPanel rows={records.filter(r => r.sources.includes('bhavcopy') && Number.isFinite(r.close)).map(r => ({ ...r, close: r.close as number }))} timeframe="daily" title="Candlestick & Chart Formation Patterns" />
     <div className="swing-upload-panel rounded-2xl border border-emerald-300/20 bg-gradient-to-br from-[#102b2a] via-[#0d1928] to-[#0d1527] p-5 sm:p-7">
       <div className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-[0.2em] text-emerald-300"><Activity className="h-4 w-4" /> MOTI Trading Intelligence</div>
