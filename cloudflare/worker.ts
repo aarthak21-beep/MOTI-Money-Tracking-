@@ -2271,7 +2271,7 @@ export default {
 
       // Import any legacy snapshots that are not already present in the new table.
       const legacy = await env.MOTI_DB.prepare(
-        'SELECT snapshot_date, spot, data_json, updated_at FROM nifty_options_history ORDER BY snapshot_date DESC LIMIT 30'
+        'SELECT snapshot_date, spot, data_json, updated_at FROM nifty_options_history ORDER BY snapshot_date DESC'
       ).all();
       for (const old of (legacy.results || [])) {
         try {
@@ -2293,6 +2293,17 @@ export default {
         } catch {
           // Leave malformed legacy data untouched; valid snapshots continue to migrate.
         }
+      }
+
+      if (request.method === 'GET' && url.searchParams.get('view') === 'spot-history') {
+        const result = await env.MOTI_DB.prepare(`
+          SELECT snapshot_date, MAX(spot) AS spot, MAX(updated_at) AS updated_at
+          FROM nifty_options_history_by_expiry
+          GROUP BY snapshot_date
+          ORDER BY snapshot_date ASC
+        `).all();
+        const snapshots = (result.results || []).map(row => ({ date: row.snapshot_date, spot: Number(row.spot), updatedAt: row.updated_at || null }));
+        return response({ snapshots }, 200, origin);
       }
 
       if (request.method === 'GET') {
@@ -2353,13 +2364,7 @@ export default {
             'INSERT INTO nifty_options_history_by_expiry (snapshot_date, expiry_date, spot, data_json, updated_at, source, mixed_uploads) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) ON CONFLICT(snapshot_date, expiry_date) DO UPDATE SET spot = excluded.spot, data_json = excluded.data_json, updated_at = excluded.updated_at, source = excluded.source, mixed_uploads = excluded.mixed_uploads'
           ).bind(snapshot.date, expiry, snapshot.spot, json, updatedAt, ['FYERS LIVE', 'FYERS EOD', 'CSV IMPORT'].includes(snapshot.source) ? snapshot.source : 'LEGACY / UNKNOWN', snapshot.source === 'CSV IMPORT' && snapshot.mixedUploads === true ? 1 : 0).run();
         }
-        await env.MOTI_DB.prepare(`
-          DELETE FROM nifty_options_history_by_expiry
-          WHERE snapshot_date NOT IN (
-            SELECT DISTINCT snapshot_date FROM nifty_options_history_by_expiry
-            ORDER BY snapshot_date DESC LIMIT 30
-          )
-        `).run();
+        // Preserve the complete daily Spot history; the Best Trade Engine needs 50+ sessions for EMA20/50.
         return response({ ok: true, date: snapshot.date, expiriesSaved: byExpiry.size, updatedAt }, 200, origin);
       }
       return response({ error: 'Method not allowed' }, 405, origin);
