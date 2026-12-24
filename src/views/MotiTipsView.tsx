@@ -258,14 +258,18 @@ export const MotiTipsView: React.FC = () => {
   const removeFromWallet = (symbol: string) => setWallet(old => old.filter(item => item.symbol !== symbol));
 
   const exportFyersWatchlist = () => {
-    // Export every latest stock loaded by MOTI Tips, independent of stars, search, price filter or current view.
-    const symbols = Array.from(new Set(rows.map(row => row.symbol.trim().toUpperCase()).filter(Boolean))).slice(0, 500);
+    // Match the FYERS CSV layout used by the other MOTI scanners and export
+    // exactly the shares currently shown in the MOTI Tips list.
+    const symbols = Array.from(new Set(visible.map(row => row.symbol.trim().toUpperCase()).filter(Boolean)));
     if (!symbols.length) { window.alert('MOTI Tips मध्ये export करण्यासाठी शेअर्स उपलब्ध नाहीत. आधी डेटा Refresh करा.'); return; }
-    const csv = '\uFEFF' + symbols.map(symbol => 'NSE:' + symbol + '-EQ').join(',');
+    if (symbols.length > 500) { window.alert('FYERS मध्ये एका watchlist साठी जास्तीत जास्त 500 शेअर्स import करता येतात. सध्या ' + symbols.length + ' शेअर्स आहेत.'); return; }
+    const csv = ['Symbol', ...symbols.map(symbol => 'NSE:' + symbol + '-EQ')]
+      .map(value => '"' + value.replace(/"/g, '""') + '"')
+      .join('\\r\\n');
     const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }));
     const link = document.createElement('a');
     link.href = url;
-    link.download = 'fyers-moti-tips-all-shares-' + new Date().toISOString().slice(0, 10) + '.csv';
+    link.download = 'fyers-moti-tips-shares-' + new Date().toISOString().slice(0, 10) + '.csv';
     document.body.appendChild(link);
     link.click();
     link.remove();
