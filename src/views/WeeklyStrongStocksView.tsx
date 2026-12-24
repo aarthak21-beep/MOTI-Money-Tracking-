@@ -232,7 +232,7 @@ export const WeeklyStrongStocksView: React.FC = () => {
     link.remove();
     URL.revokeObjectURL(url);
   };
-  return <div className="mx-auto max-w-7xl space-y-5">
+  return <div className="moti-weekly-movement-page mx-auto max-w-7xl space-y-5">
     <ChartPatternPanel rows={rows} timeframe="weekly" title="Candlestick & Chart Formation Patterns" />
     <div className="flex flex-wrap items-start justify-between gap-3">
       <div><div className="flex items-center gap-2"><Activity className="h-5 w-5 text-emerald-300"/><h1 className="text-xl font-black text-white">Weekly Strong Stocks</h1></div>
