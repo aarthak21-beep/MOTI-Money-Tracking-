@@ -265,7 +265,7 @@ export const MotiTipsView: React.FC = () => {
     if (symbols.length > 500) { window.alert('FYERS मध्ये एका watchlist साठी जास्तीत जास्त 500 शेअर्स import करता येतात. सध्या ' + symbols.length + ' शेअर्स आहेत.'); return; }
     const csv = ['Symbol', ...symbols.map(symbol => 'NSE:' + symbol + '-EQ')]
       .map(value => '"' + value.replace(/"/g, '""') + '"')
-      .join('\\r\\n');
+      .join('\r\n');
     const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }));
     const link = document.createElement('a');
     link.href = url;
