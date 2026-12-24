@@ -2269,6 +2269,13 @@ export default {
         return response({ ok: true, cleared: true }, 200, origin);
       }
 
+      // Retain a rolling 100-calendar-day window across expiries; expiry changes must not reset Spot history.
+      const niftyHistoryCutoff = new Date(indiaTradingDateParts().date + 'T00:00:00Z');
+      niftyHistoryCutoff.setUTCDate(niftyHistoryCutoff.getUTCDate() - 99);
+      const niftyHistoryCutoffDate = niftyHistoryCutoff.toISOString().slice(0, 10);
+      await env.MOTI_DB.prepare('DELETE FROM nifty_options_history_by_expiry WHERE snapshot_date < ?1').bind(niftyHistoryCutoffDate).run();
+      await env.MOTI_DB.prepare('DELETE FROM nifty_options_history WHERE snapshot_date < ?1').bind(niftyHistoryCutoffDate).run();
+
       // Import any legacy snapshots that are not already present in the new table.
       const legacy = await env.MOTI_DB.prepare(
         'SELECT snapshot_date, spot, data_json, updated_at FROM nifty_options_history ORDER BY snapshot_date DESC'
@@ -2364,8 +2371,10 @@ export default {
             'INSERT INTO nifty_options_history_by_expiry (snapshot_date, expiry_date, spot, data_json, updated_at, source, mixed_uploads) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) ON CONFLICT(snapshot_date, expiry_date) DO UPDATE SET spot = excluded.spot, data_json = excluded.data_json, updated_at = excluded.updated_at, source = excluded.source, mixed_uploads = excluded.mixed_uploads'
           ).bind(snapshot.date, expiry, snapshot.spot, json, updatedAt, ['FYERS LIVE', 'FYERS EOD', 'CSV IMPORT'].includes(snapshot.source) ? snapshot.source : 'LEGACY / UNKNOWN', snapshot.source === 'CSV IMPORT' && snapshot.mixedUploads === true ? 1 : 0).run();
         }
-        // Preserve the complete daily Spot history; the Best Trade Engine needs 50+ sessions for EMA20/50.
-        return response({ ok: true, date: snapshot.date, expiriesSaved: byExpiry.size, updatedAt }, 200, origin);
+        await env.MOTI_DB.prepare('DELETE FROM nifty_options_history_by_expiry WHERE snapshot_date < ?1').bind(niftyHistoryCutoffDate).run();
+        await env.MOTI_DB.prepare('DELETE FROM nifty_options_history WHERE snapshot_date < ?1').bind(niftyHistoryCutoffDate).run();
+        // Keep 100 calendar days of EOD Spot history, independent of which expiry was uploaded.
+        return response({ ok: true, date: snapshot.date, expiriesSaved: byExpiry.size, updatedAt, retentionDays: 100 }, 200, origin);
       }
       return response({ error: 'Method not allowed' }, 405, origin);
     }
@@ -2387,6 +2396,12 @@ export default {
           updated_at TEXT NOT NULL
         )
       `).run();
+
+      // CSV option-chain snapshots use the same rolling 100-calendar-day retention window.
+      const csvHistoryCutoff = new Date(indiaTradingDateParts().date + 'T00:00:00Z');
+      csvHistoryCutoff.setUTCDate(csvHistoryCutoff.getUTCDate() - 99);
+      const csvHistoryCutoffDate = csvHistoryCutoff.toISOString().slice(0, 10);
+      await env.MOTI_DB.prepare('DELETE FROM nifty_options_csv_snapshots WHERE snapshot_date < ?1').bind(csvHistoryCutoffDate).run();
 
       // One-time, non-destructive migration from the previous whole-array scanner record.
       if (request.method === 'GET') {
@@ -2414,6 +2429,7 @@ export default {
               console.error('Legacy NIFTY CSV snapshot migration skipped:', error);
             }
           }
+        await env.MOTI_DB.prepare('DELETE FROM nifty_options_csv_snapshots WHERE snapshot_date < ?1').bind(csvHistoryCutoffDate).run();
         const offset = Math.max(0, Number.parseInt(url.searchParams.get('offset') || '0', 10) || 0);
         const pageSize = 20;
         const [page, total] = await Promise.all([
@@ -2475,6 +2491,7 @@ export default {
         await env.MOTI_DB.prepare(
           'INSERT INTO nifty_options_csv_snapshots (id, snapshot_date, expiry_date, uploaded_at, file_name, spot_price, data_json, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8) ON CONFLICT(id) DO UPDATE SET snapshot_date = excluded.snapshot_date, expiry_date = excluded.expiry_date, uploaded_at = excluded.uploaded_at, file_name = excluded.file_name, spot_price = excluded.spot_price, data_json = excluded.data_json, updated_at = excluded.updated_at'
         ).bind(snapshot.id, snapshot.date, snapshot.expiry, snapshot.uploadedAt, snapshot.fileName, spot, json, updatedAt).run();
+        await env.MOTI_DB.prepare('DELETE FROM nifty_options_csv_snapshots WHERE snapshot_date < ?1').bind(csvHistoryCutoffDate).run();
         return response({ ok: true, id: snapshot.id, updatedAt }, 200, origin);
       }
 
