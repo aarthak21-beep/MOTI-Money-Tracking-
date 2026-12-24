@@ -237,29 +237,6 @@ const addOptionTrade=async()=>{const strike=number(tradeStrike),quantity=number(
   const bearish=tradeDecision.score<=-3&&spot!==undefined&&analytics.support!==undefined&&spot<analytics.support&&(supportRow?.oiChange||0)<0;
   return {supportOi:supportRow?.oi,supportAdd:supportRow?.oiChange,resistanceOi:resistanceRow?.oi,resistanceAdd:resistanceRow?.oiChange,bullish,bearish};
  },[analysisRows,analytics,appliedSpotPrice,tradeDecision.score]);
- const bestTradeEngine=useMemo(()=>{
-  const spot=number(appliedSpotPrice);
-  const points={bull:0,bear:0,available:0};
-  const add=(direction:number,weight:number,available=true)=>{if(!available)return;points.available+=weight;if(direction>0)points.bull+=weight;else if(direction<0)points.bear+=weight;};
-  const oiItem=tradeDecision.breakdown.find(x=>x.name==='OI Addition');
-  const volItem=tradeDecision.breakdown.find(x=>x.name==='Volume PCR');
-  const premiumItem=tradeDecision.breakdown.find(x=>x.name==='Premium Movement');
-  add(analytics.pcr===undefined?0:analytics.pcr>=1.15?1:analytics.pcr<=0.85?-1:0,20,analytics.pcr!==undefined);
-  const oiReady=!!oiItem&&!/अपुरा|उपलब्ध नाही/.test(oiItem.detail);
-  add(oiItem?.points||0,25,oiReady);
-  add(volItem?.points||0,15,analytics.volPcr!==undefined);
-  const premiumReady=!!premiumItem&&!/डेटा अपुरा/.test(premiumItem.detail);
-  add(premiumItem?.points||0,15,premiumReady);
-  const levelReady=spot!==undefined&&analytics.support!==undefined&&analytics.resistance!==undefined;
-  add(levelWatch.bullish?1:levelWatch.bearish?-1:0,15,levelReady);
-  const direction=points.bull>points.bear?'BULLISH':points.bear>points.bull?'BEARISH':'NEUTRAL';
-  const winning=Math.max(points.bull,points.bear);
-  const quality=points.available?Math.round(winning/points.available*100):0;
-  const grade=quality>=80?'A':quality>=65?'B':quality>=50?'C':'WAIT';
-  const setup=direction==='BULLISH'?'CE setup watch':direction==='BEARISH'?'PE setup watch':'No directional setup';
-  const confirmation=direction==='BULLISH'? (analytics.resistance!==undefined?'Resistance '+fmt(analytics.resistance)+' वर EOD close आणि पुढील session confirmation आवश्यक.':'Resistance level उपलब्ध नाही.') : direction==='BEARISH'?(analytics.support!==undefined?'Support '+fmt(analytics.support)+' खाली EOD close आणि पुढील session confirmation आवश्यक.':'Support level उपलब्ध नाही.'):'PCR/OI/Volume मध्ये एकाच दिशेची पुष्टी मिळेपर्यंत trade टाळा.';
-  return {direction,quality,grade,setup,confirmation,bull:points.bull,bear:points.bear,available:points.available,ivCoverage:ivIntelligence.count,ivMedian:ivIntelligence.median};
- },[appliedSpotPrice,analytics,tradeDecision,levelWatch,ivIntelligence]);
  const expiryHistory=useMemo(()=>history.filter(s=>s.expiry===activeExpiry).sort((a,b)=>a.date.localeCompare(b.date)||a.uploadedAt.localeCompare(b.uploadedAt)),[history,activeExpiry]);
  // Daily analytics use the latest upload for each market date; duplicate uploads remain visible in the full history table.
  // OI comparisons only use complete chains; otherwise missing strikes would be treated as zero OI.
@@ -388,6 +365,29 @@ const addOptionTrade=async()=>{const strike=number(tradeStrike),quantity=number(
 
  const strikeRadar=useMemo(()=>{const spot=number(appliedSpotPrice);const map=new Map<number,{ceOi:number;peOi:number;ceAdd:number;peAdd:number}>();analysisRows.forEach(r=>{const v=map.get(r.strike)||{ceOi:0,peOi:0,ceAdd:0,peAdd:0};if(r.side==='CE'){v.ceOi+=r.oi||0;v.ceAdd+=r.oiChange||0;}else{v.peOi+=r.oi||0;v.peAdd+=r.oiChange||0;}map.set(r.strike,v);});const vals=[...map.values()],maxOi=Math.max(1,...vals.map(v=>v.ceOi+v.peOi)),maxAdd=Math.max(1,...vals.map(v=>Math.abs(v.ceAdd)+Math.abs(v.peAdd)));return [...map.entries()].map(([strike,v])=>({strike,...v,totalOi:v.ceOi+v.peOi,netAdd:v.peAdd-v.ceAdd,distance:spot===undefined?undefined:Math.abs(strike-spot),score:(v.ceOi+v.peOi)/maxOi*60+(Math.abs(v.ceAdd)+Math.abs(v.peAdd))/maxAdd*40})).sort((a,b)=>b.score-a.score).slice(0,8);},[analysisRows,appliedSpotPrice]);
  const ivIntelligence=useMemo(()=>{const valid=analysisRows.filter(r=>r.iv!==undefined&&Number.isFinite(r.iv));const avg=(list:OptionRow[])=>list.length?list.reduce((n,r)=>n+(r.iv||0),0)/list.length:undefined;const ce=valid.filter(r=>r.side==='CE'),pe=valid.filter(r=>r.side==='PE'),sorted=valid.map(r=>r.iv as number).sort((a,b)=>a-b),atmRows=analytics.atm===undefined?[]:valid.filter(r=>r.strike===analytics.atm),highest=[...valid].sort((a,b)=>(b.iv||0)-(a.iv||0))[0],ceAvg=avg(ce),peAvg=avg(pe);return {count:valid.length,ceAvg,peAvg,skew:peAvg!==undefined&&ceAvg!==undefined?peAvg-ceAvg:undefined,median:sorted.length?(sorted.length%2?sorted[(sorted.length-1)/2]:(sorted[sorted.length/2-1]+sorted[sorted.length/2])/2):undefined,min:sorted[0],max:sorted[sorted.length-1],atm:avg(atmRows),highest};},[analysisRows,analytics.atm]);
+ const bestTradeEngine=useMemo(()=>{
+  const spot=number(appliedSpotPrice);
+  const points={bull:0,bear:0,available:0};
+  const add=(direction:number,weight:number,available=true)=>{if(!available)return;points.available+=weight;if(direction>0)points.bull+=weight;else if(direction<0)points.bear+=weight;};
+  const oiItem=tradeDecision.breakdown.find(x=>x.name==='OI Addition');
+  const volItem=tradeDecision.breakdown.find(x=>x.name==='Volume PCR');
+  const premiumItem=tradeDecision.breakdown.find(x=>x.name==='Premium Movement');
+  add(analytics.pcr===undefined?0:analytics.pcr>=1.15?1:analytics.pcr<=0.85?-1:0,20,analytics.pcr!==undefined);
+  const oiReady=!!oiItem&&!/अपुरा|उपलब्ध नाही/.test(oiItem.detail);
+  add(oiItem?.points||0,25,oiReady);
+  add(volItem?.points||0,15,analytics.volPcr!==undefined);
+  const premiumReady=!!premiumItem&&!/डेटा अपुरा/.test(premiumItem.detail);
+  add(premiumItem?.points||0,15,premiumReady);
+  const levelReady=spot!==undefined&&analytics.support!==undefined&&analytics.resistance!==undefined;
+  add(levelWatch.bullish?1:levelWatch.bearish?-1:0,15,levelReady);
+  const direction=points.bull>points.bear?'BULLISH':points.bear>points.bull?'BEARISH':'NEUTRAL';
+  const winning=Math.max(points.bull,points.bear);
+  const quality=points.available?Math.round(winning/points.available*100):0;
+  const grade=quality>=80?'A':quality>=65?'B':quality>=50?'C':'WAIT';
+  const setup=direction==='BULLISH'?'CE setup watch':direction==='BEARISH'?'PE setup watch':'No directional setup';
+  const confirmation=direction==='BULLISH'? (analytics.resistance!==undefined?'Resistance '+fmt(analytics.resistance)+' वर EOD close आणि पुढील session confirmation आवश्यक.':'Resistance level उपलब्ध नाही.') : direction==='BEARISH'?(analytics.support!==undefined?'Support '+fmt(analytics.support)+' खाली EOD close आणि पुढील session confirmation आवश्यक.':'Support level उपलब्ध नाही.'):'PCR/OI/Volume मध्ये एकाच दिशेची पुष्टी मिळेपर्यंत trade टाळा.';
+  return {direction,quality,grade,setup,confirmation,bull:points.bull,bear:points.bear,available:points.available,ivCoverage:ivIntelligence.count,ivMedian:ivIntelligence.median};
+ },[appliedSpotPrice,analytics,tradeDecision,levelWatch,ivIntelligence]);
  const strategyBacktest=useMemo(()=>{const samples=eodBacktest.pairs.map(p=>{const returnPct=(p.nextSpot-p.spot)/p.spot*100;return {...p,returnPct,strategyPct:p.signal==='UP'?returnPct:p.signal==='DOWN'?-returnPct:0};}),traded=samples.filter(x=>x.signal!=='WAIT'),wins=traded.filter(x=>x.strategyPct>0),losses=traded.filter(x=>x.strategyPct<0),grossWin=wins.reduce((n,x)=>n+x.strategyPct,0),grossLoss=Math.abs(losses.reduce((n,x)=>n+x.strategyPct,0));let equity=0,peak=0,maxDrawdown=0;const curve=samples.map(x=>{equity+=x.strategyPct;peak=Math.max(peak,equity);maxDrawdown=Math.max(maxDrawdown,peak-equity);return {...x,equity};});return {samples:curve,trades:traded.length,wins:wins.length,winRate:traded.length?wins.length/traded.length*100:undefined,netReturn:equity,profitFactor:grossLoss?grossWin/grossLoss:grossWin?Infinity:undefined,maxDrawdown};},[eodBacktest]);
 
  const exportBacktestCsv=()=>{const rows=[['Signal Date','Next Snapshot','Spot','Next Spot','Bias','Actual Move','Spot Change','Result'],...eodBacktest.pairs.map(x=>[x.date,x.nextDate,x.spot,x.nextSpot,x.signal,x.actual,x.move,x.signal==='WAIT'?'Skipped':x.correct?'Correct':'Wrong'])];const csv=rows.map(row=>row.map(value=>'"'+String(value??'').replace(/"/g,'""')+'"').join(',')).join('\\n');const blob=new Blob(['\\uFEFF',csv],{type:'text/csv;charset=utf-8;'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='MOTI-EOD-Bias-Backtest-'+(activeExpiry||'expiry')+'.csv';a.click();URL.revokeObjectURL(url);};
