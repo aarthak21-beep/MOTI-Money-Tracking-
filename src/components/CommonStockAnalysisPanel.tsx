@@ -45,6 +45,8 @@ export const CommonStockAnalysisPanel: React.FC<{ rows: CommonStockRow[]; title?
       const breakout20d = resistance20d !== undefined && latest.close > resistance20d;
       const reading: CommonSignal['reading'] = breakout20d && (volumeRatio ?? 0) >= 1.2 && (change5d ?? 0) > 0
         ? 'BULLISH WATCH' : (change5d ?? 0) > 0 ? 'POSITIVE' : (change5d ?? 0) < 0 ? 'WEAK' : 'NEUTRAL';
+      // Match the ₹1,000–₹2,900 price band used by the Swing, Smart Money and Weekly Strong scanners.
+      if (latest.close < 1000 || latest.close > 2900) return;
       result.push({ symbol, date: latest.date, close: latest.close, change5d, volumeRatio, resistance20d, breakout20d, reading });
     });
     const priority = { 'BULLISH WATCH': 0, POSITIVE: 1, NEUTRAL: 2, WEAK: 3 };
