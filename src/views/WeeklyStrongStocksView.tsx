@@ -160,6 +160,7 @@ export const WeeklyStrongStocksView: React.FC = () => {
       const volumeRatio = avgVolume > 0 ? latest.volume / avgVolume : undefined;
       const priorFourWeekHigh = Math.max(...base.map(b => b.high));
       const breakout = latest.close > priorFourWeekHigh;
+      const nearHigh = latest.high > 0 && latest.close >= latest.high * 0.97;
       const breakoutPct = priorFourWeekHigh > 0 ? (latest.close / priorFourWeekHigh - 1) * 100 : 0;
       const closeFromHighPct = latest.high > 0 ? (latest.high - latest.close) / latest.high * 100 : 0;
       const weeklySessionCount = (byWeek.get(latest.week) || []).length;
@@ -173,7 +174,6 @@ export const WeeklyStrongStocksView: React.FC = () => {
       const candlePattern: WeeklyStock['candlePattern'] = candleRange <= 0 ? '—'
         : candleBody / candleRange <= 0.10 ? 'DOJI'
         : candleBody / candleRange <= 0.30 && upperWick >= candleBody && lowerWick >= candleBody ? 'SPINNING TOP' : '—';
-      const nearHigh = latest.high > 0 && latest.close >= latest.high * 0.97;
       const strong = breakout && (weeklyChange ?? 0) >= 2 && (volumeRatio ?? 0) >= 1.2 && nearHigh;
       // Compare the latest completed week with the preceding completed week using the same rules.
       const priorBar = bars[bars.length - 2];
@@ -279,7 +279,7 @@ export const WeeklyStrongStocksView: React.FC = () => {
           <td className="px-3 py-3 text-amber-200">{(item.earlyDistancePct ?? 0).toFixed(1)}%</td><td className="px-3 py-3 text-slate-300">{(item.volumeRatio ?? 0).toFixed(2)}x</td>
           <td className="px-3 py-3">{item.earlyTrendUp ? <span className="text-emerald-300">Higher highs/lows</span> : <span className="text-slate-500">Not confirmed</span>}</td>
           <td className="px-3 py-3">{item.earlyCompression ? <span className="text-emerald-300">Yes</span> : <span className="text-slate-500">No</span>}</td><td className="px-3 py-3 font-bold text-amber-200">{item.earlyScore}/100</td>
-        </tr></tbody>
+        </tr>)}</tbody>
       </table></div> : <p className="py-5 text-center text-xs text-slate-500">सध्या निकष पूर्ण करणारा Early Breakout candidate नाही.</p>}
       <p className="text-[10px] leading-5 text-slate-500">Score हा heuristic ranking आहे; breakout ची probability किंवा buy recommendation नाही. फक्त 3% च्या आत resistance खाली असलेले stocks दाखवले आहेत. Data source: saved NSE EQ Bhavcopy.</p>
     </section>
