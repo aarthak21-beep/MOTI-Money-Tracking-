@@ -258,18 +258,14 @@ export const MotiTipsView: React.FC = () => {
   const removeFromWallet = (symbol: string) => setWallet(old => old.filter(item => item.symbol !== symbol));
 
   const exportFyersWatchlist = () => {
-    // Export only starred MOTI Tips symbols, using the same FYERS CSV format as other scanners.
-    const starred = Array.from(new Set(watchlist.map(symbol => symbol.trim().toUpperCase()).filter(Boolean))).slice(0, 500);
-    if (!starred.length) { window.alert('MOTI Tips Watchlist मध्ये starred शेअर्स नाहीत. आधी ★ वापरून शेअर्स जोडा.'); return; }
-    const symbols = starred.map(symbol => {
-      const source = rows.find(row => row.symbol.toUpperCase() === symbol);
-      return 'NSE:' + symbol + '-' + (source?.series === 'BE' ? 'BE' : 'EQ');
-    });
-    const csv = '\uFEFF' + symbols.join(',');
+    // Export every latest stock loaded by MOTI Tips, independent of stars, search, price filter or current view.
+    const symbols = Array.from(new Set(rows.map(row => row.symbol.trim().toUpperCase()).filter(Boolean))).slice(0, 500);
+    if (!symbols.length) { window.alert('MOTI Tips मध्ये export करण्यासाठी शेअर्स उपलब्ध नाहीत. आधी डेटा Refresh करा.'); return; }
+    const csv = '\uFEFF' + symbols.map(symbol => 'NSE:' + symbol + '-EQ').join(',');
     const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }));
     const link = document.createElement('a');
     link.href = url;
-    link.download = 'fyers-moti-tips-watchlist-' + new Date().toISOString().slice(0, 10) + '.csv';
+    link.download = 'fyers-moti-tips-all-shares-' + new Date().toISOString().slice(0, 10) + '.csv';
     document.body.appendChild(link);
     link.click();
     link.remove();
@@ -361,7 +357,7 @@ export const MotiTipsView: React.FC = () => {
       </select>
       <button onClick={() => setSortDirection(value => value === 'desc' ? 'asc' : 'desc')} className="rounded-xl border border-white/10 bg-[#0b1421] px-4 py-3 text-sm font-semibold text-white">{sortDirection === 'desc' ? 'High → Low' : 'Low → High'}</button>
       <button onClick={() => setShowWatchlist(value => !value)} className={`inline-flex items-center justify-center gap-2 rounded-xl border px-4 py-3 text-sm font-semibold ${showWatchlist ? 'border-amber-300/40 bg-amber-300/10 text-amber-200' : 'border-white/10 bg-[#0b1421] text-white'}`}><Star className="h-4 w-4" /> {showWatchlist ? 'सर्व शेअर्स' : 'Watchlist'}</button>
-      <button onClick={exportFyersWatchlist} disabled={watchlist.length === 0} title="MOTI Tips मधील starred Watchlist FYERS साठी export" className="inline-flex items-center justify-center gap-2 rounded-xl border border-emerald-300/30 bg-gradient-to-r from-emerald-300/15 to-cyan-300/10 px-4 py-3 text-sm font-bold text-emerald-100 shadow-lg shadow-emerald-950/20 transition hover:border-emerald-200/60 hover:from-emerald-300/25 hover:to-cyan-300/20 disabled:cursor-not-allowed disabled:opacity-40"><Download className="h-4 w-4" />Export MOTI Watchlist → FYERS</button>
+      <button onClick={exportFyersWatchlist} disabled={rows.length === 0} title="MOTI Tips मधील सर्व शेअर्स FYERS साठी export" className="inline-flex items-center justify-center gap-2 rounded-xl border border-emerald-300/30 bg-gradient-to-r from-emerald-300/15 to-cyan-300/10 px-4 py-3 text-sm font-bold text-emerald-100 shadow-lg shadow-emerald-950/20 transition hover:border-emerald-200/60 hover:from-emerald-300/25 hover:to-cyan-300/20 disabled:cursor-not-allowed disabled:opacity-40"><Download className="h-4 w-4" />Export All MOTI Tips Shares → FYERS</button>
     </div>
 
     <section className="rounded-2xl border border-emerald-300/20 bg-gradient-to-br from-[#102b2b] via-[#0d1d29] to-[#0a1420] p-5 shadow-xl shadow-emerald-950/10">
