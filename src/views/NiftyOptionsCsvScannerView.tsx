@@ -375,6 +375,20 @@ const addOptionTrade=async()=>{const strike=number(tradeStrike),quantity=number(
   const direction=change!==undefined&&change>=0.15?1:change!==undefined&&change<=-0.15?-1:0;
   return {direction,count:points.length,change};
  },[expiryHistory]);
+ const emaTrend=useMemo(()=>{
+  const byDate=new Map<string,CsvSnapshot>();
+  for(const snapshot of expiryHistory){const value=number(snapshot.spotPrice);if(value===undefined||value<=0)continue;const previous=byDate.get(snapshot.date);if(!previous||previous.uploadedAt.localeCompare(snapshot.uploadedAt)<0)byDate.set(snapshot.date,snapshot);}
+  const points=[...byDate.values()].sort((a,b)=>a.date.localeCompare(b.date)).map(s=>number(s.spotPrice) as number);
+  if(points.length<50)return {ready:false,count:points.length,direction:0,ema20:undefined as number|undefined,ema50:undefined as number|undefined,spot:points[points.length-1]};
+  const alpha20=2/21,alpha50=2/51;
+  let ema20=points.slice(0,20).reduce((sum,value)=>sum+value,0)/20;
+  let ema50=points.slice(0,50).reduce((sum,value)=>sum+value,0)/50;
+  for(let i=20;i<points.length;i++)ema20=points[i]*alpha20+ema20*(1-alpha20);
+  for(let i=50;i<points.length;i++)ema50=points[i]*alpha50+ema50*(1-alpha50);
+  const spot=points[points.length-1];
+  const direction=spot>ema20&&ema20>ema50?1:spot<ema20&&ema20<ema50?-1:0;
+  return {ready:true,count:points.length,direction,ema20,ema50,spot};
+ },[expiryHistory]);
  const bestTradeEngine=useMemo(()=>{
   const spot=number(appliedSpotPrice);
   const points={bull:0,bear:0,available:0};
@@ -391,15 +405,17 @@ const addOptionTrade=async()=>{const strike=number(tradeStrike),quantity=number(
   const levelReady=spot!==undefined&&analytics.support!==undefined&&analytics.resistance!==undefined;
   add(levelWatch.bullish?1:levelWatch.bearish?-1:0,15,levelReady);
   add(spotTrend.direction,10,spotTrend.count>=3);
+  add(emaTrend.direction,10,emaTrend.ready);
   const direction=points.bull>points.bear?'BULLISH':points.bear>points.bull?'BEARISH':'NEUTRAL';
   const winning=Math.max(points.bull,points.bear);
   const quality=points.available?Math.round(winning/points.available*100):0;
   const grade=quality>=80?'A':quality>=65?'B':quality>=50?'C':'WAIT';
   const setup=direction==='BULLISH'?'CE setup watch':direction==='BEARISH'?'PE setup watch':'No directional setup';
   const trendText=spotTrend.count>=3?'Saved EOD spot trend: '+(spotTrend.direction>0?'up':spotTrend.direction<0?'down':'flat')+' ('+(spotTrend.change===undefined?'—':spotTrend.change.toFixed(2)+'%')+' over '+spotTrend.count+' snapshots).':'Spot trend: कमीतकमी 3 saved EOD snapshots आवश्यक.';
-  const confirmation=trendText+' '+(direction==='BULLISH'? (analytics.resistance!==undefined?'Resistance '+fmt(analytics.resistance)+' वर EOD close आणि पुढील session confirmation आवश्यक.':'Resistance level उपलब्ध नाही.') : direction==='BEARISH'?(analytics.support!==undefined?'Support '+fmt(analytics.support)+' खाली EOD close आणि पुढील session confirmation आवश्यक.':'Support level उपलब्ध नाही.'):'PCR/OI/Volume मध्ये एकाच दिशेची पुष्टी मिळेपर्यंत trade टाळा.');
-  return {direction,quality,grade,setup,confirmation,bull:points.bull,bear:points.bear,available:points.available,ivCoverage:ivIntelligence.count,ivMedian:ivIntelligence.median};
- },[appliedSpotPrice,analytics,tradeDecision,levelWatch,ivIntelligence,spotTrend]);
+  const emaText=emaTrend.ready?'EMA20 '+fmt(emaTrend.ema20)+' · EMA50 '+fmt(emaTrend.ema50)+' · '+(emaTrend.direction>0?'bullish alignment':emaTrend.direction<0?'bearish alignment':'mixed alignment')+'.':'EMA20/50: किमान 50 saved EOD spot sessions आवश्यक ('+emaTrend.count+'/50).';
+  const confirmation=trendText+' '+emaText+' '+(direction==='BULLISH'? (analytics.resistance!==undefined?'Resistance '+fmt(analytics.resistance)+' वर EOD close आणि पुढील session confirmation आवश्यक.':'Resistance level उपलब्ध नाही.') : direction==='BEARISH'?(analytics.support!==undefined?'Support '+fmt(analytics.support)+' खाली EOD close आणि पुढील session confirmation आवश्यक.':'Support level उपलब्ध नाही.'):'PCR/OI/Volume मध्ये एकाच दिशेची पुष्टी मिळेपर्यंत trade टाळा.');
+  return {direction,quality,grade,setup,confirmation,bull:points.bull,bear:points.bear,available:points.available,ivCoverage:ivIntelligence.count,ivMedian:ivIntelligence.median,emaTrend};
+ },[appliedSpotPrice,analytics,tradeDecision,levelWatch,ivIntelligence,spotTrend,emaTrend]);
  const strategyBacktest=useMemo(()=>{const samples=eodBacktest.pairs.map(p=>{const returnPct=(p.nextSpot-p.spot)/p.spot*100;return {...p,returnPct,strategyPct:p.signal==='UP'?returnPct:p.signal==='DOWN'?-returnPct:0};}),traded=samples.filter(x=>x.signal!=='WAIT'),wins=traded.filter(x=>x.strategyPct>0),losses=traded.filter(x=>x.strategyPct<0),grossWin=wins.reduce((n,x)=>n+x.strategyPct,0),grossLoss=Math.abs(losses.reduce((n,x)=>n+x.strategyPct,0));let equity=0,peak=0,maxDrawdown=0;const curve=samples.map(x=>{equity+=x.strategyPct;peak=Math.max(peak,equity);maxDrawdown=Math.max(maxDrawdown,peak-equity);return {...x,equity};});return {samples:curve,trades:traded.length,wins:wins.length,winRate:traded.length?wins.length/traded.length*100:undefined,netReturn:equity,profitFactor:grossLoss?grossWin/grossLoss:grossWin?Infinity:undefined,maxDrawdown};},[eodBacktest]);
 
  const exportBacktestCsv=()=>{const rows=[['Signal Date','Next Snapshot','Spot','Next Spot','Bias','Actual Move','Spot Change','Result'],...eodBacktest.pairs.map(x=>[x.date,x.nextDate,x.spot,x.nextSpot,x.signal,x.actual,x.move,x.signal==='WAIT'?'Skipped':x.correct?'Correct':'Wrong'])];const csv=rows.map(row=>row.map(value=>'"'+String(value??'').replace(/"/g,'""')+'"').join(',')).join('\\n');const blob=new Blob(['\\uFEFF',csv],{type:'text/csv;charset=utf-8;'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='MOTI-EOD-Bias-Backtest-'+(activeExpiry||'expiry')+'.csv';a.click();URL.revokeObjectURL(url);};
@@ -513,8 +529,8 @@ const addOptionTrade=async()=>{const strike=number(tradeStrike),quantity=number(
     <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4"><div className="rounded-lg bg-black/25 p-3"><p className="text-[10px] text-slate-400">Bias</p><p className={'mt-1 font-black '+(bestTradeEngine.direction==='BULLISH'?'text-emerald-300':bestTradeEngine.direction==='BEARISH'?'text-rose-300':'text-amber-200')}>{bestTradeEngine.direction}</p></div><div className="rounded-lg bg-black/25 p-3"><p className="text-[10px] text-slate-400">Setup</p><p className="mt-1 font-bold text-white">{bestTradeEngine.setup}</p></div><div className="rounded-lg bg-black/25 p-3"><p className="text-[10px] text-slate-400">Bullish evidence</p><p className="mt-1 font-black text-emerald-300">{bestTradeEngine.bull} pts</p></div><div className="rounded-lg bg-black/25 p-3"><p className="text-[10px] text-slate-400">Bearish evidence</p><p className="mt-1 font-black text-rose-300">{bestTradeEngine.bear} pts</p></div></div>
     <div className="mt-3 h-2 overflow-hidden rounded-full bg-slate-700"><div className="h-full rounded-full bg-amber-300" style={{width:bestTradeEngine.quality+'%'}}/></div>
     <p className="mt-2 text-xs font-semibold text-white">{bestTradeEngine.confirmation}</p>
-    <div className="mt-3 grid grid-cols-2 gap-2 text-[10px] text-slate-400 sm:grid-cols-3"><p>Evidence coverage: {bestTradeEngine.available}/90 points</p><p>IV rows: {bestTradeEngine.ivCoverage} · median {fmt(bestTradeEngine.ivMedian)}</p><p>IV is context only; no directional points.</p></div>
-    <p className="mt-2 text-[10px] leading-relaxed text-amber-100/70">Weights: PCR 20 · OI Addition 25 · Volume PCR 15 · Premium Movement 15 · Support/Resistance confirmation 15. Missing data score मध्ये धरले जात नाही. EMA trend, Greeks/Theta, IV Rank, option premium target/stop आणि brokerage-adjusted risk/reward या EOD CSV मधून मिळत नाहीत; त्यामुळे हे engine स्वतःहून entry/strike किंवा buy/sell आदेश देत नाही. Backtest आणि पुरेशी history शिवाय score predictive समजू नका.</p>
+    <div className="mt-3 grid grid-cols-2 gap-2 text-[10px] text-slate-400 sm:grid-cols-3"><p>Evidence coverage: {bestTradeEngine.available}/110 points</p><p>IV rows: {bestTradeEngine.ivCoverage} · median {fmt(bestTradeEngine.ivMedian)}</p><p>EMA trend: {bestTradeEngine.emaTrend.ready?(bestTradeEngine.emaTrend.direction>0?'Bullish':bestTradeEngine.emaTrend.direction<0?'Bearish':'Mixed'):'Need 50 sessions'} ({bestTradeEngine.emaTrend.count}/50)</p><p>IV is context only; no directional points.</p></div>
+    <p className="mt-2 text-[10px] leading-relaxed text-amber-100/70">Weights: PCR 20 · OI Addition 25 · Volume PCR 15 · Premium Movement 15 · Support/Resistance 15 · EOD Spot Trend 10 · EMA20/50 alignment 10. Missing data score मध्ये धरले जात नाही. Greeks/Theta, IV Rank, option premium target/stop आणि brokerage-adjusted risk/reward या EOD CSV मधून मिळत नाहीत; त्यामुळे हे engine स्वतःहून entry/strike किंवा buy/sell आदेश देत नाही. Backtest आणि पुरेशी history शिवाय score predictive समजू नका.</p>
    </section>
    <section className="rounded-2xl border border-cyan-300/20 bg-gradient-to-br from-[#102b30] via-[#0b1826] to-[#08111d] p-4 sm:p-5">
     <div className="flex flex-wrap items-center justify-between gap-3"><div><p className="text-[11px] font-bold tracking-[.18em] text-cyan-200">MOTIQUANT · MARKET DASHBOARD</p><h2 className="mt-1 text-xl font-black text-white">NIFTY Options Intelligence</h2><p className="mt-1 text-xs text-slate-400">Expiry: {activeExpiry} · Uploaded CSV वर आधारित OI, PCR, Max Pain आणि key levels.</p><p className="mt-1 text-xs text-slate-400">Snapshot Spot Price: {spotPrice?fmt(number(spotPrice)):'नमूद केलेला नाही'}</p></div><button onClick={()=>{const csv=['Strike,Type,Expiry,OI,Change OI,Volume,IV,LTP,Change',...analysisRows.map(r=>[r.strike,r.side,activeExpiry,r.oi??'',r.oiChange??'',r.volume??'',r.iv??'',r.ltp??'',r.change??''].join(','))].join('\n');const blob=new Blob([csv],{type:'text/csv;charset=utf-8;'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=`NIFTY-${activeExpiry}-options.csv`;a.click();URL.revokeObjectURL(url);}} className="rounded-lg border border-cyan-300/30 px-3 py-2 text-xs font-bold text-cyan-200">Export CSV</button></div>
