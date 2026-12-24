@@ -2,7 +2,7 @@ import React, { useMemo } from 'react';
 
 export type CommonStockRow = {
   date: string; symbol: string; series?: string; open?: number; high?: number;
-  low?: number; close: number; volume?: number;
+  low?: number; close?: number; volume?: number;
 };
 
 type CommonSignal = {
