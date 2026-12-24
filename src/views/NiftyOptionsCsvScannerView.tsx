@@ -279,7 +279,7 @@ const addOptionTrade=async()=>{const strike=number(tradeStrike),quantity=number(
  const allExpiryComparison=useMemo(()=>{
   // Keep every saved expiry visible; calculate OI metrics from rows that actually contain OI.
   const byExpiry=new Map<string,CsvSnapshot[]>();
-  for(const item of history){const key=normalizeExpiryLabel(item.expiry||item.rows?.find(r=>r.expiry?.trim())?.expiry);const expiryDate=new Date(expiryTime(key)).toISOString().slice(0,10);if(!expiryDate||expiryDate<todayIndia)continue;const list=byExpiry.get(key)||[];list.push(item);}
+  for(const item of history){const key=normalizeExpiryLabel(item.expiry||item.rows?.find(r=>r.expiry?.trim())?.expiry);const expiryDate=new Date(expiryTime(key)).toISOString().slice(0,10);if(!Number.isFinite(expiryTime(key))||!expiryDate||expiryDate<todayIndia)continue;const list=byExpiry.get(key)||[];list.push(item);byExpiry.set(key,list);}
   const sum=(list:OptionRow[],side:Side,key:'oi'|'oiChange'|'volume')=>list.filter(r=>r.side===side).reduce((n,r)=>n+(r[key]||0),0);
   return [...byExpiry.entries()].map(([expiry,snapshots])=>{
    const byDate=new Map<string,CsvSnapshot>();for(const snap of snapshots){const old=byDate.get(snap.date);if(!old||old.uploadedAt.localeCompare(snap.uploadedAt)<0)byDate.set(snap.date,snap);}
