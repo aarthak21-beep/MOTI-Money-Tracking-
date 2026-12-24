@@ -365,20 +365,23 @@ const addOptionTrade=async()=>{const strike=number(tradeStrike),quantity=number(
 
  const strikeRadar=useMemo(()=>{const spot=number(appliedSpotPrice);const map=new Map<number,{ceOi:number;peOi:number;ceAdd:number;peAdd:number}>();analysisRows.forEach(r=>{const v=map.get(r.strike)||{ceOi:0,peOi:0,ceAdd:0,peAdd:0};if(r.side==='CE'){v.ceOi+=r.oi||0;v.ceAdd+=r.oiChange||0;}else{v.peOi+=r.oi||0;v.peAdd+=r.oiChange||0;}map.set(r.strike,v);});const vals=[...map.values()],maxOi=Math.max(1,...vals.map(v=>v.ceOi+v.peOi)),maxAdd=Math.max(1,...vals.map(v=>Math.abs(v.ceAdd)+Math.abs(v.peAdd)));return [...map.entries()].map(([strike,v])=>({strike,...v,totalOi:v.ceOi+v.peOi,netAdd:v.peAdd-v.ceAdd,distance:spot===undefined?undefined:Math.abs(strike-spot),score:(v.ceOi+v.peOi)/maxOi*60+(Math.abs(v.ceAdd)+Math.abs(v.peAdd))/maxAdd*40})).sort((a,b)=>b.score-a.score).slice(0,8);},[analysisRows,appliedSpotPrice]);
  const ivIntelligence=useMemo(()=>{const valid=analysisRows.filter(r=>r.iv!==undefined&&Number.isFinite(r.iv));const avg=(list:OptionRow[])=>list.length?list.reduce((n,r)=>n+(r.iv||0),0)/list.length:undefined;const ce=valid.filter(r=>r.side==='CE'),pe=valid.filter(r=>r.side==='PE'),sorted=valid.map(r=>r.iv as number).sort((a,b)=>a-b),atmRows=analytics.atm===undefined?[]:valid.filter(r=>r.strike===analytics.atm),highest=[...valid].sort((a,b)=>(b.iv||0)-(a.iv||0))[0],ceAvg=avg(ce),peAvg=avg(pe);return {count:valid.length,ceAvg,peAvg,skew:peAvg!==undefined&&ceAvg!==undefined?peAvg-ceAvg:undefined,median:sorted.length?(sorted.length%2?sorted[(sorted.length-1)/2]:(sorted[sorted.length/2-1]+sorted[sorted.length/2])/2):undefined,min:sorted[0],max:sorted[sorted.length-1],atm:avg(atmRows),highest};},[analysisRows,analytics.atm]);
- const spotTrend=useMemo(()=>{
+ // Spot history is expiry-independent: use the latest valid saved NIFTY Spot for each market date across ALL expiries.
+ // If multiple expiry CSVs exist for one date, count that date once and retain the latest upload.
+ const allExpirySpotHistory=useMemo(()=>{
   const byDate=new Map<string,CsvSnapshot>();
-  for(const snapshot of expiryHistory){const value=number(snapshot.spotPrice);if(value===undefined||value<=0)continue;const previous=byDate.get(snapshot.date);if(!previous||previous.uploadedAt.localeCompare(snapshot.uploadedAt)<0)byDate.set(snapshot.date,snapshot);}
-  const points=[...byDate.values()].sort((a,b)=>a.date.localeCompare(b.date)).slice(-5).map(s=>({date:s.date,spot:number(s.spotPrice) as number}));
+  for(const snapshot of history){if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(snapshot.date)||!isValidIsoDate(snapshot.date))continue;const value=number(snapshot.spotPrice);if(value===undefined||value<=0)continue;const previous=byDate.get(snapshot.date);if(!previous||previous.uploadedAt.localeCompare(snapshot.uploadedAt)<0)byDate.set(snapshot.date,snapshot);}
+  return [...byDate.values()].sort((a,b)=>a.date.localeCompare(b.date));
+ },[history]);
+ const spotTrend=useMemo(()=>{
+  const points=allExpirySpotHistory.slice(-5).map(s=>({date:s.date,spot:number(s.spotPrice) as number}));
   if(points.length<3)return {direction:0,count:points.length,change:undefined};
   const first=points[0].spot,last=points[points.length-1].spot;
   const change=first>0?(last/first-1)*100:undefined;
   const direction=change!==undefined&&change>=0.15?1:change!==undefined&&change<=-0.15?-1:0;
   return {direction,count:points.length,change};
- },[expiryHistory]);
+ },[allExpirySpotHistory]);
  const emaTrend=useMemo(()=>{
-  const byDate=new Map<string,CsvSnapshot>();
-  for(const snapshot of expiryHistory){const value=number(snapshot.spotPrice);if(value===undefined||value<=0)continue;const previous=byDate.get(snapshot.date);if(!previous||previous.uploadedAt.localeCompare(snapshot.uploadedAt)<0)byDate.set(snapshot.date,snapshot);}
-  const points=[...byDate.values()].sort((a,b)=>a.date.localeCompare(b.date)).map(s=>number(s.spotPrice) as number);
+  const points=allExpirySpotHistory.map(s=>number(s.spotPrice) as number);
   if(points.length<50)return {ready:false,count:points.length,direction:0,ema20:undefined as number|undefined,ema50:undefined as number|undefined,spot:points[points.length-1]};
   const alpha20=2/21,alpha50=2/51;
   let ema20=points.slice(0,20).reduce((sum,value)=>sum+value,0)/20;
@@ -388,7 +391,7 @@ const addOptionTrade=async()=>{const strike=number(tradeStrike),quantity=number(
   const spot=points[points.length-1];
   const direction=spot>ema20&&ema20>ema50?1:spot<ema20&&ema20<ema50?-1:0;
   return {ready:true,count:points.length,direction,ema20,ema50,spot};
- },[expiryHistory]);
+ },[allExpirySpotHistory]);
  const bestTradeEngine=useMemo(()=>{
   const spot=number(appliedSpotPrice);
   const points={bull:0,bear:0,available:0};
