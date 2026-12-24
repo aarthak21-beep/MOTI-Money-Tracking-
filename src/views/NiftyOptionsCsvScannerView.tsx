@@ -279,7 +279,7 @@ const addOptionTrade=async()=>{const strike=number(tradeStrike),quantity=number(
  const allExpiryComparison=useMemo(()=>{
   // Keep every saved expiry visible; calculate OI metrics from rows that actually contain OI.
   const byExpiry=new Map<string,CsvSnapshot[]>();
-  for(const item of history){const key=normalizeExpiryLabel(item.expiry||item.rows?.find(r=>r.expiry?.trim())?.expiry);const list=byExpiry.get(key)||[];list.push(item);byExpiry.set(key,list);}
+  for(const item of history){const key=normalizeExpiryLabel(item.expiry||item.rows?.find(r=>r.expiry?.trim())?.expiry);const expiryDate=new Date(expiryTime(key)).toISOString().slice(0,10);if(!expiryDate||expiryDate<todayIndia)continue;const list=byExpiry.get(key)||[];list.push(item);}
   const sum=(list:OptionRow[],side:Side,key:'oi'|'oiChange'|'volume')=>list.filter(r=>r.side===side).reduce((n,r)=>n+(r[key]||0),0);
   return [...byExpiry.entries()].map(([expiry,snapshots])=>{
    const byDate=new Map<string,CsvSnapshot>();for(const snap of snapshots){const old=byDate.get(snap.date);if(!old||old.uploadedAt.localeCompare(snap.uploadedAt)<0)byDate.set(snap.date,snap);}
@@ -316,7 +316,7 @@ const addOptionTrade=async()=>{const strike=number(tradeStrike),quantity=number(
     return matched.length?matched.reduce((total,r)=>total+(r.oi as number)-(oldOi.get(r.strike) as number),0):undefined;
    };
    return {expiry,date:latest.date,spot,oiCoverage,ceOi,peOi,pcr:oiUsable&&ceOi?peOi!/ceOi:undefined,volumeCoverage,volumePcr:volumeUsable?peVol/ceVol:undefined,maxPain,support,resistance,ceOiChange:matchedOiDelta('CE'),peOiChange:matchedOiDelta('PE'),spotChange:previous&&spot!==undefined&&number(previous.spotPrice)!==undefined?spot-(number(previous.spotPrice) as number):undefined,hasPrevious:!!previous,complete};
-  }).filter((x):x is NonNullable<typeof x>=>x!==null).sort((a,b)=>a.expiry.localeCompare(b.expiry));
+  }).filter((x):x is NonNullable<typeof x>=>x!==null).sort((a,b)=>expiryTime(a.expiry)-expiryTime(b.expiry));
  },[history]);
  const expiryStrikeMovements=useMemo(()=>expiryDailyHistory.slice(1).flatMap((snapshot,index)=>{
   const previous=expiryDailyHistory[index];const oldMap=new Map(filterRowsBySpot(previous.rows,previous.spotPrice).map(r=>[r.strike+'|'+r.side,r.oi]));
