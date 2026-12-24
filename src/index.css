@@ -1062,3 +1062,115 @@ nav[aria-label], aside { background-color: rgba(8,13,22,.88); }
   .reports-tools-content > section:hover,
   .reports-tools-content > section .grid > div.rounded-xl:hover { transform: none !important; }
 }
+
+
+/* ── Weekly Movement + Candlestick: Smart Pro terminal skin ─────────── */
+.moti-weekly-movement-page { position: relative; isolation: isolate; }
+.moti-weekly-movement-page > .flex:first-of-type {
+  padding: clamp(1rem, 2.5vw, 1.55rem);
+  border: 1px solid rgba(96,165,250,.25);
+  border-radius: 1.25rem;
+  background:
+    radial-gradient(ellipse at 5% 0%, rgba(96,165,250,.16), transparent 44%),
+    radial-gradient(ellipse at 100% 100%, rgba(163,230,53,.10), transparent 42%),
+    linear-gradient(135deg, rgba(20,34,55,.98), rgba(8,15,27,.98));
+  box-shadow: 0 20px 48px -32px rgba(59,130,246,.42), inset 0 1px 0 rgba(255,255,255,.08);
+}
+.moti-weekly-movement-page > .flex:first-of-type h1 {
+  font-size: clamp(1.25rem, 2.5vw, 1.7rem);
+  letter-spacing: -.04em;
+  background: linear-gradient(100deg,#f8fafc 5%,#bfdbfe 48%,#bef264 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  text-shadow: 0 8px 30px rgba(96,165,250,.12);
+}
+.moti-weekly-movement-page > .grid > div {
+  position: relative;
+  overflow: hidden;
+  border-color: rgba(96,165,250,.20) !important;
+  background: linear-gradient(145deg,rgba(24,40,62,.96),rgba(9,17,30,.98)) !important;
+}
+.moti-weekly-movement-page > .grid > div::before {
+  content:"";
+  position:absolute;left:12%;right:12%;top:0;height:1px;
+  background:linear-gradient(90deg,transparent,rgba(163,230,53,.65),rgba(96,165,250,.5),transparent);
+}
+.moti-weekly-movement-page > .grid > div p:last-child {
+  font-variant-numeric: tabular-nums;
+  font-size: clamp(1.35rem,3vw,1.8rem);
+  text-shadow: 0 0 22px rgba(96,165,250,.18);
+}
+.moti-weekly-movement-page > section {
+  border-color: rgba(96,165,250,.19) !important;
+  background:
+    radial-gradient(ellipse at 0% 0%,rgba(96,165,250,.07),transparent 40%),
+    linear-gradient(145deg,rgba(19,31,49,.97),rgba(8,15,27,.99)) !important;
+}
+.moti-weekly-movement-page > section h2 {
+  color:#f1f5f9;
+  letter-spacing:.015em;
+}
+.moti-weekly-movement-page > div.overflow-hidden {
+  border-color:rgba(96,165,250,.22) !important;
+  background:linear-gradient(145deg,rgba(18,30,47,.98),rgba(7,13,24,.99)) !important;
+}
+.moti-weekly-movement-page table thead th {
+  position:sticky;
+  top:0;
+  z-index:1;
+  color:#cbdcf2 !important;
+  background:linear-gradient(180deg,#14243a,#0c1728) !important;
+  border-bottom:1px solid rgba(96,165,250,.22) !important;
+}
+.moti-weekly-movement-page table tbody tr:nth-child(even) { background:rgba(148,163,184,.025); }
+.moti-weekly-movement-page table tbody tr:hover {
+  background:linear-gradient(90deg,rgba(96,165,250,.09),rgba(163,230,53,.045)) !important;
+}
+.moti-weekly-movement-page button {
+  letter-spacing:.015em;
+}
+.moti-weekly-movement-page input:focus,
+.moti-weekly-movement-page select:focus {
+  border-color:rgba(163,230,53,.72) !important;
+  box-shadow:0 0 0 3px rgba(163,230,53,.12),0 0 22px -12px rgba(163,230,53,.45) !important;
+}
+.moti-pattern-panel {
+  border-color:rgba(167,139,250,.30) !important;
+  background:
+    radial-gradient(ellipse at 0% 0%,rgba(139,92,246,.16),transparent 46%),
+    radial-gradient(ellipse at 100% 100%,rgba(96,165,250,.08),transparent 42%),
+    linear-gradient(145deg,#17172e,#0b1221 72%) !important;
+  box-shadow:0 22px 52px -34px rgba(139,92,246,.52),inset 0 1px 0 rgba(255,255,255,.075) !important;
+}
+.moti-pattern-panel > div:first-child h2 {
+  font-size:1rem;
+  letter-spacing:.025em;
+  text-shadow:0 0 22px rgba(167,139,250,.24);
+}
+.moti-pattern-panel > div:nth-child(2) {
+  border-color:rgba(167,139,250,.20) !important;
+  background:linear-gradient(145deg,rgba(7,12,25,.96),rgba(17,22,42,.96)) !important;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.045);
+}
+.moti-pattern-panel svg { filter:drop-shadow(0 5px 16px rgba(139,92,246,.10)); }
+.moti-pattern-panel .grid > div {
+  border-color:rgba(167,139,250,.18) !important;
+  background:linear-gradient(145deg,rgba(31,28,56,.82),rgba(12,17,32,.94)) !important;
+  transition:transform .18s ease,border-color .18s ease,box-shadow .18s ease;
+}
+@media (hover:hover) and (pointer:fine) {
+  .moti-pattern-panel .grid > div:hover {
+    transform:translateY(-2px);
+    border-color:rgba(196,181,253,.42) !important;
+    box-shadow:0 12px 24px -18px rgba(167,139,250,.55);
+  }
+}
+@media (max-width:640px) {
+  .moti-weekly-movement-page > .flex:first-of-type { border-radius:1rem; }
+  .moti-weekly-movement-page table { font-size:.68rem; }
+  .moti-pattern-panel svg { height:11rem; }
+}
+@media (prefers-reduced-motion:reduce) {
+  .moti-pattern-panel .grid > div { transition:none !important; }
+}
