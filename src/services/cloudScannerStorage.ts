@@ -220,6 +220,10 @@ export const deleteScannerData = async (scanner: string): Promise<void> => {
   }
 };
 
+export const loadNiftyOptionsSpotHistory = async (): Promise<Array<{date:string;spot:number;updatedAt?:string|null}>> => {
+  const result = await request<{ snapshots: Array<{date:string;spot:number;updatedAt?:string|null}> }>('/api/nifty-options/history?view=spot-history');
+  return result.snapshots || [];
+};
 export const loadNiftyOptionsHistory = async <T,>(): Promise<T[]> => {
   const result = await request<{ snapshots: T[] }>('/api/nifty-options/history');
   return result.snapshots || [];
