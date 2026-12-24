@@ -237,6 +237,29 @@ const addOptionTrade=async()=>{const strike=number(tradeStrike),quantity=number(
   const bearish=tradeDecision.score<=-3&&spot!==undefined&&analytics.support!==undefined&&spot<analytics.support&&(supportRow?.oiChange||0)<0;
   return {supportOi:supportRow?.oi,supportAdd:supportRow?.oiChange,resistanceOi:resistanceRow?.oi,resistanceAdd:resistanceRow?.oiChange,bullish,bearish};
  },[analysisRows,analytics,appliedSpotPrice,tradeDecision.score]);
+ const bestTradeEngine=useMemo(()=>{
+  const spot=number(appliedSpotPrice);
+  const points={bull:0,bear:0,available:0};
+  const add=(direction:number,weight:number,available=true)=>{if(!available)return;points.available+=weight;if(direction>0)points.bull+=weight;else if(direction<0)points.bear+=weight;};
+  const oiItem=tradeDecision.breakdown.find(x=>x.name==='OI Addition');
+  const volItem=tradeDecision.breakdown.find(x=>x.name==='Volume PCR');
+  const premiumItem=tradeDecision.breakdown.find(x=>x.name==='Premium Movement');
+  add(analytics.pcr===undefined?0:analytics.pcr>=1.15?1:analytics.pcr<=0.85?-1:0,20,analytics.pcr!==undefined);
+  const oiReady=!!oiItem&&!/अपुरा|उपलब्ध नाही/.test(oiItem.detail);
+  add(oiItem?.points||0,25,oiReady);
+  add(volItem?.points||0,15,analytics.volPcr!==undefined);
+  const premiumReady=!!premiumItem&&!/डेटा अपुरा/.test(premiumItem.detail);
+  add(premiumItem?.points||0,15,premiumReady);
+  const levelReady=spot!==undefined&&analytics.support!==undefined&&analytics.resistance!==undefined;
+  add(levelWatch.bullish?1:levelWatch.bearish?-1:0,15,levelReady);
+  const direction=points.bull>points.bear?'BULLISH':points.bear>points.bull?'BEARISH':'NEUTRAL';
+  const winning=Math.max(points.bull,points.bear);
+  const quality=points.available?Math.round(winning/points.available*100):0;
+  const grade=quality>=80?'A':quality>=65?'B':quality>=50?'C':'WAIT';
+  const setup=direction==='BULLISH'?'CE setup watch':direction==='BEARISH'?'PE setup watch':'No directional setup';
+  const confirmation=direction==='BULLISH'? (analytics.resistance!==undefined?'Resistance '+fmt(analytics.resistance)+' वर EOD close आणि पुढील session confirmation आवश्यक.':'Resistance level उपलब्ध नाही.') : direction==='BEARISH'?(analytics.support!==undefined?'Support '+fmt(analytics.support)+' खाली EOD close आणि पुढील session confirmation आवश्यक.':'Support level उपलब्ध नाही.'):'PCR/OI/Volume मध्ये एकाच दिशेची पुष्टी मिळेपर्यंत trade टाळा.';
+  return {direction,quality,grade,setup,confirmation,bull:points.bull,bear:points.bear,available:points.available,ivCoverage:ivIntelligence.count,ivMedian:ivIntelligence.median};
+ },[appliedSpotPrice,analytics,tradeDecision,levelWatch,ivIntelligence]);
  const expiryHistory=useMemo(()=>history.filter(s=>s.expiry===activeExpiry).sort((a,b)=>a.date.localeCompare(b.date)||a.uploadedAt.localeCompare(b.uploadedAt)),[history,activeExpiry]);
  // Daily analytics use the latest upload for each market date; duplicate uploads remain visible in the full history table.
  // OI comparisons only use complete chains; otherwise missing strikes would be treated as zero OI.
@@ -472,6 +495,14 @@ const addOptionTrade=async()=>{const strike=number(tradeStrike),quantity=number(
      <div className="rounded-lg border border-white/5 p-3 col-span-2 sm:col-span-1"><p className="text-[10px] text-slate-400">Bias Score</p><p className="mt-1 font-bold text-white">{tradeDecision.score>0?'+':''}{tradeDecision.score} / 5</p></div>
     </div>
     <div className="mt-3 rounded-lg bg-black/25 p-3"><p className="text-xs font-bold text-cyan-200">काय लक्षात ठेवायचे?</p><p className="mt-1 text-sm text-white">{tradeDecision.trigger}</p><p className="mt-2 text-[11px] text-slate-400">Score range -5 ते +5. PCR, OI addition, Volume PCR आणि Spot जवळील CE/PE premium movement वापरले आहेत. Max Pain फक्त स्वतंत्र संदर्भ आहे; score मध्ये गुण देत नाही. IV volatility दाखवते; दिशा ठरवत नाही म्हणून स्वतंत्र गुण दिलेले नाहीत. हा CSV-आधारित संदर्भ आहे; live signal किंवा buy/sell call नाही.</p></div>
+   </section>
+   <section className="rounded-2xl border border-amber-300/25 bg-gradient-to-br from-[#211b10] via-[#111827] to-[#0b1421] p-4 sm:p-5">
+    <div className="flex flex-wrap items-center justify-between gap-3"><div><p className="text-[10px] font-black tracking-[.2em] text-amber-200">MOTI · BEST TRADE QUALITY ENGINE</p><h2 className="mt-1 text-lg font-black text-white">NIFTY Options Setup Quality</h2><p className="mt-1 text-[11px] text-slate-400">EOD CSV मधील उपलब्ध पुराव्यांची एकत्रित तपासणी · directional score नव्हे, setup quality.</p></div><div className="rounded-xl border border-amber-200/20 bg-black/25 px-4 py-2 text-center"><p className="text-[10px] text-slate-400">Quality</p><p className="text-2xl font-black text-amber-200">{bestTradeEngine.quality}/100</p><p className="text-[10px] font-bold text-white">{bestTradeEngine.grade}</p></div></div>
+    <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4"><div className="rounded-lg bg-black/25 p-3"><p className="text-[10px] text-slate-400">Bias</p><p className={'mt-1 font-black '+(bestTradeEngine.direction==='BULLISH'?'text-emerald-300':bestTradeEngine.direction==='BEARISH'?'text-rose-300':'text-amber-200')}>{bestTradeEngine.direction}</p></div><div className="rounded-lg bg-black/25 p-3"><p className="text-[10px] text-slate-400">Setup</p><p className="mt-1 font-bold text-white">{bestTradeEngine.setup}</p></div><div className="rounded-lg bg-black/25 p-3"><p className="text-[10px] text-slate-400">Bullish evidence</p><p className="mt-1 font-black text-emerald-300">{bestTradeEngine.bull} pts</p></div><div className="rounded-lg bg-black/25 p-3"><p className="text-[10px] text-slate-400">Bearish evidence</p><p className="mt-1 font-black text-rose-300">{bestTradeEngine.bear} pts</p></div></div>
+    <div className="mt-3 h-2 overflow-hidden rounded-full bg-slate-700"><div className="h-full rounded-full bg-amber-300" style={{width:bestTradeEngine.quality+'%'}}/></div>
+    <p className="mt-2 text-xs font-semibold text-white">{bestTradeEngine.confirmation}</p>
+    <div className="mt-3 grid grid-cols-2 gap-2 text-[10px] text-slate-400 sm:grid-cols-3"><p>Evidence coverage: {bestTradeEngine.available}/90 points</p><p>IV rows: {bestTradeEngine.ivCoverage} · median {fmt(bestTradeEngine.ivMedian)}</p><p>IV is context only; no directional points.</p></div>
+    <p className="mt-2 text-[10px] leading-relaxed text-amber-100/70">Weights: PCR 20 · OI Addition 25 · Volume PCR 15 · Premium Movement 15 · Support/Resistance confirmation 15. Missing data score मध्ये धरले जात नाही. EMA trend, Greeks/Theta, IV Rank, option premium target/stop आणि brokerage-adjusted risk/reward या EOD CSV मधून मिळत नाहीत; त्यामुळे हे engine स्वतःहून entry/strike किंवा buy/sell आदेश देत नाही. Backtest आणि पुरेशी history शिवाय score predictive समजू नका.</p>
    </section>
    <section className="rounded-2xl border border-cyan-300/20 bg-gradient-to-br from-[#102b30] via-[#0b1826] to-[#08111d] p-4 sm:p-5">
     <div className="flex flex-wrap items-center justify-between gap-3"><div><p className="text-[11px] font-bold tracking-[.18em] text-cyan-200">MOTIQUANT · MARKET DASHBOARD</p><h2 className="mt-1 text-xl font-black text-white">NIFTY Options Intelligence</h2><p className="mt-1 text-xs text-slate-400">Expiry: {activeExpiry} · Uploaded CSV वर आधारित OI, PCR, Max Pain आणि key levels.</p><p className="mt-1 text-xs text-slate-400">Snapshot Spot Price: {spotPrice?fmt(number(spotPrice)):'नमूद केलेला नाही'}</p></div><button onClick={()=>{const csv=['Strike,Type,Expiry,OI,Change OI,Volume,IV,LTP,Change',...analysisRows.map(r=>[r.strike,r.side,activeExpiry,r.oi??'',r.oiChange??'',r.volume??'',r.iv??'',r.ltp??'',r.change??''].join(','))].join('\n');const blob=new Blob([csv],{type:'text/csv;charset=utf-8;'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=`NIFTY-${activeExpiry}-options.csv`;a.click();URL.revokeObjectURL(url);}} className="rounded-lg border border-cyan-300/30 px-3 py-2 text-xs font-bold text-cyan-200">Export CSV</button></div>
