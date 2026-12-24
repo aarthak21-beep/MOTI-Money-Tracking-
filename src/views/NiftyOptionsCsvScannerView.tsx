@@ -240,8 +240,9 @@ const addOptionTrade=async()=>{const strike=number(tradeStrike),quantity=number(
  // Daily analytics use the latest upload for each market date; duplicate uploads remain visible in the full history table.
  // OI comparisons only use complete chains; otherwise missing strikes would be treated as zero OI.
  const expiryDailyHistory=useMemo(()=>{const byDate=new Map<string,CsvSnapshot>();for(const snapshot of expiryHistory){if(!isCompleteOptionChain(snapshot.rows)||!hasCompleteOiCoverage(snapshot.rows))continue;const current=byDate.get(snapshot.date);if(!current||current.uploadedAt.localeCompare(snapshot.uploadedAt)<0)byDate.set(snapshot.date,snapshot);}return [...byDate.values()].sort((a,b)=>a.date.localeCompare(b.date));},[expiryHistory]);
- // Backtest uses only dates with valid Spot and positive OI on both option sides.
- const backtestDailyHistory=useMemo(()=>{const byDate=new Map<string,CsvSnapshot>();for(const snapshot of expiryHistory){const spot=number(snapshot.spotPrice);if(spot===undefined||spot<=0)continue;if(!isCompleteOptionChain(snapshot.rows)||!hasCompleteOiCoverage(snapshot.rows))continue;const ce=snapshot.rows.filter(r=>r.side==='CE'),pe=snapshot.rows.filter(r=>r.side==='PE');const ceOi=ce.reduce((n,r)=>n+(r.oi||0),0),peOi=pe.reduce((n,r)=>n+(r.oi||0),0);if(!ce.length||!pe.length||ceOi<=0||peOi<=0)continue;const current=byDate.get(snapshot.date);if(!current||current.uploadedAt.localeCompare(snapshot.uploadedAt)<0)byDate.set(snapshot.date,snapshot);}return [...byDate.values()].sort((a,b)=>a.date.localeCompare(b.date));},[expiryHistory]);
+ // Backtest accepts partial chains/OI when at least one valid OI row exists on each side.
+ // Missing strikes/OI are never treated as zero; duplicate uploads resolve to the latest upload per date.
+ const backtestDailyHistory=useMemo(()=>{const byDate=new Map<string,CsvSnapshot>();for(const snapshot of expiryHistory){const spot=number(snapshot.spotPrice);if(spot===undefined||spot<=0)continue;const valid=getAnalyzableOptionRows(snapshot.rows).filter(r=>r.oi!==undefined&&Number.isFinite(r.oi)&&r.oi>=0);const ce=valid.filter(r=>r.side==='CE'),pe=valid.filter(r=>r.side==='PE');const ceOi=ce.reduce((n,r)=>n+(r.oi as number),0),peOi=pe.reduce((n,r)=>n+(r.oi as number),0);if(!ce.length||!pe.length||ceOi<=0||peOi<=0)continue;const current=byDate.get(snapshot.date);if(!current||current.uploadedAt.localeCompare(snapshot.uploadedAt)<0)byDate.set(snapshot.date,snapshot);}return [...byDate.values()].sort((a,b)=>a.date.localeCompare(b.date));},[expiryHistory]);
  const previousSnapshot=expiryDailyHistory.length>1?expiryDailyHistory[expiryDailyHistory.length-2]:undefined;
  const latestSnapshot=expiryDailyHistory.length?expiryDailyHistory[expiryDailyHistory.length-1]:undefined;
  const compareTotals=useMemo(()=>{if(!previousSnapshot||!latestSnapshot)return null;const sum=(list:OptionRow[],side:Side)=>list.filter(r=>r.side===side).reduce((n,r)=>n+(r.oi||0),0);const oldRows=filterRowsBySpot(previousSnapshot.rows,previousSnapshot.spotPrice),newRows=filterRowsBySpot(latestSnapshot.rows,latestSnapshot.spotPrice);const ceOld=sum(oldRows,'CE'),peOld=sum(oldRows,'PE'),ceNew=sum(newRows,'CE'),peNew=sum(newRows,'PE');return {ceDelta:ceNew-ceOld,peDelta:peNew-peOld};},[previousSnapshot,latestSnapshot]);
@@ -322,25 +323,37 @@ const addOptionTrade=async()=>{const strike=number(tradeStrike),quantity=number(
 
  const eodBacktest=useMemo(()=>{
   const pairs=backtestDailyHistory.slice(0,-1).map((snapshot,index)=>{
-   const next=backtestDailyHistory[index+1];const spot=number(snapshot.spotPrice),nextSpot=number(next.spotPrice);
+   const next=backtestDailyHistory[index+1];const previous=backtestDailyHistory[index-1];const spot=number(snapshot.spotPrice),nextSpot=number(next.spotPrice);
    if(spot===undefined||nextSpot===undefined||spot<=0)return null;
-   const scopedRows=filterRowsBySpot(snapshot.rows,snapshot.spotPrice);const ce=scopedRows.filter(r=>r.side==='CE'),pe=scopedRows.filter(r=>r.side==='PE');
-   const sum=(list:OptionRow[],key:'oi'|'oiChange'|'volume')=>list.reduce((n,r)=>n+(r[key]||0),0);
-   const ceOi=sum(ce,'oi'),peOi=sum(pe,'oi'),ceVol=sum(ce,'volume'),peVol=sum(pe,'volume');
+   const scopedRows=getAnalyzableOptionRows(snapshot.rows);const validOi=scopedRows.filter(r=>r.oi!==undefined&&Number.isFinite(r.oi)&&r.oi>=0);const ce=validOi.filter(r=>r.side==='CE'),pe=validOi.filter(r=>r.side==='PE');
+   const ceOi=ce.reduce((n,r)=>n+(r.oi as number),0),peOi=pe.reduce((n,r)=>n+(r.oi as number),0);
    if(ceOi<=0||peOi<=0||!ce.length||!pe.length)return null;
-   const pcr=peOi/ceOi,hasVolume=hasFullSideCoverage(scopedRows,'volume')&&ceVol>0&&peVol>0,volPcr=hasVolume?peVol/ceVol:undefined,ceAdd=sum(ce,'oiChange'),peAdd=sum(pe,'oiChange');
+   const pcr=peOi/ceOi;
+   const volumeRows=scopedRows.filter(r=>r.volume!==undefined&&Number.isFinite(r.volume)&&r.volume>=0);const ceVol=volumeRows.filter(r=>r.side==='CE').reduce((n,r)=>n+(r.volume as number),0),peVol=volumeRows.filter(r=>r.side==='PE').reduce((n,r)=>n+(r.volume as number),0);
+   const hasVolume=hasFullSideCoverage(scopedRows,'volume')&&ceVol>0&&peVol>0,volPcr=hasVolume?peVol/ceVol:undefined;
    let score=0;if(pcr>=1.15)score+=2;else if(pcr<=0.85)score-=2;
-   const hasOiChange=hasFullSideCoverage(scopedRows,'oiChange');const oiThreshold=Math.max(1,Math.max(Math.abs(ceAdd),Math.abs(peAdd))*0.1);if(hasOiChange){if(peAdd-ceAdd>oiThreshold)score+=1;else if(ceAdd-peAdd>oiThreshold)score-=1;}
-   if(volPcr!==undefined){if(volPcr>=1.1)score+=1;else if(volPcr<=0.9)score-=1;}
+   const ceAdd=ce.reduce((n,r)=>n+(r.oiChange||0),0),peAdd=pe.reduce((n,r)=>n+(r.oiChange||0),0);
+   let oiDeltaSource:'CSV Change in OI'|'Previous snapshot matched OI'|'Unavailable'='Unavailable';
+   let oiDeltaCe:number|undefined,oiDeltaPe:number|undefined;
+   const oiChangeRows=scopedRows.filter(r=>r.oi!==undefined&&Number.isFinite(r.oi)&&r.oi>=0);
+   if(hasFullSideCoverage(scopedRows,'oiChange')){oiDeltaCe=ceAdd;oiDeltaPe=peAdd;oiDeltaSource='CSV Change in OI';}
+   else if(previous){
+    const oldRows=getAnalyzableOptionRows(previous.rows).filter(r=>r.oi!==undefined&&Number.isFinite(r.oi)&&r.oi>=0);
+    const oldMap=new Map(oldRows.map(r=>[r.strike+'|'+r.side,r.oi as number]));
+    const matched=oiChangeRows.filter(r=>oldMap.has(r.strike+'|'+r.side));
+    const matchedCe=matched.filter(r=>r.side==='CE'),matchedPe=matched.filter(r=>r.side==='PE');
+    if(matchedCe.length&&matchedPe.length){oiDeltaCe=matchedCe.reduce((n,r)=>n+(r.oi as number)-(oldMap.get(r.strike+'|CE') as number),0);oiDeltaPe=matchedPe.reduce((n,r)=>n+(r.oi as number)-(oldMap.get(r.strike+'|PE') as number),0);oiDeltaSource='Previous snapshot matched OI';}
+   }
+   if(oiDeltaCe!==undefined&&oiDeltaPe!==undefined){const threshold=Math.max(1,Math.max(Math.abs(oiDeltaCe),Math.abs(oiDeltaPe))*0.1);if(oiDeltaPe-oiDeltaCe>threshold)score++;else if(oiDeltaCe-oiDeltaPe>threshold)score--;}
+   if(volPcr!==undefined){if(volPcr>=1.1)score++;else if(volPcr<=0.9)score--;}
    const premiumScope=scopedRows.filter(r=>Math.abs(r.strike-spot)<=500);const premiumDataComplete=hasFullSideCoverage(premiumScope,'change')&&hasFullSideCoverage(premiumScope,'volume');const premiumRows=premiumScope.filter(r=>r.change!==undefined&&r.change!==0&&r.volume!==undefined&&r.volume>0);let bullishPremium=0,bearishPremium=0;for(const r of premiumRows){const weight=r.volume as number,premiumChange=r.change??0;if((r.side==='CE'&&premiumChange>0)||(r.side==='PE'&&premiumChange<0))bullishPremium+=weight;else bearishPremium+=weight;}if(premiumDataComplete&&premiumRows.length>=4&&premiumRows.some(r=>r.side==='CE')&&premiumRows.some(r=>r.side==='PE')&&bullishPremium>bearishPremium*1.2)score++;else if(premiumDataComplete&&premiumRows.length>=4&&premiumRows.some(r=>r.side==='CE')&&premiumRows.some(r=>r.side==='PE')&&bearishPremium>bullishPremium*1.2)score--;
    const signal=score>=3?'UP':score<=-3?'DOWN':'WAIT';
    const actual=nextSpot>spot?'UP':nextSpot<spot?'DOWN':'FLAT';
-   return {date:snapshot.date,nextDate:next.date,spot,nextSpot,signal,score,actual,correct:signal!=='WAIT'&&signal===actual,move:nextSpot-spot,pcr};
+   return {date:snapshot.date,nextDate:next.date,spot,nextSpot,signal,score,actual,correct:signal!=='WAIT'&&signal===actual,move:nextSpot-spot,pcr,oiDeltaSource,oiCoverage:validOi.length+'/'+scopedRows.length};
   }).filter((x):x is NonNullable<typeof x>=>x!==null);
   const trades=pairs.filter(x=>x.signal!=='WAIT');
   return {pairs,trades,correct:trades.filter(x=>x.correct).length,accuracy:trades.length?trades.filter(x=>x.correct).length/trades.length*100:undefined};
- },[backtestDailyHistory]);
- const backtestAnalytics=useMemo(()=>{
+ },[backtestDailyHistory]); const backtestAnalytics=useMemo(()=>{
   const evaluated=eodBacktest.trades;
   const accuracy=(items:typeof evaluated)=>items.length?items.filter(x=>x.correct).length/items.length*100:undefined;
   const ranges=[{label:'PCR < 0.85',test:(p:number)=>p<0.85},{label:'PCR 0.85–1.15',test:(p:number)=>p>=0.85&&p<=1.15},{label:'PCR > 1.15',test:(p:number)=>p>1.15}].map(range=>{const items=evaluated.filter(x=>range.test(x.pcr));return {...range,count:items.length,accuracy:accuracy(items)};});
@@ -541,7 +554,7 @@ const addOptionTrade=async()=>{const strike=number(tradeStrike),quantity=number(
     <p className="text-[10px] font-black tracking-[.22em] text-amber-300">MOTI TERMINAL / 05</p><h2 className="mt-1 text-lg font-black text-white">Strategy Backtest Pro</h2><p className="mt-1 text-xs text-slate-400">Replays PCR + OI addition + volume-PCR + near-Spot premium-movement bias against the next saved spot snapshot. Directional underlying returns, not option P&amp;L; premium movement is a heuristic.</p>
     <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-5">{[['Trades',strategyBacktest.trades],['Win rate',strategyBacktest.winRate===undefined?'—':strategyBacktest.winRate.toFixed(1)+'%'],['Net directional return',strategyBacktest.netReturn.toFixed(2)+'%'],['Profit factor',strategyBacktest.profitFactor===undefined?'—':Number.isFinite(strategyBacktest.profitFactor)?strategyBacktest.profitFactor.toFixed(2):'∞'],['Max drawdown',strategyBacktest.maxDrawdown.toFixed(2)+'%']].map(([label,value])=><div key={String(label)} className="rounded-lg bg-black/25 p-3"><p className="text-[10px] text-slate-500">{label}</p><p className="mt-1 text-lg font-black text-amber-100">{value}</p></div>)}</div>
     <div className="mt-3 overflow-x-auto"><table className="w-full min-w-[540px] text-xs"><thead><tr>{['Signal date','Next date','Signal','Spot return','Strategy return','Equity'].map(x=><th key={x} className="px-2 py-2 text-left">{x}</th>)}</tr></thead><tbody>{strategyBacktest.samples.map((x,i)=><tr key={x.date+'-'+i} className="border-t border-white/5"><td className="px-2 py-2">{x.date}</td><td className="px-2 py-2">{x.nextDate}</td><td className="px-2 py-2">{x.signal}</td><td className="px-2 py-2">{x.returnPct.toFixed(2)}%</td><td className="px-2 py-2">{x.strategyPct.toFixed(2)}%</td><td className="px-2 py-2 font-bold text-cyan-200">{x.equity.toFixed(2)}%</td></tr>)}</tbody></table></div>
-    <p className="mt-2 text-[10px] leading-relaxed text-amber-100/70">Snapshot-to-snapshot directional paper test only; excludes brokerage, slippage, compounding, option Greeks and intraday fills. Sparse history can make metrics unreliable.</p>
+    <p className="mt-2 text-[10px] leading-relaxed text-amber-100/70">Snapshot-to-snapshot directional paper test only; excludes brokerage, slippage, compounding, option Greeks and intraday fills. Partial OI is accepted only when both CE and PE have valid OI; OI Addition uses CSV Change in OI or matched same-strike/side OI from the previous saved snapshot. Missing rows are never zero. Sparse history can make metrics unreliable.</p>
    </section>
    <section className="rounded-2xl border border-emerald-300/20 bg-[#0b1718] p-4">
     <h2 className="font-bold text-white">Live Signal Success Tracking</h2>
