@@ -1,3 +1,4 @@
+import { CommonStockAnalysisPanel } from '../components/CommonStockAnalysisPanel';
 import { ChartPatternPanel } from '../components/ChartPatternPanel';
 import React, { useEffect, useMemo, useState } from 'react';
 import { loadScannerData, saveScannerData, deleteScannerData, deleteScannerSymbol, savePennyStockHistory, compactScannerRows, saveScannerDataSnapshot } from '../services/cloudScannerStorage';
@@ -516,6 +517,7 @@ export const SmartMoneyScreenerView: React.FC = () => {
     { label: 'POWER STOCK', value: analytics.filter(r => powerSignals.get(r.symbol)?.qualified).length, key: 'POWER_STOCK' }
   ];
   return <div className="space-y-5">
+    <CommonStockAnalysisPanel rows={rows} title="Common Stock Analysis · Smart Money" />
     <ChartPatternPanel rows={rows} timeframe="daily" title="Candlestick & Chart Formation Patterns" />
     <section className="rounded-2xl border border-emerald-300/20 bg-gradient-to-br from-[#10251f] via-[#0b1724] to-[#101827] p-5 sm:p-6">
       <div className="flex flex-wrap items-start justify-between gap-3"><div><div className="flex items-center gap-2 text-emerald-300"><Activity className="h-5 w-5"/><span className="text-xs font-bold uppercase tracking-[.18em]">MOTI · Swing / Positional</span></div><h1 className="mt-2 text-2xl font-black text-white sm:text-3xl">Smart Money Screener</h1><p className="mt-2 max-w-2xl text-sm text-slate-300">NSE Full Bhavcopy मधील EQ शेअर्सचे भाव, Volume आणि Turnover वापरून संभाव्य संचय व breakout संकेत. मागील आठवड्याच्या Full Bhavcopy CSV फाइल्स एका ZIP मध्ये टाकून एकदाच upload करा; तोच डेटा Swing Scanner आणि Tips-to-Invest मध्येही सेव्ह होईल.</p></div><span className="rounded-lg border border-emerald-300/20 bg-emerald-300/10 px-3 py-1.5 text-xs font-semibold text-emerald-200">NSE Bhavcopy · Beta</span></div>
