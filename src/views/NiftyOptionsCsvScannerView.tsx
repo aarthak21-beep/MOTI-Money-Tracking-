@@ -159,7 +159,8 @@ const addOptionTrade=async()=>{const strike=number(tradeStrike),quantity=number(
  useEffect(()=>{if(!activeExpirySnapshot)return;setRows((activeExpirySnapshot.rows||[]).map(r=>({...r,expiry:activeExpirySnapshot.expiry||r.expiry})));setFileName(activeExpirySnapshot.fileName||'');setSpotPrice(activeExpirySnapshot.spotPrice||'');setAppliedSpotPrice(activeExpirySnapshot.spotPrice||'');},[activeExpirySnapshot]);
  const expiryRows=useMemo(()=>!activeExpiry?(expiries.length?[]:rows):rows.filter(r=>!r.expiry?.trim()||r.expiry.trim()===activeExpiry),[rows,expiries,activeExpiry]);
  const analysisRows=useMemo(()=>filterRowsBySpot(getAnalyzableOptionRows(expiryRows),appliedSpotPrice),[expiryRows,appliedSpotPrice]);const tableRows=analysisRows;
- const filtered=useMemo(()=>tableRows.filter(r=>(!appliedChainRangeSpot||Math.abs(r.strike-Number(appliedChainRangeSpot))<=1000)&&(side==='ALL'||r.side===side)&&(!query||String(r.strike).includes(query))),[tableRows,side,query,appliedChainRangeSpot]);
+ const inChainRange=(strike:number)=>!appliedChainRangeSpot||Math.abs(strike-Number(appliedChainRangeSpot))<=1000;
+ const filtered=useMemo(()=>tableRows.filter(r=>inChainRange(r.strike)&&(side==='ALL'||r.side===side)&&(!query||String(r.strike).includes(query))),[tableRows,side,query,appliedChainRangeSpot]);
  const totals=useMemo(()=>({ce:analysisRows.filter(r=>r.side==='CE').reduce((s,r)=>s+(r.oi||0),0),pe:analysisRows.filter(r=>r.side==='PE').reduce((s,r)=>s+(r.oi||0),0),vol:analysisRows.reduce((s,r)=>s+(r.volume||0),0)}),[analysisRows]);
  const maxOi=Math.max(1,...analysisRows.map(r=>r.oi||0));
  const analytics=useMemo(()=>{
