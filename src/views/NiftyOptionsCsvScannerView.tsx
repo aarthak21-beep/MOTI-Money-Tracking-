@@ -185,16 +185,31 @@ const addOptionTrade=async()=>{const strike=number(tradeStrike),quantity=number(
   else if(analytics.pcr>=1.15){score+=2;breakdown.push({name:'PCR',points:2,detail:'Put OI तुलनेने मजबूत · '+analytics.oiCoverageText});reasons.push('PCR '+analytics.pcr.toFixed(2)+' (PE OI ÷ CE OI) 1.15 किंवा जास्त — Put OI तुलनेने मजबूत; +2 गुण.');}
   else if(analytics.pcr<=0.85){score-=2;breakdown.push({name:'PCR',points:-2,detail:'Call OI तुलनेने मजबूत · '+analytics.oiCoverageText});reasons.push('PCR '+analytics.pcr.toFixed(2)+' (PE OI ÷ CE OI) 0.85 किंवा कमी — Call OI तुलनेने मजबूत; −2 गुण.');}
   else {breakdown.push({name:'PCR',points:0,detail:'Neutral range · '+analytics.oiCoverageText});reasons.push('PCR '+analytics.pcr.toFixed(2)+' neutral range (0.85 ते 1.15) मध्ये आहे; 0 गुण.');}
-  const oiChangeComplete=hasFullSideCoverage(analysisRows,'oiChange');
-  if(oiChangeComplete){
-   const ceOiChange=analysisRows.filter(r=>r.side==='CE').reduce((n,r)=>n+(r.oiChange as number),0);
-   const peOiChange=analysisRows.filter(r=>r.side==='PE').reduce((n,r)=>n+(r.oiChange as number),0);
+  // Prefer complete CSV Change in OI. If absent, derive deltas from the previous saved snapshot of the same expiry.
+  let oiDeltaRows: {side:Side;delta:number}[] = [];
+  let oiDeltaSource = 'CSV Change in OI';
+  if(hasFullSideCoverage(analysisRows,'oiChange')){
+   oiDeltaRows=analysisRows.map(r=>({side:r.side,delta:r.oiChange as number}));
+  } else {
+   const previousSnapshot=history.filter(s=>s.expiry===activeExpirySnapshot?.expiry&&s.date<((activeExpirySnapshot?.date)||''))
+    .sort((a,b)=>b.date.localeCompare(a.date)||b.uploadedAt.localeCompare(a.uploadedAt))[0];
+   if(previousSnapshot){
+    const previousRows=getAnalyzableOptionRows(filterRowsBySpot(previousSnapshot.rows||[],appliedSpotPrice));
+    const previousOi=new Map(previousRows.filter(r=>r.oi!==undefined&&Number.isFinite(r.oi)&&r.oi>=0).map(r=>[r.strike+'-'+r.side,r.oi as number]));
+    oiDeltaRows=analysisRows.filter(r=>r.oi!==undefined&&Number.isFinite(r.oi)&&r.oi>=0&&previousOi.has(r.strike+'-'+r.side))
+     .map(r=>({side:r.side,delta:(r.oi as number)-(previousOi.get(r.strike+'-'+r.side) as number)}));
+    oiDeltaSource='मागील '+previousSnapshot.date+' snapshot शी OI तुलना';
+   }
+  }
+  const ceDeltas=oiDeltaRows.filter(r=>r.side==='CE'),peDeltas=oiDeltaRows.filter(r=>r.side==='PE');
+  if(ceDeltas.length>0&&peDeltas.length>0){
+   const ceOiChange=ceDeltas.reduce((n,r)=>n+r.delta,0),peOiChange=peDeltas.reduce((n,r)=>n+r.delta,0);
    const oiThreshold=Math.max(1,Math.max(Math.abs(ceOiChange),Math.abs(peOiChange))*0.1);
-   const oiCoverageText=analysisRows.filter(r=>r.side==='CE').length+' CE + '+analysisRows.filter(r=>r.side==='PE').length+' PE rows · CSV Change in OI';
-   if(peOiChange-ceOiChange>oiThreshold){score+=1;breakdown.push({name:'OI Addition',points:1,detail:'PE net OI change जास्त · '+oiCoverageText});reasons.push('CSV Change in OI नुसार PE net addition CE पेक्षा 10% पेक्षा जास्त आहे; +1 गुण ('+oiCoverageText+').');}
-   else if(ceOiChange-peOiChange>oiThreshold){score-=1;breakdown.push({name:'OI Addition',points:-1,detail:'CE net OI change जास्त · '+oiCoverageText});reasons.push('CSV Change in OI नुसार CE net addition PE पेक्षा 10% पेक्षा जास्त आहे; −1 गुण ('+oiCoverageText+').');}
-   else {breakdown.push({name:'OI Addition',points:0,detail:'स्पष्ट फरक नाही · '+oiCoverageText});reasons.push('CSV Change in OI मध्ये CE/PE net addition चा स्पष्ट फरक नाही; 0 गुण ('+oiCoverageText+').');}
-  } else {breakdown.push({name:'OI Addition',points:0,detail:'CE/PE Change in OI coverage अपूर्ण'});reasons.push('CE आणि PE दोन्ही बाजूंच्या प्रत्येक row साठी वैध Change in OI उपलब्ध नसल्यामुळे OI Addition score वगळला आहे; missing values zero मानलेले नाहीत.');}
+   const oiCoverageText=ceDeltas.length+' matched CE + '+peDeltas.length+' matched PE rows · '+oiDeltaSource;
+   if(peOiChange-ceOiChange>oiThreshold){score+=1;breakdown.push({name:'OI Addition',points:1,detail:'PE net OI addition जास्त · '+oiCoverageText});reasons.push(oiDeltaSource+' नुसार PE net OI addition CE पेक्षा 10% पेक्षा जास्त; +1 गुण ('+oiCoverageText+').');}
+   else if(ceOiChange-peOiChange>oiThreshold){score-=1;breakdown.push({name:'OI Addition',points:-1,detail:'CE net OI addition जास्त · '+oiCoverageText});reasons.push(oiDeltaSource+' नुसार CE net OI addition PE पेक्षा 10% पेक्षा जास्त; −1 गुण ('+oiCoverageText+').');}
+   else {breakdown.push({name:'OI Addition',points:0,detail:'स्पष्ट फरक नाही · '+oiCoverageText});reasons.push(oiDeltaSource+' मध्ये CE/PE net OI addition चा स्पष्ट फरक नाही; 0 गुण ('+oiCoverageText+').');}
+  } else {breakdown.push({name:'OI Addition',points:0,detail:'मागील snapshot / matched CE-PE OI data अपुरा'});reasons.push('OI Addition score साठी CSV Change in OI पूर्ण नाही आणि मागील त्याच expiry snapshot मध्ये समान strike चे वैध CE व PE OI दोन्ही उपलब्ध नाहीत; missing values zero मानलेले नाहीत.');}
   const volumeCoverageComplete=hasFullSideCoverage(analysisRows,'volume');
   if(analytics.volPcr!==undefined&&volumeCoverageComplete){if(analytics.volPcr>=1.1){score+=1;breakdown.push({name:'Volume PCR',points:1,detail:'Put-side volume जास्त · पूर्ण coverage'});reasons.push('Volume PCR '+analytics.volPcr.toFixed(2)+' 1.10 पेक्षा जास्त — Put-side volume जास्त; +1 गुण.');}else if(analytics.volPcr<=0.9){score-=1;breakdown.push({name:'Volume PCR',points:-1,detail:'Call-side volume जास्त · पूर्ण coverage'});reasons.push('Volume PCR '+analytics.volPcr.toFixed(2)+' 0.90 पेक्षा कमी — Call-side volume जास्त; −1 गुण.');}else {breakdown.push({name:'Volume PCR',points:0,detail:'Neutral range · पूर्ण coverage'});reasons.push('Volume PCR '+analytics.volPcr.toFixed(2)+' neutral range मध्ये आहे; 0 गुण.');}}else breakdown.push({name:'Volume PCR',points:0,detail:'Volume coverage अपूर्ण / डेटा उपलब्ध नाही'});
   // Weight premium movement by both traded volume and absolute premium change.
