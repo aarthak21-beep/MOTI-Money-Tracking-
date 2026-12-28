@@ -268,9 +268,10 @@ const addOptionTrade=async()=>{const strike=number(tradeStrike),quantity=number(
   const sum=(list:OptionRow[],key:'oi'|'oiChange'|'volume')=>list.reduce((n,r)=>n+(r[key]||0),0);
   const avg=(list:OptionRow[],key:'iv'|'ltp')=>{const values=list.map(r=>r[key]).filter((v):v is number=>v!==undefined&&Number.isFinite(v));return values.length?values.reduce((n,v)=>n+v,0)/values.length:undefined;};
   const oiRows=scopedRows.filter(r=>r.oi!==undefined&&Number.isFinite(r.oi)&&r.oi>=0),oiCe=oiRows.filter(r=>r.side==='CE'),oiPe=oiRows.filter(r=>r.side==='PE');const ceOi=oiCe.reduce((n,r)=>n+(r.oi as number),0),peOi=oiPe.reduce((n,r)=>n+(r.oi as number),0),ceVol=sum(ce,'volume'),peVol=sum(pe,'volume');
-  const strikes=Array.from(new Set(scopedRows.map(r=>r.strike))).sort((a,b)=>a-b);
-  const pain=strikes.map(settle=>({strike:settle,value:scopedRows.reduce((n,r)=>n+(r.side==='CE'?Math.max(0,settle-r.strike):Math.max(0,r.strike-settle))*(r.oi||0),0)})).sort((a,b)=>a.value-b.value)[0]?.strike;
-  const highest=(list:OptionRow[])=>[...list].sort((a,b)=>(b.oi||0)-(a.oi||0))[0]?.strike;
+  const strikes=Array.from(new Set(oiRows.map(r=>r.strike))).sort((a,b)=>a-b);
+  const oiUsable=oiCe.length>0&&oiPe.length>0;
+  const pain=!oiUsable?undefined:strikes.map(settle=>({strike:settle,value:oiRows.reduce((n,r)=>n+(r.side==='CE'?Math.max(0,settle-r.strike):Math.max(0,r.strike-settle))*(r.oi as number),0)})).sort((a,b)=>a.value-b.value)[0]?.strike;
+  const highest=(list:OptionRow[])=>[...list].filter(r=>r.oi!==undefined&&Number.isFinite(r.oi)&&r.oi>=0).sort((a,b)=>(b.oi as number)-(a.oi as number))[0]?.strike;
   const spot=number(snapshot.spotPrice);
   const nearSupport=spot===undefined?undefined:highest(pe.filter(r=>r.strike<spot&&r.strike>=spot-500));
   const nearResistance=spot===undefined?undefined:highest(ce.filter(r=>r.strike>spot&&r.strike<=spot+500));
@@ -449,7 +450,7 @@ const addOptionTrade=async()=>{const strike=number(tradeStrike),quantity=number(
   add(volItem?.points||0,15,volumeReady);
   const premiumReady=!!premiumItem&&!/डेटा अपुरा/.test(premiumItem.detail);
   add(premiumItem?.points||0,15,premiumReady);
-  const levelReady=spot!==undefined&&analytics.support!==undefined&&analytics.resistance!==undefined;
+  const levelReady=spot!==undefined&&analytics.support!==undefined&&analytics.resistance!==undefined&&Number.isFinite(levelWatch.supportAdd)&&Number.isFinite(levelWatch.resistanceAdd);
   add(levelWatch.bullish?1:levelWatch.bearish?-1:0,15,levelReady);
   add(spotTrend.direction,10,spotTrend.count>=3);
   add(emaTrend.direction,10,emaTrend.ready);
