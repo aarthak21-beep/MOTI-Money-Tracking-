@@ -2304,9 +2304,13 @@ export default {
 
       if (request.method === 'GET' && url.searchParams.get('view') === 'spot-history') {
         const result = await env.MOTI_DB.prepare(`
-          SELECT snapshot_date, MAX(spot) AS spot, MAX(updated_at) AS updated_at
-          FROM nifty_options_history_by_expiry
-          GROUP BY snapshot_date
+          SELECT snapshot_date, spot, updated_at
+          FROM (
+            SELECT snapshot_date, spot, updated_at,
+              ROW_NUMBER() OVER (PARTITION BY snapshot_date ORDER BY updated_at DESC, expiry_date DESC) AS row_num
+            FROM nifty_options_history_by_expiry
+          )
+          WHERE row_num = 1
           ORDER BY snapshot_date ASC
         `).all();
         const snapshots = (result.results || []).map(row => ({ date: row.snapshot_date, spot: Number(row.spot), updatedAt: row.updated_at || null }));
