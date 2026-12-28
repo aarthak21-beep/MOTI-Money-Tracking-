@@ -22,6 +22,10 @@ const getAnalyzableOptionRows=(rows:OptionRow[]=[]):OptionRow[]=>rows
  .map(raw=>({...raw,strike:Number(raw.strike),side:normalizeOptionSide(raw.side)!}))
  .sort((a,b)=>a.strike-b.strike||(a.side==='CE'?-1:1));
 const hasFullSideCoverage=(rows:OptionRow[],key:'oi'|'oiChange'|'volume'|'change'):boolean=>{const ce=rows.filter(r=>r.side==='CE'),pe=rows.filter(r=>r.side==='PE');return ce.length>0&&pe.length>0&&ce.every(r=>r[key]!==undefined)&&pe.every(r=>r[key]!==undefined);};
+const pcrDirectionalPoints=(pcr:number|undefined):number=>pcr===undefined?0:pcr>=1.15?2:pcr<=0.85?-2:0;
+const oiAdditionDirectionalPoints=(ceChange:number|undefined,peChange:number|undefined):number=>{if(ceChange===undefined||peChange===undefined)return 0;const threshold=Math.max(1,Math.max(Math.abs(ceChange),Math.abs(peChange))*0.1);return peChange-ceChange>threshold?1:ceChange-peChange>threshold?-1:0;};
+const volumePcrDirectionalPoints=(pcr:number|undefined,complete:boolean):number=>!complete||pcr===undefined?0:pcr>=1.1?1:pcr<=0.9?-1:0;
+const optionChainDirectionalBias=(score:number):'BULLISH'|'BEARISH'|'SIDEWAYS'=>score>=3?'BULLISH':score<=-3?'BEARISH':'SIDEWAYS';
 function split(line:string){const out:string[]=[];let v='',q=false;for(let i=0;i<line.length;i++){const c=line[i];if(c==='"'){if(q&&line[i+1]==='"'){v+='"';i++;}else q=!q;}else if(c===','&&!q){out.push(v.trim());v='';}else v+=c;}out.push(v.trim());return out;}
 export function parse(text:string):OptionRow[]{
  const lines=text.replace(/^\uFEFF/,'').split(/\r?\n/).filter(x=>x.trim()); let hi=-1, headers:string[]=[];
@@ -185,8 +189,8 @@ const addOptionTrade=async()=>{const strike=number(tradeStrike),quantity=number(
   const reasons:string[]=[];const breakdown:{name:string;points:number;detail:string}[]=[];let score=0;
   if(spot===undefined||spot<=0||!analysisRows.length)return {label:'NO TRADE',tone:'text-amber-200',score:0,reasons:['Spot Price Apply करा आणि वैध CE/PE CSV निवडा.'],breakdown:[],trigger:'पुरेसा डेटा उपलब्ध नाही.'};
   if(analytics.pcr===undefined){breakdown.push({name:'PCR',points:0,detail:'दोन्ही बाजूंचा वैध OI उपलब्ध नाही'});reasons.push('PCR score वगळला आहे: वैध CE आणि PE OI दोन्ही बाजूंना उपलब्ध नाहीत किंवा Total CE OI शून्य आहे.');}
-  else if(analytics.pcr>=1.15){score+=2;breakdown.push({name:'PCR',points:2,detail:'Put OI तुलनेने मजबूत · '+analytics.oiCoverageText});reasons.push('PCR '+analytics.pcr.toFixed(2)+' (PE OI ÷ CE OI) 1.15 किंवा जास्त — Put OI तुलनेने मजबूत; +2 गुण.');}
-  else if(analytics.pcr<=0.85){score-=2;breakdown.push({name:'PCR',points:-2,detail:'Call OI तुलनेने मजबूत · '+analytics.oiCoverageText});reasons.push('PCR '+analytics.pcr.toFixed(2)+' (PE OI ÷ CE OI) 0.85 किंवा कमी — Call OI तुलनेने मजबूत; −2 गुण.');}
+  else if(pcrDirectionalPoints(analytics.pcr)>0){breakdown.push({name:'PCR',points:2,detail:'Put OI तुलनेने मजबूत · '+analytics.oiCoverageText});reasons.push('PCR '+analytics.pcr.toFixed(2)+' (PE OI ÷ CE OI) 1.15 किंवा जास्त — Put OI तुलनेने मजबूत; +2 गुण.');}
+  else if(pcrDirectionalPoints(analytics.pcr)<0){breakdown.push({name:'PCR',points:-2,detail:'Call OI तुलनेने मजबूत · '+analytics.oiCoverageText});reasons.push('PCR '+analytics.pcr.toFixed(2)+' (PE OI ÷ CE OI) 0.85 किंवा कमी — Call OI तुलनेने मजबूत; −2 गुण.');}
   else {breakdown.push({name:'PCR',points:0,detail:'Neutral range · '+analytics.oiCoverageText});reasons.push('PCR '+analytics.pcr.toFixed(2)+' neutral range (0.85 ते 1.15) मध्ये आहे; 0 गुण.');}
   // Prefer complete CSV Change in OI. If absent, derive deltas from the previous saved snapshot of the same expiry.
   let oiDeltaRows: {side:Side;delta:number}[] = [];
@@ -209,12 +213,12 @@ const addOptionTrade=async()=>{const strike=number(tradeStrike),quantity=number(
    const ceOiChange=ceDeltas.reduce((n,r)=>n+r.delta,0),peOiChange=peDeltas.reduce((n,r)=>n+r.delta,0);
    const oiThreshold=Math.max(1,Math.max(Math.abs(ceOiChange),Math.abs(peOiChange))*0.1);
    const oiCoverageText=ceDeltas.length+' matched CE + '+peDeltas.length+' matched PE rows · '+oiDeltaSource;
-   if(peOiChange-ceOiChange>oiThreshold){score+=1;breakdown.push({name:'OI Addition',points:1,detail:'PE net OI addition जास्त · '+oiCoverageText});reasons.push(oiDeltaSource+' नुसार PE net OI addition CE पेक्षा 10% पेक्षा जास्त; +1 गुण ('+oiCoverageText+').');}
-   else if(ceOiChange-peOiChange>oiThreshold){score-=1;breakdown.push({name:'OI Addition',points:-1,detail:'CE net OI addition जास्त · '+oiCoverageText});reasons.push(oiDeltaSource+' नुसार CE net OI addition PE पेक्षा 10% पेक्षा जास्त; −1 गुण ('+oiCoverageText+').');}
+   if(oiAdditionDirectionalPoints(ceOiChange,peOiChange)>0){breakdown.push({name:'OI Addition',points:1,detail:'PE net OI addition जास्त · '+oiCoverageText});reasons.push(oiDeltaSource+' नुसार PE net OI addition CE पेक्षा 10% पेक्षा जास्त; +1 गुण ('+oiCoverageText+').');}
+   else if(oiAdditionDirectionalPoints(ceOiChange,peOiChange)<0){breakdown.push({name:'OI Addition',points:-1,detail:'CE net OI addition जास्त · '+oiCoverageText});reasons.push(oiDeltaSource+' नुसार CE net OI addition PE पेक्षा 10% पेक्षा जास्त; −1 गुण ('+oiCoverageText+').');}
    else {breakdown.push({name:'OI Addition',points:0,detail:'स्पष्ट फरक नाही · '+oiCoverageText});reasons.push(oiDeltaSource+' मध्ये CE/PE net OI addition चा स्पष्ट फरक नाही; 0 गुण ('+oiCoverageText+').');}
   } else {breakdown.push({name:'OI Addition',points:0,detail:'मागील snapshot / matched CE-PE OI data अपुरा'});reasons.push('OI Addition score साठी CSV Change in OI पूर्ण नाही आणि मागील त्याच expiry snapshot मध्ये समान strike चे वैध CE व PE OI दोन्ही उपलब्ध नाहीत; missing values zero मानलेले नाहीत.');}
   const volumeCoverageComplete=hasFullSideCoverage(analysisRows,'volume');
-  if(analytics.volPcr!==undefined&&volumeCoverageComplete){if(analytics.volPcr>=1.1){score+=1;breakdown.push({name:'Volume PCR',points:1,detail:'Put-side volume जास्त · पूर्ण coverage'});reasons.push('Volume PCR '+analytics.volPcr.toFixed(2)+' 1.10 पेक्षा जास्त — Put-side volume जास्त; +1 गुण.');}else if(analytics.volPcr<=0.9){score-=1;breakdown.push({name:'Volume PCR',points:-1,detail:'Call-side volume जास्त · पूर्ण coverage'});reasons.push('Volume PCR '+analytics.volPcr.toFixed(2)+' 0.90 पेक्षा कमी — Call-side volume जास्त; −1 गुण.');}else {breakdown.push({name:'Volume PCR',points:0,detail:'Neutral range · पूर्ण coverage'});reasons.push('Volume PCR '+analytics.volPcr.toFixed(2)+' neutral range मध्ये आहे; 0 गुण.');}}else breakdown.push({name:'Volume PCR',points:0,detail:'Volume coverage अपूर्ण / डेटा उपलब्ध नाही'});
+  if(analytics.volPcr!==undefined&&volumeCoverageComplete){if(volumePcrDirectionalPoints(analytics.volPcr,volumeCoverageComplete)>0){breakdown.push({name:'Volume PCR',points:1,detail:'Put-side volume जास्त · पूर्ण coverage'});reasons.push('Volume PCR '+analytics.volPcr.toFixed(2)+' 1.10 पेक्षा जास्त — Put-side volume जास्त; +1 गुण.');}else if(volumePcrDirectionalPoints(analytics.volPcr,volumeCoverageComplete)<0){breakdown.push({name:'Volume PCR',points:-1,detail:'Call-side volume जास्त · पूर्ण coverage'});reasons.push('Volume PCR '+analytics.volPcr.toFixed(2)+' 0.90 पेक्षा कमी — Call-side volume जास्त; −1 गुण.');}else {breakdown.push({name:'Volume PCR',points:0,detail:'Neutral range · पूर्ण coverage'});reasons.push('Volume PCR '+analytics.volPcr.toFixed(2)+' neutral range मध्ये आहे; 0 गुण.');}}else breakdown.push({name:'Volume PCR',points:0,detail:'Volume coverage अपूर्ण / डेटा उपलब्ध नाही'});
   // Weight premium movement by both traded volume and absolute premium change.
   const premiumScope=analysisRows.filter(r=>Math.abs(r.strike-spot)<=500);
   const premiumDataComplete=hasFullSideCoverage(premiumScope,'change')&&hasFullSideCoverage(premiumScope,'volume');
@@ -319,13 +323,11 @@ const addOptionTrade=async()=>{const strike=number(tradeStrike),quantity=number(
    const volumePcr=volumeUsable?peVol/ceVol:undefined;
    const ceOiChange=matchedOiDelta('CE'),peOiChange=matchedOiDelta('PE');
    // Lightweight expiry comparison score from option-chain evidence only; shared NIFTY trend factors are intentionally excluded.
-   let expiryScore=0;
-   if(pcr!==undefined){if(pcr>=1.15)expiryScore+=2;else if(pcr<=0.85)expiryScore-=2;}
-   if(ceOiChange!==undefined&&peOiChange!==undefined){const threshold=Math.max(1,Math.max(Math.abs(ceOiChange),Math.abs(peOiChange))*0.1);if(peOiChange-ceOiChange>threshold)expiryScore++;else if(ceOiChange-peOiChange>threshold)expiryScore--;}
-   if(volumePcr!==undefined){if(volumePcr>=1.1)expiryScore++;else if(volumePcr<=0.9)expiryScore--;}
-   const expiryEvidenceCount=Number(pcr!==undefined)+Number(ceOiChange!==undefined&&peOiChange!==undefined)+Number(volumePcr!==undefined);
+   const volumeCoverageComplete=hasFullSideCoverage(data,'volume');
+   const expiryScore=pcrDirectionalPoints(pcr)+oiAdditionDirectionalPoints(ceOiChange,peOiChange)+volumePcrDirectionalPoints(volumePcr,volumeCoverageComplete);
+   const expiryEvidenceCount=Number(pcr!==undefined)+Number(ceOiChange!==undefined&&peOiChange!==undefined)+Number(volumeCoverageComplete&&volumePcr!==undefined);
    const expiryEvidence=expiryEvidenceCount+'/3';
-   const expiryBias=expiryEvidenceCount<2?(expiryEvidenceCount===0?'INSUFFICIENT':'LIMITED DATA'):expiryScore>=2?'BULLISH':expiryScore<=-2?'BEARISH':'SIDEWAYS';
+   const expiryBias=expiryEvidenceCount<2?(expiryEvidenceCount===0?'INSUFFICIENT':'LIMITED DATA'):optionChainDirectionalBias(expiryScore);
    return {expiry,date:latest.date,spot,oiCoverage,ceOi,peOi,pcr,volumeCoverage,volumePcr,maxPain,support,resistance,ceOiChange,peOiChange,spotChange:previous&&spot!==undefined&&number(previous.spotPrice)!==undefined?spot-(number(previous.spotPrice) as number):undefined,expiryScore,expiryEvidence,expiryBias,hasPrevious:!!previous,complete};
   }).filter((x):x is NonNullable<typeof x>=>x!==null).sort((a,b)=>expiryTime(a.expiry)-expiryTime(b.expiry));
  },[history]);
