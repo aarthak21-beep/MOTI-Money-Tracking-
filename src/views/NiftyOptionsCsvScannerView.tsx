@@ -261,14 +261,14 @@ const addOptionTrade=async()=>{const strike=number(tradeStrike),quantity=number(
   const ce=scopedRows.filter(r=>r.side==='CE'),pe=scopedRows.filter(r=>r.side==='PE');
   const sum=(list:OptionRow[],key:'oi'|'oiChange'|'volume')=>list.reduce((n,r)=>n+(r[key]||0),0);
   const avg=(list:OptionRow[],key:'iv'|'ltp')=>{const values=list.map(r=>r[key]).filter((v):v is number=>v!==undefined&&Number.isFinite(v));return values.length?values.reduce((n,v)=>n+v,0)/values.length:undefined;};
-  const ceOi=sum(ce,'oi'),peOi=sum(pe,'oi'),ceVol=sum(ce,'volume'),peVol=sum(pe,'volume');
+  const oiRows=scopedRows.filter(r=>r.oi!==undefined&&Number.isFinite(r.oi)&&r.oi>=0),oiCe=oiRows.filter(r=>r.side==='CE'),oiPe=oiRows.filter(r=>r.side==='PE');const ceOi=oiCe.reduce((n,r)=>n+(r.oi as number),0),peOi=oiPe.reduce((n,r)=>n+(r.oi as number),0),ceVol=sum(ce,'volume'),peVol=sum(pe,'volume');
   const strikes=Array.from(new Set(scopedRows.map(r=>r.strike))).sort((a,b)=>a-b);
   const pain=strikes.map(settle=>({strike:settle,value:scopedRows.reduce((n,r)=>n+(r.side==='CE'?Math.max(0,settle-r.strike):Math.max(0,r.strike-settle))*(r.oi||0),0)})).sort((a,b)=>a.value-b.value)[0]?.strike;
   const highest=(list:OptionRow[])=>[...list].sort((a,b)=>(b.oi||0)-(a.oi||0))[0]?.strike;
   const spot=number(snapshot.spotPrice);
   const nearSupport=spot===undefined?undefined:highest(pe.filter(r=>r.strike<spot&&r.strike>=spot-500));
   const nearResistance=spot===undefined?undefined:highest(ce.filter(r=>r.strike>spot&&r.strike<=spot+500));
-  const pcr=ceOi?peOi/ceOi:undefined,volumePcr=hasFullSideCoverage(scopedRows,'volume')&&ceVol>0&&peVol>0?peVol/ceVol:undefined;
+  const pcr=oiCe.length>0&&oiPe.length>0&&ceOi>0?peOi/ceOi:undefined,volumePcr=hasFullSideCoverage(scopedRows,'volume')&&ceVol>0&&peVol>0?peVol/ceVol:undefined;
   const previousRows=previous?filterRowsBySpot(previous.rows,previous.spotPrice):[];const previousCe=previousRows.filter(r=>r.side==='CE'),previousPe=previousRows.filter(r=>r.side==='PE');
   const avgValue=(list:OptionRow[],key:'iv'|'ltp')=>{const values=list.map(r=>r[key]).filter((v):v is number=>v!==undefined&&Number.isFinite(v));return values.length?values.reduce((n,v)=>n+v,0)/values.length:undefined;};
   const ceIv=avg(ce,'iv'),peIv=avg(pe,'iv'),ceLtp=avg(ce,'ltp'),peLtp=avg(pe,'ltp');
