@@ -18,7 +18,8 @@ export const CommonStockAnalysisPanel: React.FC<{ rows: CommonStockRow[]; title?
   rows, title = 'Common Stock Analysis'
 }) => {
   const signals = useMemo(() => {
-    const groups = new Map<string, CommonStockRow[]>();
+    type ValidStockRow = CommonStockRow & { close: number; high: number; low: number; volume: number };
+    const groups = new Map<string, ValidStockRow[]>();
     rows.filter((row): row is CommonStockRow & { close: number; high: number; low: number; volume: number } => Boolean(row && row.series !== 'BE' && row.symbol && /^\d{4}-\d{2}-\d{2}$/.test(row.date) &&
       typeof row.close === 'number' && Number.isFinite(row.close) && row.close > 0 && typeof row.high === 'number' && Number.isFinite(row.high) && typeof row.low === 'number' && Number.isFinite(row.low) &&
       typeof row.volume === 'number' && Number.isFinite(row.volume) && row.volume >= 0)
