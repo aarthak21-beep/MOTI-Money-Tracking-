@@ -194,9 +194,11 @@ const addOptionTrade=async()=>{const strike=number(tradeStrike),quantity=number(
   else {breakdown.push({name:'PCR',points:0,detail:'Neutral range · '+analytics.oiCoverageText});reasons.push('PCR '+analytics.pcr.toFixed(2)+' neutral range (0.85 ते 1.15) मध्ये आहे; 0 गुण.');}
   // Prefer complete CSV Change in OI. If absent, derive deltas from the previous saved snapshot of the same expiry.
   let oiDeltaRows: {side:Side;delta:number}[] = [];
-  let oiDeltaSource = 'CSV Change in OI';
+   let oiDeltaSource = 'CSV Change in OI';
+   let oiEvidenceCoverage=0;
   if(hasFullSideCoverage(analysisRows,'oiChange')){
-   oiDeltaRows=analysisRows.map(r=>({side:r.side,delta:r.oiChange as number}));
+    oiEvidenceCoverage=1;
+    oiDeltaRows=analysisRows.map(r=>({side:r.side,delta:r.oiChange as number}));
   } else {
    const previousSnapshot=history.filter(s=>s.expiry===activeExpirySnapshot?.expiry&&s.date<((activeExpirySnapshot?.date)||''))
     .sort((a,b)=>b.date.localeCompare(a.date)||b.uploadedAt.localeCompare(a.uploadedAt))[0];
@@ -209,6 +211,7 @@ const addOptionTrade=async()=>{const strike=number(tradeStrike),quantity=number(
    }
   }
   const ceDeltas=oiDeltaRows.filter(r=>r.side==='CE'),peDeltas=oiDeltaRows.filter(r=>r.side==='PE');let coreOiScore=0;
+   if(oiDeltaSource!=='CSV Change in OI'&&analysisRows.length){const ceCount=analysisRows.filter(r=>r.side==='CE').length,peCount=analysisRows.filter(r=>r.side==='PE').length;oiEvidenceCoverage=Math.min(ceCount?ceDeltas.length/ceCount:0,peCount?peDeltas.length/peCount:0);}
   if(ceDeltas.length>0&&peDeltas.length>0){
    const ceOiChange=ceDeltas.reduce((n,r)=>n+r.delta,0),peOiChange=peDeltas.reduce((n,r)=>n+r.delta,0);
    coreOiScore=oiAdditionDirectionalPoints(ceOiChange,peOiChange);
@@ -234,7 +237,7 @@ const addOptionTrade=async()=>{const strike=number(tradeStrike),quantity=number(
   const tone=score>=3?'text-emerald-300':score<=-3?'text-rose-300':'text-amber-200';
   const supportText=analytics.support===undefined?'near support उपलब्ध नाही':`Near Support ${fmt(analytics.support)}`;const resistanceText=analytics.resistance===undefined?'near resistance उपलब्ध नाही':`Near Resistance ${fmt(analytics.resistance)}`;
   const trigger=score>=3?`${resistanceText} च्या वर EOD close आणि पुढील session confirmation मिळाल्यावरच bullish setup विचारात घ्या.`:score<=-3?`${supportText} च्या खाली EOD close आणि पुढील session confirmation मिळाल्यावरच bearish setup विचारात घ्या.`:`${supportText} आणि ${resistanceText} यांच्या दरम्यान स्पष्ट breakout/breakdown व OI confirmation येईपर्यंत trade टाळा.`;
-  return {label,tone,score,reasons,breakdown,trigger};
+  return {label,tone,score,reasons,breakdown,trigger,oiEvidenceCoverage};
  },[appliedSpotPrice,analysisRows,analytics,history,activeExpirySnapshot]);
  const levelWatch=useMemo(()=>{
   const supportRow=analytics.support===undefined?undefined:analysisRows.find(r=>r.side==='PE'&&r.strike===analytics.support);
@@ -438,7 +441,7 @@ const addOptionTrade=async()=>{const strike=number(tradeStrike),quantity=number(
   // Quality coverage is stricter than the directional score: partial PCR/volume data must not inflate evidence availability.
   add(analytics.pcr===undefined?0:analytics.pcr>=1.15?1:analytics.pcr<=0.85?-1:0,20,analytics.oiCoverageComplete);
   const oiReady=!!oiItem&&!/अपुरा|उपलब्ध नाही/.test(oiItem.detail);
-  add(oiItem?.points||0,25,oiReady);
+  add(oiItem?.points||0,25*(tradeDecision.oiEvidenceCoverage||0),oiReady);
   const volumeReady=!!volItem&&!/अपूर्ण|उपलब्ध नाही/.test(volItem.detail);
   add(volItem?.points||0,15,volumeReady);
   const premiumReady=!!premiumItem&&!/डेटा अपुरा/.test(premiumItem.detail);
