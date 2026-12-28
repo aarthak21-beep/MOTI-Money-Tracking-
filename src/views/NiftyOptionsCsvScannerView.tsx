@@ -435,10 +435,12 @@ const addOptionTrade=async()=>{const strike=number(tradeStrike),quantity=number(
   const oiItem=tradeDecision.breakdown.find(x=>x.name==='OI Addition');
   const volItem=tradeDecision.breakdown.find(x=>x.name==='Volume PCR');
   const premiumItem=tradeDecision.breakdown.find(x=>x.name==='Premium Movement');
-  add(analytics.pcr===undefined?0:analytics.pcr>=1.15?1:analytics.pcr<=0.85?-1:0,20,analytics.pcr!==undefined);
+  // Quality coverage is stricter than the directional score: partial PCR/volume data must not inflate evidence availability.
+  add(analytics.pcr===undefined?0:analytics.pcr>=1.15?1:analytics.pcr<=0.85?-1:0,20,analytics.oiCoverageComplete);
   const oiReady=!!oiItem&&!/अपुरा|उपलब्ध नाही/.test(oiItem.detail);
   add(oiItem?.points||0,25,oiReady);
-  add(volItem?.points||0,15,analytics.volPcr!==undefined);
+  const volumeReady=!!volItem&&!/अपूर्ण|उपलब्ध नाही/.test(volItem.detail);
+  add(volItem?.points||0,15,volumeReady);
   const premiumReady=!!premiumItem&&!/डेटा अपुरा/.test(premiumItem.detail);
   add(premiumItem?.points||0,15,premiumReady);
   const levelReady=spot!==undefined&&analytics.support!==undefined&&analytics.resistance!==undefined;
