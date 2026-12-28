@@ -208,10 +208,10 @@ const addOptionTrade=async()=>{const strike=number(tradeStrike),quantity=number(
     oiDeltaSource='मागील '+previousSnapshot.date+' snapshot शी OI तुलना';
    }
   }
-  const ceDeltas=oiDeltaRows.filter(r=>r.side==='CE'),peDeltas=oiDeltaRows.filter(r=>r.side==='PE');
+  const ceDeltas=oiDeltaRows.filter(r=>r.side==='CE'),peDeltas=oiDeltaRows.filter(r=>r.side==='PE');let coreOiScore=0;
   if(ceDeltas.length>0&&peDeltas.length>0){
    const ceOiChange=ceDeltas.reduce((n,r)=>n+r.delta,0),peOiChange=peDeltas.reduce((n,r)=>n+r.delta,0);
-   const oiThreshold=Math.max(1,Math.max(Math.abs(ceOiChange),Math.abs(peOiChange))*0.1);
+   coreOiScore=oiAdditionDirectionalPoints(ceOiChange,peOiChange);
    const oiCoverageText=ceDeltas.length+' matched CE + '+peDeltas.length+' matched PE rows · '+oiDeltaSource;
    if(oiAdditionDirectionalPoints(ceOiChange,peOiChange)>0){breakdown.push({name:'OI Addition',points:1,detail:'PE net OI addition जास्त · '+oiCoverageText});reasons.push(oiDeltaSource+' नुसार PE net OI addition CE पेक्षा 10% पेक्षा जास्त; +1 गुण ('+oiCoverageText+').');}
    else if(oiAdditionDirectionalPoints(ceOiChange,peOiChange)<0){breakdown.push({name:'OI Addition',points:-1,detail:'CE net OI addition जास्त · '+oiCoverageText});reasons.push(oiDeltaSource+' नुसार CE net OI addition PE पेक्षा 10% पेक्षा जास्त; −1 गुण ('+oiCoverageText+').');}
@@ -219,6 +219,7 @@ const addOptionTrade=async()=>{const strike=number(tradeStrike),quantity=number(
   } else {breakdown.push({name:'OI Addition',points:0,detail:'मागील snapshot / matched CE-PE OI data अपुरा'});reasons.push('OI Addition score साठी CSV Change in OI पूर्ण नाही आणि मागील त्याच expiry snapshot मध्ये समान strike चे वैध CE व PE OI दोन्ही उपलब्ध नाहीत; missing values zero मानलेले नाहीत.');}
   const volumeCoverageComplete=hasFullSideCoverage(analysisRows,'volume');
   if(analytics.volPcr!==undefined&&volumeCoverageComplete){if(volumePcrDirectionalPoints(analytics.volPcr,volumeCoverageComplete)>0){breakdown.push({name:'Volume PCR',points:1,detail:'Put-side volume जास्त · पूर्ण coverage'});reasons.push('Volume PCR '+analytics.volPcr.toFixed(2)+' 1.10 पेक्षा जास्त — Put-side volume जास्त; +1 गुण.');}else if(volumePcrDirectionalPoints(analytics.volPcr,volumeCoverageComplete)<0){breakdown.push({name:'Volume PCR',points:-1,detail:'Call-side volume जास्त · पूर्ण coverage'});reasons.push('Volume PCR '+analytics.volPcr.toFixed(2)+' 0.90 पेक्षा कमी — Call-side volume जास्त; −1 गुण.');}else {breakdown.push({name:'Volume PCR',points:0,detail:'Neutral range · पूर्ण coverage'});reasons.push('Volume PCR '+analytics.volPcr.toFixed(2)+' neutral range मध्ये आहे; 0 गुण.');}}else breakdown.push({name:'Volume PCR',points:0,detail:'Volume coverage अपूर्ण / डेटा उपलब्ध नाही'});
+  score=pcrDirectionalPoints(analytics.pcr)+coreOiScore+volumePcrDirectionalPoints(analytics.volPcr,volumeCoverageComplete);
   // Weight premium movement by both traded volume and absolute premium change.
   const premiumScope=analysisRows.filter(r=>Math.abs(r.strike-spot)<=500);
   const premiumDataComplete=hasFullSideCoverage(premiumScope,'change')&&hasFullSideCoverage(premiumScope,'volume');
@@ -272,12 +273,10 @@ const addOptionTrade=async()=>{const strike=number(tradeStrike),quantity=number(
   const avgValue=(list:OptionRow[],key:'iv'|'ltp')=>{const values=list.map(r=>r[key]).filter((v):v is number=>v!==undefined&&Number.isFinite(v));return values.length?values.reduce((n,v)=>n+v,0)/values.length:undefined;};
   const ceIv=avg(ce,'iv'),peIv=avg(pe,'iv'),ceLtp=avg(ce,'ltp'),peLtp=avg(pe,'ltp');
   const ceIvPrev=avgValue(previousCe,'iv'),peIvPrev=avgValue(previousPe,'iv'),ceLtpPrev=avgValue(previousCe,'ltp'),peLtpPrev=avgValue(previousPe,'ltp');
-  let score=0;if(pcr!==undefined){if(pcr>=1.15)score+=2;else if(pcr<=0.85)score-=2;}
   const ceAdd=sum(ce,'oiChange'),peAdd=sum(pe,'oiChange');
   const hasOiChange=hasFullSideCoverage(scopedRows,'oiChange');
-  const oiThreshold=Math.max(1,Math.max(Math.abs(ceAdd),Math.abs(peAdd))*0.1);
-  if(hasOiChange){if(peAdd-ceAdd>oiThreshold)score++;else if(ceAdd-peAdd>oiThreshold)score--;}
-  if(volumePcr!==undefined){if(volumePcr>=1.1)score++;else if(volumePcr<=0.9)score--;}
+  const volumeCoverageComplete=hasFullSideCoverage(scopedRows,'volume');
+  const score=pcrDirectionalPoints(pcr)+oiAdditionDirectionalPoints(hasOiChange?ceAdd:undefined,hasOiChange?peAdd:undefined)+volumePcrDirectionalPoints(volumePcr,volumeCoverageComplete);
   return {id:snapshot.id,date:snapshot.date,uploadedAt:snapshot.uploadedAt,ceOi,peOi,ceAdd,peAdd,ceVol,peVol,pcr,volumePcr,ceIv,peIv,ceLtp,peLtp,ceIvChange:ceIv!==undefined&&ceIvPrev!==undefined?ceIv-ceIvPrev:undefined,peIvChange:peIv!==undefined&&peIvPrev!==undefined?peIv-peIvPrev:undefined,ceLtpChange:ceLtp!==undefined&&ceLtpPrev!==undefined?ceLtp-ceLtpPrev:undefined,peLtpChange:peLtp!==undefined&&peLtpPrev!==undefined?peLtp-peLtpPrev:undefined,maxPain:pain,support:nearSupport,resistance:nearResistance,spot,bias:score>=3?'BULLISH':score<=-3?'BEARISH':'SIDEWAYS'};
  }),[expiryHistory,expiryDailyHistory]);
  const allExpiryComparison=useMemo(()=>{
