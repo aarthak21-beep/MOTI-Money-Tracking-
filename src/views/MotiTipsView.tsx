@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { FundamentalAnalysisView } from './FundamentalAnalysisView';
 import { Activity, RefreshCw, Search, Info, Star, Bell, BarChart3, Trash2, Download } from 'lucide-react';
 import { loadScannerData, loadNseIndustryMap, deleteScannerSymbol } from '../services/cloudScannerStorage';
 
@@ -25,6 +26,7 @@ const isEquity = (row: Record<string, unknown>) =>
   !/(?:ETF|BEES|LIQUID|GILT|GOLD|SILVER|MUTUAL|FUND)/i.test(String(row.symbol || ''));
 
 export const MotiTipsView: React.FC = () => {
+  const [showFundamentals, setShowFundamentals] = useState(false);
   const [rows, setRows] = useState<Row[]>([]);
   const [loading, setLoading] = useState(true);
   const [errors, setErrors] = useState<string[]>([]);
@@ -291,6 +293,8 @@ export const MotiTipsView: React.FC = () => {
     }
   };
 
+  if (showFundamentals) return <FundamentalAnalysisView onBack={() => setShowFundamentals(false)} />;
+
   return <div className="relative mx-auto max-w-7xl space-y-6 overflow-hidden rounded-2xl bg-[#050b14] p-3 text-slate-200 sm:p-5"><div className="pointer-events-none absolute -left-24 -top-24 h-72 w-72 rounded-full bg-emerald-400/10 blur-3xl" /><div className="pointer-events-none absolute right-0 top-64 h-72 w-72 rounded-full bg-cyan-400/10 blur-3xl" /><div className="relative space-y-6">
     <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-emerald-300/15 bg-gradient-to-br from-[#102b2b] via-[#0b1925] to-[#0a1220] p-5 shadow-xl shadow-black/20">
       <div><div className="flex items-center gap-2"><span className="rounded-xl bg-emerald-300/10 p-2.5"><Activity className="h-6 w-6 text-emerald-300" /></span><h1 className="text-2xl font-black tracking-tight text-white sm:text-3xl">MOTI <span className="text-emerald-300">Tips</span></h1></div>
@@ -298,7 +302,10 @@ export const MotiTipsView: React.FC = () => {
       <button onClick={() => void refresh()} disabled={loading} className="inline-flex items-center gap-2 rounded-xl border border-emerald-300/25 bg-emerald-300/10 px-4 py-2.5 text-xs font-bold text-emerald-100 shadow-lg transition hover:bg-emerald-300/20 disabled:opacity-50"><RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} /> डेटा पुन्हा वाचा</button>
     </div>
 
-    <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+    <div className="flex flex-wrap gap-2">
+      <button onClick={() => setShowFundamentals(true)} className="rounded-xl border border-sky-300/25 bg-sky-300/10 px-4 py-2 text-xs font-bold text-sky-100 hover:bg-sky-300/20">📊 Fundamental Analysis उघडा</button>
+    </div>
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
       <div className="rounded-2xl border border-white/[0.08] bg-gradient-to-br from-[#111f2e] to-[#0a1420] p-4 shadow-lg shadow-black/20 transition hover:-translate-y-0.5 hover:border-emerald-300/20"><p className="text-xs text-slate-400">₹१२०–₹२५० शेअर्स</p><p className="mt-1 text-2xl font-black text-white">{visible.length}</p></div>
       <div className="rounded-xl border border-white/10 bg-[#0b1421] p-3"><p className="text-xs text-slate-400">Watchlist</p><p className="mt-1 text-2xl font-black text-white">{watchlist.length}</p></div>
       <div className="rounded-xl border border-white/10 bg-[#0b1421] p-3"><p className="text-xs text-slate-400">NSE Industry data</p><p className="mt-1 text-lg font-black text-white">{sectorStats.length ? sectorStats.length + ' sectors' : 'Unavailable'}</p></div>
