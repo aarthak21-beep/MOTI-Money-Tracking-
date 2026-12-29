@@ -1,11 +1,12 @@
 import React, { useMemo, useState } from 'react';
-import { ArrowLeft, Search, TrendingUp, Building2, CalendarDays, Info } from 'lucide-react';
+import { ArrowLeft, Search, Building2, CalendarDays, Info } from 'lucide-react';
 import fundamentals from '../data/pennyFundamentals.json';
 
 type Company = {
   symbol: string; company: string; sector: string; segment: string; period: string;
   revenue: number | null; operatingProfit: number | null; opm: number | null;
   netProfit: number | null; eps: number | null; salesGrowthYoY: number | null;
+  grossNpa?: number | null; netNpa?: number | null;
   profitGrowthYoY: number | null; previousPeriod: string | null;
 };
 const data = fundamentals as { source: string; sourceAsOf: string; metricBasis: string; companies: Company[] };
@@ -37,7 +38,7 @@ export const FundamentalAnalysisView: React.FC<{ onBack: () => void }> = ({ onBa
   ] : [];
   return <div className="space-y-5 rounded-2xl bg-[#050b14] p-3 text-slate-200 sm:p-5">
     <div className="flex flex-wrap items-center justify-between gap-3">
-      <div><p className="text-xs font-bold uppercase tracking-widest text-emerald-300">MOTI Tips · Free Module</p><h2 className="mt-1 text-2xl font-black text-white">Fundamental Analysis</h2><p className="mt-1 text-sm text-slate-400">कंपनीचे आर्थिक आकडे आणि वर्षागणिक वाढ तपासा.</p></div>
+      <div><p className="text-xs font-bold uppercase tracking-widest text-emerald-300">MOTI Tips · Free Module</p><h2 className="mt-1 text-2xl font-black text-white">Fundamental Analysis</h2><p className="mt-1 text-sm text-slate-400">कंपनीचे आर्थिक आकडे आणि वर्षागणिक वाढ तपासा. डेटासेटमध्ये {data.companies.length.toLocaleString('en-IN')} कंपन्या आहेत.</p></div>
       <button onClick={onBack} className="inline-flex items-center gap-2 rounded-xl border border-white/10 px-3 py-2 text-sm font-semibold hover:bg-white/5"><ArrowLeft className="h-4 w-4"/> MOTI Tips</button>
     </div>
     <div className="rounded-2xl border border-emerald-300/15 bg-[#0b1724] p-4">
