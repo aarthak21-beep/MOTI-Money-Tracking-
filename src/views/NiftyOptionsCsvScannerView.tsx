@@ -392,15 +392,19 @@ const addOptionTrade=async()=>{const strike=number(tradeStrike),quantity=number(
 
  const strikeRadar=useMemo(()=>{const spot=number(appliedSpotPrice);const map=new Map<number,{ceOi:number;peOi:number;ceAdd:number;peAdd:number}>();analysisRows.forEach(r=>{const v=map.get(r.strike)||{ceOi:0,peOi:0,ceAdd:0,peAdd:0};if(r.side==='CE'){v.ceOi+=r.oi||0;v.ceAdd+=r.oiChange||0;}else{v.peOi+=r.oi||0;v.peAdd+=r.oiChange||0;}map.set(r.strike,v);});const vals=[...map.values()],maxOi=Math.max(1,...vals.map(v=>v.ceOi+v.peOi)),maxAdd=Math.max(1,...vals.map(v=>Math.abs(v.ceAdd)+Math.abs(v.peAdd)));return [...map.entries()].map(([strike,v])=>({strike,...v,totalOi:v.ceOi+v.peOi,netAdd:v.peAdd-v.ceAdd,distance:spot===undefined?undefined:Math.abs(strike-spot),score:(v.ceOi+v.peOi)/maxOi*60+(Math.abs(v.ceAdd)+Math.abs(v.peAdd))/maxAdd*40})).sort((a,b)=>b.score-a.score).slice(0,8);},[analysisRows,appliedSpotPrice]);
  const ivIntelligence=useMemo(()=>{const valid=analysisRows.filter(r=>r.iv!==undefined&&Number.isFinite(r.iv));const avg=(list:OptionRow[])=>list.length?list.reduce((n,r)=>n+(r.iv||0),0)/list.length:undefined;const ce=valid.filter(r=>r.side==='CE'),pe=valid.filter(r=>r.side==='PE'),sorted=valid.map(r=>r.iv as number).sort((a,b)=>a-b),atmRows=analytics.atm===undefined?[]:valid.filter(r=>r.strike===analytics.atm),highest=[...valid].sort((a,b)=>(b.iv||0)-(a.iv||0))[0],ceAvg=avg(ce),peAvg=avg(pe);return {count:valid.length,ceAvg,peAvg,skew:peAvg!==undefined&&ceAvg!==undefined?peAvg-ceAvg:undefined,median:sorted.length?(sorted.length%2?sorted[(sorted.length-1)/2]:(sorted[sorted.length/2-1]+sorted[sorted.length/2])/2):undefined,min:sorted[0],max:sorted[sorted.length-1],atm:avg(atmRows),highest};},[analysisRows,analytics.atm]);
- // Spot history is expiry-independent: use the latest valid saved NIFTY Spot for each market date across ALL expiries.
- // If multiple expiry CSVs exist for one date, count that date once and retain the latest upload.
+ // Build one expiry-independent NIFTY close series. Use the saved daily OHLC close
+ // for dates where available; retain option-CSV spot and legacy spot history as fallbacks.
+ // This lets the uploaded NIFTY OHLC history contribute to EMA20/50 instead of being
+ // used only by candle-pattern confirmation.
  const allExpirySpotHistory=useMemo(()=>{
   const byDate=new Map<string,{date:string;spot:number;uploadedAt:string}>();
   for(const snapshot of history){if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(snapshot.date)||!isValidIsoDate(snapshot.date))continue;const value=number(snapshot.spotPrice);if(value===undefined||value<=0)continue;const previous=byDate.get(snapshot.date);if(!previous||previous.uploadedAt.localeCompare(snapshot.uploadedAt)<0)byDate.set(snapshot.date,{date:snapshot.date,spot:value,uploadedAt:snapshot.uploadedAt});}
   // Older CSV uploads may still live in the legacy NIFTY options history endpoint.
   for(const point of legacySpotRows){const previous=byDate.get(point.date);if(!previous||previous.uploadedAt.localeCompare(point.uploadedAt)<0)byDate.set(point.date,point);}
+  // A validated daily NIFTY OHLC candle's close is the preferred EOD close for that date.
+  for(const candle of niftyOhlcRows){if(!isValidIsoDate(candle.date)||!Number.isFinite(candle.close)||candle.close<=0)continue;byDate.set(candle.date,{date:candle.date,spot:candle.close,uploadedAt:candle.date+'T23:59:59.999Z'});}
   return [...byDate.values()].sort((a,b)=>a.date.localeCompare(b.date));
- },[history,legacySpotRows]);
+ },[history,legacySpotRows,niftyOhlcRows]);
  const spotTrend=useMemo(()=>{
   const points=allExpirySpotHistory.slice(-5).map(s=>({date:s.date,spot:s.spot}));
   if(points.length<3)return {direction:0,count:points.length,change:undefined};
@@ -472,8 +476,8 @@ const addOptionTrade=async()=>{const strike=number(tradeStrike),quantity=number(
   if(opposingTrends>=2)gateReasons.push('दोन trend indicators विरुद्ध दिशा दाखवत आहेत');
   const setupEligible=gateReasons.length===0&&quality>=65;
   const setup=direction==='BULLISH'?'CE setup watch':direction==='BEARISH'?'PE setup watch':'No directional setup';
-  const trendText=spotTrend.count>=3?'Saved all-expiry EOD spot trend: '+(spotTrend.direction>0?'up':spotTrend.direction<0?'down':'flat')+' ('+(spotTrend.change===undefined?'—':spotTrend.change.toFixed(2)+'%')+' over '+spotTrend.count+' unique trading dates across expiries).':'Spot trend: कमीतकमी 3 saved EOD snapshots आवश्यक.';
-  const emaText=emaTrend.ready?'EMA20 '+fmt(emaTrend.ema20)+' · EMA50 '+fmt(emaTrend.ema50)+' · '+(emaTrend.direction>0?'bullish alignment':emaTrend.direction<0?'bearish alignment':'mixed alignment')+'.':'EMA20/50: किमान 50 unique saved EOD spot sessions (सर्व Expiry मिळून) आवश्यक ('+emaTrend.count+'/50).';
+  const trendText=spotTrend.count>=3?'Saved NIFTY EOD close trend: '+(spotTrend.direction>0?'up':spotTrend.direction<0?'down':'flat')+' ('+(spotTrend.change===undefined?'—':spotTrend.change.toFixed(2)+'%')+' over '+spotTrend.count+' unique trading dates across expiries).':'Spot trend: कमीतकमी 3 saved EOD snapshots आवश्यक.';
+  const emaText=emaTrend.ready?'EMA20 '+fmt(emaTrend.ema20)+' · EMA50 '+fmt(emaTrend.ema50)+' · '+(emaTrend.direction>0?'bullish alignment':emaTrend.direction<0?'bearish alignment':'mixed alignment')+'.':'EMA20/50: किमान 50 unique saved NIFTY EOD close sessions (OHLC + सर्व Expiry CSV मिळून) आवश्यक ('+emaTrend.count+'/50).';
   const candleText=niftyCandleTrend.ready?'Daily OHLC '+niftyCandleTrend.date+': '+niftyCandleTrend.detail+'.':'Daily OHLC: '+niftyCandleTrend.detail;
   const confirmation=trendText+' '+emaText+' '+candleText+' '+(direction==='BULLISH'? (analytics.resistance!==undefined?'Resistance '+fmt(analytics.resistance)+' वर EOD close आणि पुढील session confirmation आवश्यक.':'Resistance level उपलब्ध नाही.') : direction==='BEARISH'?(analytics.support!==undefined?'Support '+fmt(analytics.support)+' खाली EOD close आणि पुढील session confirmation आवश्यक.':'Support level उपलब्ध नाही.'):'PCR/OI/Volume मध्ये एकाच दिशेची पुष्टी मिळेपर्यंत trade टाळा.');
   const gateStatus=setupEligible?'SETUP WATCH · price confirmation बाकी':'NO TRADE';
