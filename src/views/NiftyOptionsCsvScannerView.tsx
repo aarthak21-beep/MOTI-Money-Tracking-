@@ -392,17 +392,25 @@ const addOptionTrade=async()=>{const strike=number(tradeStrike),quantity=number(
 
  const strikeRadar=useMemo(()=>{const spot=number(appliedSpotPrice);const map=new Map<number,{ceOi:number;peOi:number;ceAdd:number;peAdd:number}>();analysisRows.forEach(r=>{const v=map.get(r.strike)||{ceOi:0,peOi:0,ceAdd:0,peAdd:0};if(r.side==='CE'){v.ceOi+=r.oi||0;v.ceAdd+=r.oiChange||0;}else{v.peOi+=r.oi||0;v.peAdd+=r.oiChange||0;}map.set(r.strike,v);});const vals=[...map.values()],maxOi=Math.max(1,...vals.map(v=>v.ceOi+v.peOi)),maxAdd=Math.max(1,...vals.map(v=>Math.abs(v.ceAdd)+Math.abs(v.peAdd)));return [...map.entries()].map(([strike,v])=>({strike,...v,totalOi:v.ceOi+v.peOi,netAdd:v.peAdd-v.ceAdd,distance:spot===undefined?undefined:Math.abs(strike-spot),score:(v.ceOi+v.peOi)/maxOi*60+(Math.abs(v.ceAdd)+Math.abs(v.peAdd))/maxAdd*40})).sort((a,b)=>b.score-a.score).slice(0,8);},[analysisRows,appliedSpotPrice]);
  const ivIntelligence=useMemo(()=>{const valid=analysisRows.filter(r=>r.iv!==undefined&&Number.isFinite(r.iv));const avg=(list:OptionRow[])=>list.length?list.reduce((n,r)=>n+(r.iv||0),0)/list.length:undefined;const ce=valid.filter(r=>r.side==='CE'),pe=valid.filter(r=>r.side==='PE'),sorted=valid.map(r=>r.iv as number).sort((a,b)=>a-b),atmRows=analytics.atm===undefined?[]:valid.filter(r=>r.strike===analytics.atm),highest=[...valid].sort((a,b)=>(b.iv||0)-(a.iv||0))[0],ceAvg=avg(ce),peAvg=avg(pe);return {count:valid.length,ceAvg,peAvg,skew:peAvg!==undefined&&ceAvg!==undefined?peAvg-ceAvg:undefined,median:sorted.length?(sorted.length%2?sorted[(sorted.length-1)/2]:(sorted[sorted.length/2-1]+sorted[sorted.length/2])/2):undefined,min:sorted[0],max:sorted[sorted.length-1],atm:avg(atmRows),highest};},[analysisRows,analytics.atm]);
- // Build one expiry-independent NIFTY close series. Use the saved daily OHLC close
- // for dates where available; retain option-CSV spot and legacy spot history as fallbacks.
- // This lets the uploaded NIFTY OHLC history contribute to EMA20/50 instead of being
- // used only by candle-pattern confirmation.
+ // Combine saved spot prices; daily OHLC close takes priority for the same date.
  const allExpirySpotHistory=useMemo(()=>{
   const byDate=new Map<string,{date:string;spot:number;uploadedAt:string}>();
-  for(const snapshot of history){if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(snapshot.date)||!isValidIsoDate(snapshot.date))continue;const value=number(snapshot.spotPrice);if(value===undefined||value<=0)continue;const previous=byDate.get(snapshot.date);if(!previous||previous.uploadedAt.localeCompare(snapshot.uploadedAt)<0)byDate.set(snapshot.date,{date:snapshot.date,spot:value,uploadedAt:snapshot.uploadedAt});}
-  // Older CSV uploads may still live in the legacy NIFTY options history endpoint.
-  for(const point of legacySpotRows){const previous=byDate.get(point.date);if(!previous||previous.uploadedAt.localeCompare(point.uploadedAt)<0)byDate.set(point.date,point);}
-  // A validated daily NIFTY OHLC candle's close is the preferred EOD close for that date.
-  for(const candle of niftyOhlcRows){if(!isValidIsoDate(candle.date)||!Number.isFinite(candle.close)||candle.close<=0)continue;byDate.set(candle.date,{date:candle.date,spot:candle.close,uploadedAt:candle.date+'T23:59:59.999Z'});}
+  const add=(point:{date:string;spot:number;uploadedAt:string})=>{
+   const old=byDate.get(point.date);
+   if(!old||old.uploadedAt<point.uploadedAt)byDate.set(point.date,point);
+  };
+
+  history.forEach(row=>{
+   const spot=number(row.spotPrice);
+   if(isValidIsoDate(row.date)&&spot!==undefined&&spot>0)add({date:row.date,spot,uploadedAt:row.uploadedAt});
+  });
+  legacySpotRows.forEach(add);
+  niftyOhlcRows.forEach(row=>{
+   if(isValidIsoDate(row.date)&&Number.isFinite(row.close)&&row.close>0){
+    byDate.set(row.date,{date:row.date,spot:row.close,uploadedAt:'9999-12-31'});
+   }
+  });
+
   return [...byDate.values()].sort((a,b)=>a.date.localeCompare(b.date));
  },[history,legacySpotRows,niftyOhlcRows]);
  const spotTrend=useMemo(()=>{
