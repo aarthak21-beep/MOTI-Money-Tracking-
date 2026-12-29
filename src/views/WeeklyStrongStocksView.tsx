@@ -192,7 +192,10 @@ export const WeeklyStrongStocksView: React.FC = () => {
       const priorBreakout = priorBase.length === 4 && priorBar.close > Math.max(...priorBase.map(b => b.high));
       const priorVolumeRatio = priorAvgVolume > 0 ? priorBar.volume / priorAvgVolume : 0;
       const priorNearHigh = priorBar.high > 0 && priorBar.close >= priorBar.high * 0.97;
-      const wasStrong = priorBase.length === 4 && priorBreakout && (priorChange ?? 0) >= 2 && priorVolumeRatio >= 1.2 && priorNearHigh;
+      const priorRange = priorBar.high - priorBar.low;
+      const priorBody = Math.abs(priorBar.close - (priorBar.open ?? priorBar.close));
+      const priorCandleConfirmed = priorBar.close > (priorBar.open ?? priorBar.close) && priorRange > 0 && priorBody / priorRange >= 0.5 && priorBar.close >= priorBar.high * 0.97;
+      const wasStrong = priorBase.length === 4 && priorBreakout && (priorChange ?? 0) >= 2 && priorVolumeRatio >= 1.2 && priorNearHigh && priorCandleConfirmed;
       const newStrong = strong && !wasStrong;
       const watch = !strong && (breakout || ((weeklyChange ?? -100) >= 1 && (volumeRatio ?? 0) >= 1.0 && nearHigh));
       const score = (breakout ? 35 : 0) + Math.min(25, Math.max(0, ((weeklyChange ?? 0) / 5) * 25)) + Math.min(25, Math.max(0, (((volumeRatio ?? 0) - 1) / 1) * 25)) + (nearHigh ? 15 : 0);
@@ -211,7 +214,10 @@ export const WeeklyStrongStocksView: React.FC = () => {
         const volRatio = priorAverage > 0 ? current.volume / priorAverage : 0;
         const isBreakout = current.close > Math.max(...prior.map(b => b.high));
         const closesNearHigh = current.high > 0 && current.close >= current.high * 0.97;
-        if (!(isBreakout && change >= 2 && volRatio >= 1.2 && closesNearHigh)) break;
+        const currentRange = current.high - current.low;
+        const currentBody = Math.abs(current.close - (current.open ?? current.close));
+        const currentCandleConfirmed = current.close > (current.open ?? current.close) && currentRange > 0 && currentBody / currentRange >= 0.5 && closesNearHigh;
+        if (!(isBreakout && change >= 2 && volRatio >= 1.2 && closesNearHigh && currentCandleConfirmed)) break;
         consecutiveStrongWeeks++;
       }
       result.push({ symbol, close: latest.close, weeklyOpen: latest.open, weeklyHigh: latest.high, weeklyLow: latest.low, weeklyChange, volumeRatio, breakout, deliveryPct, priorFourWeekHigh, breakoutPct, closeFromHighPct, averageFourWeekVolume: avgVolume, weeklySessionCount, signalReason, status: strong ? 'STRONG' : watch ? 'WATCH' : 'AVOID', score: Math.round(score), week: latest.week, newStrong, breakoutQuality, consecutiveStrongWeeks, candlePattern, candleBodyPct, candleBullish, candleConfirmation, earlyDistancePct: distanceToHighPct, earlyTrendUp: trendUp, earlyCompression: compression, earlyScore: Math.round(earlyScore) });
