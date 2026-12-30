@@ -213,6 +213,16 @@ export const MotiTipsView: React.FC = () => {
   const unrealizedPnl = pricedHoldings.reduce((s,x) => s + x.pnl,0);
   const pricedInvestedValue = pricedHoldings.reduce((s,x) => s + x.avg * x.qty,0);
   const unrealizedPnlPct = pricedInvestedValue > 0 ? unrealizedPnl / pricedInvestedValue * 100 : 0;
+  // Monthly target uses all deposits recorded during the current calendar month.
+  // Actual P&L is the combined unrealized P&L of current open holdings, priced from the latest saved scanner close.
+  const currentMonthKey = localDateKey(new Date()).slice(0, 7);
+  const monthlyDeposits = ledger
+    .filter(x => x.type === 'deposit' && x.date.slice(0, 7) === currentMonthKey)
+    .reduce((sum, x) => sum + x.amount, 0);
+  const monthlyGrowthTarget = monthlyDeposits * 0.10;
+  const monthlyActualPnl = unrealizedPnl;
+  const monthlyAheadBehind = monthlyActualPnl - monthlyGrowthTarget;
+  const monthlyActualPct = monthlyDeposits > 0 ? monthlyActualPnl / monthlyDeposits * 100 : 0;
   const resetLedgerForm = () => {
     setEditingLedgerId(null); setKind('deposit'); setLedgerDate(new Date().toISOString().slice(0,10));
     setAmountInput(''); setSymbolInput(''); setQtyInput('1'); setPriceInput('');
@@ -326,6 +336,19 @@ export const MotiTipsView: React.FC = () => {
           <div className="rounded-lg bg-white/[0.04] p-3"><p className="text-xs text-slate-400">Portfolio Value</p><b className="text-white">{money(portfolioValue)}</b></div>
           <div className="rounded-lg bg-white/[0.04] p-3"><p className="text-xs text-slate-400">या आठवड्याचा Fund</p><b className="text-sky-200">{money(weeklyFund)}</b><p className="mt-1 text-[10px] text-slate-500">Buy: {money(weeklySpent)} · शिल्लक: {money(weeklyFundRemaining)}</p></div>
         </div>
+        <section className="rounded-xl border border-cyan-300/20 bg-cyan-300/[0.04] p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div><h3 className="text-sm font-black text-white">Monthly Capital Growth · 10% Target</h3><p className="mt-1 text-[11px] text-slate-400">या महिन्यातील सर्व deposits एकत्र · दोन्ही/सर्व active holdings चा एकत्रित P&amp;L</p></div>
+            <span className="rounded-lg bg-cyan-300/10 px-3 py-1 text-xs font-bold text-cyan-200">{currentMonthKey}</span>
+          </div>
+          <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+            <div className="rounded-lg bg-white/[0.04] p-3"><p className="text-[11px] text-slate-400">या महिन्यात जमा</p><b className="text-white">{money(monthlyDeposits)}</b></div>
+            <div className="rounded-lg bg-white/[0.04] p-3"><p className="text-[11px] text-slate-400">10% Target</p><b className="text-cyan-200">{money(monthlyGrowthTarget)}</b></div>
+            <div className="rounded-lg bg-white/[0.04] p-3"><p className="text-[11px] text-slate-400">दोन्ही stocks चा P&amp;L</p><b className={monthlyActualPnl >= 0 ? 'text-emerald-300' : 'text-rose-300'}>{monthlyActualPnl >= 0 ? '+' : ''}{money(monthlyActualPnl)}</b><p className="mt-1 text-[10px] text-slate-500">{monthlyActualPct >= 0 ? '+' : ''}{monthlyActualPct.toFixed(2)}% of deposits</p></div>
+            <div className="rounded-lg bg-white/[0.04] p-3"><p className="text-[11px] text-slate-400">{monthlyAheadBehind >= 0 ? 'Target पेक्षा पुढे' : 'Target पेक्षा मागे'}</p><b className={monthlyAheadBehind >= 0 ? 'text-emerald-300' : 'text-rose-300'}>{monthlyAheadBehind >= 0 ? '+' : ''}{money(monthlyAheadBehind)}</b><p className="mt-1 text-[10px] text-slate-500">{monthlyAheadBehind >= 0 ? 'Target गाठला / पुढे' : 'आणखी ' + money(Math.abs(monthlyAheadBehind)) + ' P&L आवश्यक'}</p></div>
+          </div>
+          {monthlyDeposits === 0 && <p className="mt-2 text-[11px] text-amber-200">या महिन्यात Deposit नोंद नाही; Deposit नोंदवल्यावर 10% target मोजला जाईल.</p>}
+        </section>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <div className="rounded-xl border border-white/[0.08] bg-gradient-to-br from-white/[0.06] to-white/[0.02] p-4"><p className="text-xs text-slate-400">सध्याची गुंतवणूक (Cost)</p><b className="text-white">{money(investedValue)}</b></div>
           <div className="rounded-lg border border-white/10 bg-white/[0.03] p-3"><p className="text-xs text-slate-400">Unrealized P&amp;L · उपलब्ध Close वर</p><b className={unrealizedPnl >= 0 ? 'text-emerald-300' : 'text-rose-300'}>{unrealizedPnl >= 0 ? '+' : ''}{money(unrealizedPnl)} ({unrealizedPnl >= 0 ? '+' : ''}{unrealizedPnlPct.toFixed(2)}%)</b><p className="mt-1 text-[10px] text-slate-500">{pricedHoldings.length}/{holdings.length} Holdings ला scanner price उपलब्ध</p></div>
