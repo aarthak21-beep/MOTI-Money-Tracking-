@@ -226,11 +226,6 @@ export const MotiTipsView: React.FC = () => {
     const months = Array.from(additions.keys()).sort();
     let runningTarget = 0;
     let runningActual = 0;
-    const totalPortfolioPnl = ledger.reduce((sum, x) => {
-      if (x.type !== 'sell' || !x.symbol || !x.qty) return sum;
-      // Realized P&L is computed below from average-cost inventory.
-      return sum;
-    }, 0);
     const inventory = new Map<string, { qty: number; cost: number }>();
     let realizedPnl = 0;
     [...ledger].sort((a,b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id)).forEach(x => {
