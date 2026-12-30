@@ -348,7 +348,7 @@ const addOptionTrade=async()=>{const strike=number(tradeStrike),quantity=number(
    const expiryBias=expiryEvidenceCount<2?(expiryEvidenceCount===0?'INSUFFICIENT':'LIMITED DATA'):optionChainDirectionalBias(expiryScore);
    return {expiry,date:latest.date,spot,oiCoverage,ceOi,peOi,pcr,volumeCoverage,volumePcr,maxPain,support,resistance,breakdownLevel,breakdownRetestStatus,ceOiChange,peOiChange,spotChange:previous&&spot!==undefined&&number(previous.spotPrice)!==undefined?spot-(number(previous.spotPrice) as number):undefined,expiryScore,expiryEvidence,expiryBias,hasPrevious:!!previous,complete};
   }).filter((x):x is NonNullable<typeof x>=>x!==null).sort((a,b)=>expiryTime(a.expiry)-expiryTime(b.expiry));
- },[history]);
+ },[history,niftyOhlcRows]);
  const expiryStrikeMovements=useMemo(()=>expiryDailyHistory.slice(1).flatMap((snapshot,index)=>{
   const previous=expiryDailyHistory[index];const oldMap=new Map(filterRowsBySpot(previous.rows,previous.spotPrice).map(r=>[r.strike+'|'+r.side,r.oi]));
   // Compare only strike/side pairs present in both snapshots; a newly listed/absent strike is not zero OI.
