@@ -157,6 +157,9 @@ export const WeeklyStrongStocksView: React.FC = () => {
         (distanceToHighPct >= 0 && distanceToHighPct <= 1 ? 15 : distanceToHighPct <= 2 ? 10 : distanceToHighPct <= 3 ? 5 : 0);
 
       const weeklyChange = previous.close > 0 ? (latest.close / previous.close - 1) * 100 : undefined;
+      // Global Weekly Strong universe gate: stocks below +5% weekly close gain
+      // must not appear in STRONG, WATCH, AVOID, or downstream weekly lists.
+      if (weeklyChange === undefined || weeklyChange < 5) return;
       const avgVolume = base.reduce((sum,b) => sum + b.volume, 0) / base.length;
       const volumeRatio = avgVolume > 0 ? latest.volume / avgVolume : undefined;
       const priorFourWeekHigh = Math.max(...base.map(b => b.high));
