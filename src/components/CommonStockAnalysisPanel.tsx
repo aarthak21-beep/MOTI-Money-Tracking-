@@ -14,8 +14,8 @@ type CommonSignal = {
 const pct = (value?: number) => value === undefined || !Number.isFinite(value)
   ? '—' : `${value > 0 ? '+' : ''}${value.toFixed(2)}%`;
 
-export const CommonStockAnalysisPanel: React.FC<{ rows: CommonStockRow[]; title?: string }> = ({
-  rows, title = 'Common Stock Analysis'
+export const CommonStockAnalysisPanel: React.FC<{ rows: CommonStockRow[]; title?: string; minPrice?: number; maxPrice?: number }> = ({
+  rows, title = 'Common Stock Analysis', minPrice = 1000, maxPrice = 2900
 }) => {
   const signals = useMemo(() => {
     type ValidStockRow = CommonStockRow & { close: number; high: number; low: number; volume: number };
@@ -46,19 +46,19 @@ export const CommonStockAnalysisPanel: React.FC<{ rows: CommonStockRow[]; title?
       const breakout20d = resistance20d !== undefined && latest.close > resistance20d;
       const reading: CommonSignal['reading'] = breakout20d && (volumeRatio ?? 0) >= 1.2 && (change5d ?? 0) > 0
         ? 'BULLISH WATCH' : (change5d ?? 0) > 0 ? 'POSITIVE' : (change5d ?? 0) < 0 ? 'WEAK' : 'NEUTRAL';
-      // Match the ₹1,000–₹2,900 price band used by the Swing, Smart Money and Weekly Strong scanners.
-      if (latest.close < 1000 || latest.close > 2900) return;
+      // Match the ₹{minPrice.toLocaleString('en-IN')}–₹{maxPrice.toLocaleString('en-IN')} price band used by the Swing, Smart Money and Weekly Strong scanners.
+      if (latest.close < minPrice || latest.close > maxPrice) return;
       result.push({ symbol, date: latest.date, close: latest.close, change5d, volumeRatio, resistance20d, breakout20d, reading });
     });
     const priority = { 'BULLISH WATCH': 0, POSITIVE: 1, NEUTRAL: 2, WEAK: 3 };
     return result.sort((a, b) => priority[a.reading] - priority[b.reading] ||
       (b.change5d ?? -Infinity) - (a.change5d ?? -Infinity)).slice(0, 12);
-  }, [rows]);
+  }, [rows, minPrice, maxPrice]);
 
   return <section className="rounded-2xl border border-cyan-300/20 bg-[#0b1421] p-4 sm:p-5">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <div><h2 className="font-bold text-white">{title}</h2>
-        <p className="mt-1 text-xs text-slate-400">Swing, Smart Money आणि Weekly Strong मध्ये वापरलेले समान daily OHLCV नियम. Scanner चे मूळ scores बदलत नाहीत.</p></div>
+        <p className="mt-1 text-xs text-slate-400">Swing आणि Smart Money मध्ये वापरलेले समान daily OHLCV नियम. Scanner चे मूळ scores बदलत नाहीत.</p></div>
       <span className="rounded-lg bg-cyan-300/10 px-3 py-1.5 text-xs font-bold text-cyan-200">Shared Engine</span>
     </div>
     {signals.length === 0 ? <p className="py-5 text-center text-xs text-slate-500">Common analysis साठी पुरेसा valid EQ Bhavcopy data उपलब्ध नाही.</p> :
