@@ -353,7 +353,7 @@ export const SmartMoneyScreenerView: React.FC = () => {
       const stabilityComponent = footprintChange3d === undefined ? 0 : Math.max(0, 10 - Math.max(0, Math.abs(footprintChange3d) - 2) * 3.33);
       const footprintScore = Math.round(Math.min(100, volumeComponent + repeatComponent + absorptionComponent + stabilityComponent));
       return { ...r, turnoverValue, avgVolume, volumeRatio, change, trend5d, weeklyOpen: latestWeek?.open, weeklyHigh: latestWeek?.high, weeklyLow: latestWeek?.low, weeklyClose: latestWeek?.close, weeklyChange, weeklyBreakout, weeklyVolumeRatio, delivery, accumulation, distribution, breakout, signal, score: Math.round(score), availableScore, highVolumeDays, tightHighVolumeDays, footprintSampleDays, footprintChange3d, footprintScore };
-    }).filter(r => !isLikelyEtf(r.symbol) && r.close >= 1000 && r.close <= 2900 && r.turnoverValue >= 10000000)
+    }).filter(r => !isLikelyEtf(r.symbol) && r.close >= 1501 && r.close <= 3200 && r.turnoverValue >= 10000000)
       .sort((a, b) => b.score - a.score);
   }, [rows, groupedHistory]);
   const deliveryMap = useMemo(() => {
@@ -469,7 +469,7 @@ export const SmartMoneyScreenerView: React.FC = () => {
       const swingMerged = Array.from(swingMap.values()).sort((a, b) => a.date.localeCompare(b.date) || a.symbol.localeCompare(b.symbol));
       const compactedSmart = compactScannerRows(merged);
       const compactedSwing = compactScannerRows(swingMerged);
-      if (compactedSmart === merged || compactedSwing === swingMerged || !compactedSmart.length || !compactedSwing.length) throw new Error('₹1,000–₹2,900 price range मध्ये latest EQ stocks सापडले नाहीत; जुना data सुरक्षित ठेवला.');
+      if (compactedSmart === merged || compactedSwing === swingMerged || !compactedSmart.length || !compactedSwing.length) throw new Error('₹1,501–₹3,200 price range मध्ये latest EQ stocks सापडले नाहीत; जुना data सुरक्षित ठेवला.');
       const pennyIncoming = parsed.filter(r => r.close >= 5 && r.close <= 30 && !/(IETF|BEES|ETF|CASE)$/.test(r.symbol)).map(r => ({
         symbol: r.symbol, series: r.series, date: r.date, close: r.close, volume: r.volume,
         deliveryPct: r.deliveryPct ?? (r.deliveryQty !== undefined && r.volume > 0 ? r.deliveryQty / r.volume * 100 : undefined),
@@ -517,7 +517,7 @@ export const SmartMoneyScreenerView: React.FC = () => {
     { label: 'POWER STOCK', value: analytics.filter(r => powerSignals.get(r.symbol)?.qualified).length, key: 'POWER_STOCK' }
   ];
   return <div className="space-y-5">
-    <CommonStockAnalysisPanel rows={rows} title="Common Stock Analysis · Smart Money" />
+    <CommonStockAnalysisPanel rows={rows} title="Common Stock Analysis · Smart Money" minPrice={1501} maxPrice={3200} />
     <ChartPatternPanel rows={rows} timeframe="daily" title="Candlestick & Chart Formation Patterns" />
     <section className="rounded-2xl border border-emerald-300/20 bg-gradient-to-br from-[#10251f] via-[#0b1724] to-[#101827] p-5 sm:p-6">
       <div className="flex flex-wrap items-start justify-between gap-3"><div><div className="flex items-center gap-2 text-emerald-300"><Activity className="h-5 w-5"/><span className="text-xs font-bold uppercase tracking-[.18em]">MOTI · Swing / Positional</span></div><h1 className="mt-2 text-2xl font-black text-white sm:text-3xl">Smart Money Screener</h1><p className="mt-2 max-w-2xl text-sm text-slate-300">NSE Full Bhavcopy मधील EQ शेअर्सचे भाव, Volume आणि Turnover वापरून संभाव्य संचय व breakout संकेत. मागील आठवड्याच्या Full Bhavcopy CSV फाइल्स एका ZIP मध्ये टाकून एकदाच upload करा; तोच डेटा Swing Scanner आणि Tips-to-Invest मध्येही सेव्ह होईल.</p></div><span className="rounded-lg border border-emerald-300/20 bg-emerald-300/10 px-3 py-1.5 text-xs font-semibold text-emerald-200">NSE Bhavcopy · Beta</span></div>
