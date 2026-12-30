@@ -14,8 +14,8 @@ const detectCandles = (a: Candle[]): Finding[] => {
     const add = (name: string, kind: Finding['kind'], detail: string) => {
       out.push({ name: `${name} · ${c.date}`, kind, detail });
     };
-    if (body / range <= 0.1) add('Doji', 'Neutral', 'Open आणि close जवळपास समान — indecision; पुढील candle confirmation आवश्यक.');
-    else if (body / range <= 0.3 && upper >= body && lower >= body) add('Spinning Top', 'Neutral', 'लहान body आणि दोन्ही बाजूंना wicks — indecision.');
+    if (body / range <= 0.12) add('Doji', 'Neutral', 'Body एकूण candle range च्या 12% किंवा कमी — Open आणि Close जवळपास समान; confirmation आवश्यक.');
+    else if (body / range <= 0.30 && upper >= body && lower >= body && Math.min(upper, lower) / Math.max(upper, lower) >= 0.70) add('Spinning Top', 'Neutral', 'Body 12–30% आणि वरची-खालची wick साधारण समान (फरक 30% च्या आत) — indecision.');
     if (body > 0 && lower >= body * 2 && upper <= body * 0.6 && c.close >= c.open)
       add('Hammer', 'Bullish', 'लांब lower wick; downtrend context आणि पुढील bullish confirmation आवश्यक.');
     if (body > 0 && upper >= body * 2 && lower <= body * 0.6 && c.close <= c.open)
