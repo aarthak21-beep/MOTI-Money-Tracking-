@@ -14,8 +14,8 @@ type CommonSignal = {
 const pct = (value?: number) => value === undefined || !Number.isFinite(value)
   ? '—' : `${value > 0 ? '+' : ''}${value.toFixed(2)}%`;
 
-export const CommonStockAnalysisPanel: React.FC<{ rows: CommonStockRow[]; title?: string; minPrice?: number; maxPrice?: number }> = ({
-  rows, title = 'Common Stock Analysis', minPrice = 1000, maxPrice = 2900
+export const CommonStockAnalysisPanel: React.FC<{ rows: CommonStockRow[]; title?: string; minPrice?: number; maxPrice?: number; minChange5d?: number }> = ({
+  rows, title = 'Common Stock Analysis', minPrice = 1000, maxPrice = 2900, minChange5d
 }) => {
   const signals = useMemo(() => {
     type ValidStockRow = CommonStockRow & { close: number; high: number; low: number; volume: number };
@@ -48,20 +48,21 @@ export const CommonStockAnalysisPanel: React.FC<{ rows: CommonStockRow[]; title?
         ? 'BULLISH WATCH' : (change5d ?? 0) > 0 ? 'POSITIVE' : (change5d ?? 0) < 0 ? 'WEAK' : 'NEUTRAL';
       // Apply the price band supplied by the parent scanner; Weekly Strong keeps its own default band.
       if (latest.close < minPrice || latest.close > maxPrice) return;
+      if (minChange5d !== undefined && (change5d === undefined || change5d < minChange5d)) return;
       result.push({ symbol, date: latest.date, close: latest.close, change5d, volumeRatio, resistance20d, breakout20d, reading });
     });
     const priority = { 'BULLISH WATCH': 0, POSITIVE: 1, NEUTRAL: 2, WEAK: 3 };
     return result.sort((a, b) => priority[a.reading] - priority[b.reading] ||
       (b.change5d ?? -Infinity) - (a.change5d ?? -Infinity)).slice(0, 12);
-  }, [rows, minPrice, maxPrice]);
+  }, [rows, minPrice, maxPrice, minChange5d]);
 
   return <section className="rounded-2xl border border-cyan-300/20 bg-[#0b1421] p-4 sm:p-5">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <div><h2 className="font-bold text-white">{title}</h2>
-        <p className="mt-1 text-xs text-slate-400">Swing आणि Smart Money मध्ये वापरलेले समान daily OHLCV नियम. Scanner चे मूळ scores बदलत नाहीत.</p></div>
+        <p className="mt-1 text-xs text-slate-400">Swing आणि Smart Money मध्ये वापरलेले समान daily OHLCV नियम. {minChange5d !== undefined ? `5-session change किमान ${minChange5d}% आवश्यक.` : ''} Scanner चे मूळ scores बदलत नाहीत.</p></div>
       <span className="rounded-lg bg-cyan-300/10 px-3 py-1.5 text-xs font-bold text-cyan-200">Shared Engine</span>
     </div>
-    {signals.length === 0 ? <p className="py-5 text-center text-xs text-slate-500">Common analysis साठी पुरेसा valid EQ Bhavcopy data उपलब्ध नाही.</p> :
+    {signals.length === 0 ? <p className="py-5 text-center text-xs text-slate-500">या price आणि 5-session change filter साठी पात्र stock उपलब्ध नाही.</p> :
       <div className="mt-3 overflow-x-auto"><table className="w-full min-w-[650px] text-left text-xs">
         <thead className="border-b border-white/10 text-slate-400"><tr>
           {['Symbol','Date','Close','5-session Change','Volume vs 20D','20D Breakout','Common Reading'].map(label => <th key={label} className="px-3 py-2 font-semibold">{label}</th>)}
