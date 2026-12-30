@@ -524,13 +524,16 @@ const addOptionTrade=async()=>{const strike=number(tradeStrike),quantity=number(
   add(spotTrend.direction,10,spotTrend.count>=3);
   add(emaTrend.direction,10,emaTrend.ready);
   add(niftyCandleTrend.direction,10,niftyCandleTrend.ready);
+  const structureDirection=ohlcAdvanced.structure?.startsWith('Bullish · HH + HL')?1:ohlcAdvanced.structure?.startsWith('Bearish · LH + LL')?-1:0;
+  const structureReady=structureDirection!==0;
+  add(structureDirection,10,structureReady);
   const direction=points.bull>points.bear?'BULLISH':points.bear>points.bull?'BEARISH':'NEUTRAL';
   const winning=Math.max(points.bull,points.bear);
   const quality=points.available?Math.round(winning/points.available*100):0;
   const grade=quality>=80?'A':quality>=65?'B':quality>=50?'C':'WAIT';
   // Hard risk gate: a directional score alone must never be treated as an entry signal.
   const directionalLead=winning-Math.min(points.bull,points.bear);
-  const trendDirections=[spotTrend.count>=5?spotTrend.direction:0,emaTrend.ready?emaTrend.direction:0,niftyCandleTrend.ready?niftyCandleTrend.direction:0].filter(Boolean);
+  const trendDirections=[spotTrend.count>=5?spotTrend.direction:0,emaTrend.ready?emaTrend.direction:0,niftyCandleTrend.ready?niftyCandleTrend.direction:0,structureReady?structureDirection:0].filter(Boolean);
   const alignedTrends=direction==='BULLISH'?trendDirections.filter(x=>x>0).length:direction==='BEARISH'?trendDirections.filter(x=>x<0).length:0;
   const opposingTrends=direction==='BULLISH'?trendDirections.filter(x=>x<0).length:direction==='BEARISH'?trendDirections.filter(x=>x>0).length:0;
   const gateReasons:string[]=[];
@@ -546,12 +549,13 @@ const addOptionTrade=async()=>{const strike=number(tradeStrike),quantity=number(
   const trendText=spotTrend.count>=5?'Saved NIFTY EOD close trend: '+(spotTrend.direction>0?'up':spotTrend.direction<0?'down':'flat')+' ('+(spotTrend.change===undefined?'—':spotTrend.change.toFixed(2)+'%')+' over '+spotTrend.count+' unique trading dates across expiries).':'Spot trend: दिशात्मक score साठी 5 unique trading dates आवश्यक ('+spotTrend.count+'/5).';
   const emaText=emaTrend.ready?'EMA20 '+fmt(emaTrend.ema20)+' · EMA50 '+fmt(emaTrend.ema50)+' · '+(emaTrend.direction>0?'bullish alignment':emaTrend.direction<0?'bearish alignment':'mixed alignment')+'.':'EMA20/50: किमान 50 unique saved NIFTY EOD close sessions (OHLC + सर्व Expiry CSV मिळून) आवश्यक ('+emaTrend.count+'/50).';
   const candleText=niftyCandleTrend.ready?'Daily OHLC '+niftyCandleTrend.date+': '+niftyCandleTrend.detail+'.':'Daily OHLC: '+niftyCandleTrend.detail;
-  const confirmation=trendText+' '+emaText+' '+candleText+' '+(direction==='BULLISH'? (analytics.resistance!==undefined?'Nearest Resistance '+fmt(analytics.resistance)+' ('+fmt(analytics.resistanceDistance)+' points) वर EOD close आणि पुढील session confirmation आवश्यक.':'200 points च्या आत Nearest Resistance उपलब्ध नाही.') : direction==='BEARISH'?(analytics.support!==undefined?'Nearest Support '+fmt(analytics.support)+' ('+fmt(analytics.supportDistance)+' points दूर) खाली EOD close आणि पुढील session confirmation आवश्यक.':'200 points च्या आत Nearest Support उपलब्ध नाही; Major Support '+fmt(analytics.majorSupport)+' दूर आहे.'):'PCR/OI/Volume मध्ये एकाच दिशेची पुष्टी मिळेपर्यंत trade टाळा.');
+  const structureText='5-Candle Market Structure: '+ohlcAdvanced.structure+'. '+(structureReady?'Confirmed structure adds '+(structureDirection>0?'+10 bullish':'-10 bearish')+' points.':'Mixed/Developing structure excluded from score.')+' '+ohlcAdvanced.structureDetail;
+  const confirmation=trendText+' '+emaText+' '+candleText+' '+structureText+' '+(direction==='BULLISH'? (analytics.resistance!==undefined?'Nearest Resistance '+fmt(analytics.resistance)+' ('+fmt(analytics.resistanceDistance)+' points) वर EOD close आणि पुढील session confirmation आवश्यक.':'200 points च्या आत Nearest Resistance उपलब्ध नाही.') : direction==='BEARISH'?(analytics.support!==undefined?'Nearest Support '+fmt(analytics.support)+' ('+fmt(analytics.supportDistance)+' points दूर) खाली EOD close आणि पुढील session confirmation आवश्यक.':'200 points च्या आत Nearest Support उपलब्ध नाही; Major Support '+fmt(analytics.majorSupport)+' दूर आहे.'):'PCR/OI/Volume मध्ये एकाच दिशेची पुष्टी मिळेपर्यंत trade टाळा.');
   const gateStatus=setupEligible?'SETUP WATCH · price confirmation बाकी':'NO TRADE';
   const gateDetail=setupEligible?'Quality आणि trend gate pass; तरीही level breakout/breakdown व पुढील session confirmation शिवाय entry नाही.':gateReasons.join(' · ')||'Quality score 65 पेक्षा कमी';
-  const coverageDetails=[`PCR: ${analytics.pcr===undefined||!analytics.oiCoverageComplete?'अपूर्ण':'उपलब्ध'}`,`OI Addition: ${oiReady?Math.round((tradeDecision.oiEvidenceCoverage||0)*100)+'% coverage':'अपूर्ण'}`,`Volume PCR: ${volumeReady?'उपलब्ध':'अपूर्ण'}`,`Premium Movement: ${premiumReady?'उपलब्ध':'अपूर्ण'}`,`Support/Resistance: ${levelReady?'उपलब्ध':'अपूर्ण'}`,`5D Trend: ${spotTrend.count>=5?'उपलब्ध':spotTrend.count+'/5'}`,`EMA20/50: ${emaTrend.ready?'उपलब्ध':emaTrend.count+'/50'}`,`Daily OHLC: ${niftyCandleTrend.ready?'उपलब्ध':niftyCandleTrend.count+'/3'}`];
+  const coverageDetails=[`PCR: ${analytics.pcr===undefined||!analytics.oiCoverageComplete?'अपूर्ण':'उपलब्ध'}`,`OI Addition: ${oiReady?Math.round((tradeDecision.oiEvidenceCoverage||0)*100)+'% coverage':'अपूर्ण'}`,`Volume PCR: ${volumeReady?'उपलब्ध':'अपूर्ण'}`,`Premium Movement: ${premiumReady?'उपलब्ध':'अपूर्ण'}`,`Support/Resistance: ${levelReady?'उपलब्ध':'अपूर्ण'}`,`5D Trend: ${spotTrend.count>=5?'उपलब्ध':spotTrend.count+'/5'}`,`EMA20/50: ${emaTrend.ready?'उपलब्ध':emaTrend.count+'/50'}`,`Daily OHLC: ${niftyCandleTrend.ready?'उपलब्ध':niftyCandleTrend.count+'/3'}`,`5-Candle Structure: ${structureReady?(structureDirection>0?'Bullish +10':'Bearish -10'):'Excluded · '+ohlcAdvanced.structure}`];
   return {direction,quality,grade,setup,confirmation,gateStatus,gateDetail,setupEligible,bull:points.bull,bear:points.bear,available:points.available,coverageDetails,ivCoverage:ivIntelligence.count,ivMedian:ivIntelligence.median,emaTrend,candleTrend:niftyCandleTrend};
- },[appliedSpotPrice,analytics,tradeDecision,levelWatch,ivIntelligence,spotTrend,emaTrend,niftyCandleTrend]);
+ },[appliedSpotPrice,analytics,tradeDecision,levelWatch,ivIntelligence,spotTrend,emaTrend,niftyCandleTrend,ohlcAdvanced.structure,ohlcAdvanced.structureDetail]);
  const marketReading=useMemo(()=>{
   const bullish=tradeDecision.breakdown.filter(x=>x.points>0).map(x=>x.name);
   const bearish=tradeDecision.breakdown.filter(x=>x.points<0).map(x=>x.name);
