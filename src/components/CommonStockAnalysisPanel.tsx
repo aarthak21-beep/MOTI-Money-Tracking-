@@ -46,7 +46,7 @@ export const CommonStockAnalysisPanel: React.FC<{ rows: CommonStockRow[]; title?
       const breakout20d = resistance20d !== undefined && latest.close > resistance20d;
       const reading: CommonSignal['reading'] = breakout20d && (volumeRatio ?? 0) >= 1.2 && (change5d ?? 0) > 0
         ? 'BULLISH WATCH' : (change5d ?? 0) > 0 ? 'POSITIVE' : (change5d ?? 0) < 0 ? 'WEAK' : 'NEUTRAL';
-      // Match the ₹{minPrice.toLocaleString('en-IN')}–₹{maxPrice.toLocaleString('en-IN')} price band used by the Swing, Smart Money and Weekly Strong scanners.
+      // Apply the price band supplied by the parent scanner; Weekly Strong keeps its own default band.
       if (latest.close < minPrice || latest.close > maxPrice) return;
       result.push({ symbol, date: latest.date, close: latest.close, change5d, volumeRatio, resistance20d, breakout20d, reading });
     });
