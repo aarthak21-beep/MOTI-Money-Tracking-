@@ -398,8 +398,8 @@ export const MotiTipsView: React.FC = () => {
           <div className="mt-3 overflow-x-auto">
             <table className="w-full min-w-[850px] border-collapse text-left text-xs">
               <thead className="text-[10px] uppercase tracking-wide text-slate-400"><tr>{['Month','Previous Capital','Extra Addition','Rate','Target Growth','Final Target','Portfolio P&L','Actual Capital','Ahead / Short'].map(label => <th key={label} className="px-2 py-2 text-right first:text-left">{label}</th>)}</tr></thead>
-              <tbody>{monthlyCapitalRows.map(r => <tr key={r.month} className="border-t border-white/[0.07]">
-                <td className="px-2 py-2 font-bold text-cyan-200">{r.month}</td>
+              <tbody>{monthlyCapitalRows.map(r => <tr key={r.month} className={'border-t transition-colors ' + (r.aheadShort >= 0 ? 'border-emerald-300/30 bg-emerald-300/[0.10] shadow-[inset_3px_0_0_0_rgba(110,231,183,0.9)]' : 'border-white/[0.07]')}>
+                <td className="px-2 py-2 font-bold text-cyan-200">{r.month}{r.aheadShort >= 0 && <span className="ml-2 inline-flex rounded-full border border-emerald-300/30 bg-emerald-300/15 px-2 py-0.5 text-[9px] font-black tracking-wide text-emerald-200">TARGET ACHIEVED ✓</span>}</td>
                 <td className="px-2 py-2 text-right">{money(r.openingCapital)}</td>
                 <td className="px-2 py-2 text-right text-cyan-200">{money(r.addition)}</td>
                 <td className="px-2 py-2 text-right">10%</td>
