@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { FundamentalAnalysisView } from './FundamentalAnalysisView';
 import { Activity, RefreshCw, Search, Info, Star, Bell, BarChart3, Trash2, Download } from 'lucide-react';
-import { loadScannerData, loadNseIndustryMap, deleteScannerSymbol } from '../services/cloudScannerStorage';
+import { loadScannerData, saveScannerData, loadNseIndustryMap, deleteScannerSymbol } from '../services/cloudScannerStorage';
 
 type Source = 'Swing' | 'Smart Money';
 type Row = {
@@ -34,6 +34,7 @@ export const MotiTipsView: React.FC = () => {
   const [updated, setUpdated] = useState('');
   const [sortBy, setSortBy] = useState<'qualityScore' | 'strength30' | 'strength20' | 'strength10' | 'volumeRatio' | 'close' | 'symbol'>('qualityScore');
   const [sortDirection, setSortDirection] = useState<'desc' | 'asc'>('desc');
+  const [cloudWalletReady, setCloudWalletReady] = useState(false);
   const [watchlist, setWatchlist] = useState<string[]>(() => {
     try { return JSON.parse(localStorage.getItem(WATCH_KEY) || '[]') as string[]; } catch { return []; }
   });
@@ -57,6 +58,47 @@ export const MotiTipsView: React.FC = () => {
   useEffect(() => { localStorage.setItem(WATCH_KEY, JSON.stringify(watchlist)); }, [watchlist]);
   useEffect(() => { localStorage.setItem(WALLET_KEY, JSON.stringify(wallet)); }, [wallet]);
   useEffect(() => { localStorage.setItem(LEDGER_KEY, JSON.stringify(ledger)); }, [ledger]);
+
+  // D1 is the shared source of truth for MOTI Tips wallet, ledger and watchlist.
+  // If this is the first cloud save, migrate existing browser data without deleting it.
+  useEffect(() => {
+    let active = true;
+    const loadWalletFromCloud = async () => {
+      try {
+        const cloud = await loadScannerData<{ wallet?: WalletEntry[]; ledger?: LedgerEntry[]; watchlist?: string[] }>('moti-tips-wallet');
+        if (!active) return;
+        if (cloud && typeof cloud === 'object') {
+          setWallet(Array.isArray(cloud.wallet) ? cloud.wallet : []);
+          setLedger(Array.isArray(cloud.ledger) ? cloud.ledger : []);
+          setWatchlist(Array.isArray(cloud.watchlist) ? cloud.watchlist : []);
+        } else {
+          const legacyWallet = (() => { try { return JSON.parse(localStorage.getItem(WALLET_KEY) || '[]') as WalletEntry[]; } catch { return []; } })();
+          const legacyLedger = (() => { try { return JSON.parse(localStorage.getItem(LEDGER_KEY) || '[]') as LedgerEntry[]; } catch { return []; } })();
+          const legacyWatchlist = (() => { try { return JSON.parse(localStorage.getItem(WATCH_KEY) || '[]') as string[]; } catch { return []; } })();
+          setWallet(legacyWallet);
+          setLedger(legacyLedger);
+          setWatchlist(legacyWatchlist);
+          await saveScannerData('moti-tips-wallet', { wallet: legacyWallet, ledger: legacyLedger, watchlist: legacyWatchlist });
+        }
+        if (active) setCloudWalletReady(true);
+      } catch (error) {
+        if (active) setErrors(current => [...current, 'MOTI Tips D1 load/migration failed: ' + (error instanceof Error ? error.message : String(error))]);
+      }
+    };
+    void loadWalletFromCloud();
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    if (!cloudWalletReady) return;
+    const timer = window.setTimeout(() => {
+      void saveScannerData('moti-tips-wallet', { wallet, ledger, watchlist }).catch(error => {
+        setErrors(current => current.some(item => item.startsWith('MOTI Tips D1 save failed:'))
+          ? current : [...current, 'MOTI Tips D1 save failed: ' + (error instanceof Error ? error.message : String(error))]);
+      });
+    }, 500);
+    return () => window.clearTimeout(timer);
+  }, [cloudWalletReady, wallet, ledger, watchlist]);
 
   const refresh = async () => {
     setLoading(true); setErrors([]);
