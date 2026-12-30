@@ -461,7 +461,7 @@ const addOptionTrade=async()=>{const strike=number(tradeStrike),quantity=number(
  },[niftyOhlcRows]);
  const ohlcAdvanced=useMemo(()=>{
   const candles=niftyOhlcRows.slice().sort((a,b)=>a.date.localeCompare(b.date));
-  if(!candles.length)return {count:0};
+  if(!candles.length)return {count:0,structureDetail:''};
   const last=candles[candles.length-1],prev=candles[candles.length-2];
   const range=Math.max(0,last.high-last.low),body=Math.abs(last.close-last.open),upperWick=last.high-Math.max(last.open,last.close),lowerWick=Math.min(last.open,last.close)-last.low;
   const bodyRatio=range>0?body/range:0,closeLocation=range>0?(last.close-last.low)/range:0.5,bullish=last.close>last.open,bearish=last.close<last.open;
