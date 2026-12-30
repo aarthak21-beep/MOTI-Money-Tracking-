@@ -304,7 +304,7 @@ export const SwingScannerView: React.FC = () => {
   }, [records]);
   const candidates = useMemo(() => {
     // Bhavcopy is the source of truth for the watchlist and all technical levels.
-    // A stock must qualify on an EQ/BE Bhavcopy session (+4%, close ₹1,000–₹2,900).
+    // A stock must qualify on an EQ/BE Bhavcopy session (+4%, close ₹1,501–₹3,200).
     const symbols = Array.from(recordsBySymbol.entries())
       .filter(([, rows]) => rows.some(r => r.sources.includes('bhavcopy')))
       .map(([symbol]) => symbol);
@@ -323,7 +323,7 @@ export const SwingScannerView: React.FC = () => {
       const qualifiedBefore = bhavcopyRows.some(r =>
         (r.series === 'EQ' || r.series === 'BE') &&
         (r.pctChange ?? -Infinity) >= 4 &&
-        r.close !== undefined && r.close >= 1000 && r.close <= 2900
+        r.close !== undefined && r.close >= 1501 && r.close <= 3200
       );
       // Aggregate daily rows into completed Monday-Friday weekly OHLCV candles.
       // The in-progress current week is excluded until the weekend to avoid partial-week signals.
@@ -561,7 +561,7 @@ export const SwingScannerView: React.FC = () => {
       item !== null &&
       item.qualifiedBefore &&
       (item.series === 'EQ' || item.series === 'BE') &&
-      item.close !== undefined && item.close >= 1000 && item.close <= 2900
+      item.close !== undefined && item.close >= 1501 && item.close <= 3200
     ).sort((a, b) => (b.weekToDateChange ?? -Infinity) - (a.weekToDateChange ?? -Infinity));
   }, [recordsBySymbol, latestRowsBySymbol, latestDate, bhavcopySessionDates]);
 
@@ -657,7 +657,7 @@ export const SwingScannerView: React.FC = () => {
       try {
         const combined = mergeRows(records, incoming);
         const merged = compactScannerRows(combined);
-        if (merged === combined || !merged.length) throw new Error('₹1,000–₹2,900 price range मध्ये latest EQ stocks सापडले नाहीत; जुना data सुरक्षित ठेवला.');
+        if (merged === combined || !merged.length) throw new Error('₹1,501–₹3,200 price range मध्ये latest EQ stocks सापडले नाहीत; जुना data सुरक्षित ठेवला.');
         await saveScannerDataSnapshot('swing', merged);
         setRecords(merged);
         setMessage(incoming.length + ' stock rows import झाले आणि D1 मध्ये save झाले. Reports: ' + Array.from(new Set(foundTypes)).join(', '));
@@ -709,7 +709,7 @@ export const SwingScannerView: React.FC = () => {
   };
 
   return <div className="space-y-5">
-    <CommonStockAnalysisPanel rows={records} title="Common Stock Analysis · Swing" />
+    <CommonStockAnalysisPanel rows={records} title="Common Stock Analysis · Swing" minPrice={1501} maxPrice={3200} />
     <ChartPatternPanel rows={records.filter(r => r.sources.includes('bhavcopy') && Number.isFinite(r.close)).map(r => ({ ...r, close: r.close as number }))} timeframe="daily" title="Candlestick & Chart Formation Patterns" />
     <div className="swing-upload-panel rounded-2xl border border-emerald-300/20 bg-gradient-to-br from-[#102b2a] via-[#0d1928] to-[#0d1527] p-5 sm:p-7">
       <div className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-[0.2em] text-emerald-300"><Activity className="h-4 w-4" /> MOTI Trading Intelligence</div>
@@ -746,7 +746,7 @@ export const SwingScannerView: React.FC = () => {
     </div>
 
     <div className="grid gap-3 sm:grid-cols-2">
-      <div className="rounded-xl border border-[#1e2e4f] bg-[#0d1527] p-4"><p className="text-xs text-slate-400">Filtered stocks (EQ/BE · +4% · ₹1,000–₹2,900)</p><p className="mt-1 text-2xl font-black text-white">{candidates.length}</p></div>
+      <div className="rounded-xl border border-[#1e2e4f] bg-[#0d1527] p-4"><p className="text-xs text-slate-400">Filtered stocks (EQ/BE · +4% · ₹1,501–₹3,200)</p><p className="mt-1 text-2xl font-black text-white">{candidates.length}</p></div>
       <div className="rounded-xl border border-[#1e2e4f] bg-[#0d1527] p-4"><p className="text-xs text-slate-400">Saved trading days</p><p className="mt-1 text-2xl font-black text-cyan-300">{new Set(records.map(r => r.date)).size}</p></div>
     </div>
 
@@ -755,7 +755,7 @@ export const SwingScannerView: React.FC = () => {
 
     <div className="overflow-hidden rounded-2xl border border-[#1e2e4f] bg-[#0d1527]">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#1e2e4f] px-4 py-3">
-        <div><h2 className="text-sm font-bold text-white">Weekly Movement & Breakout Candidates</h2><p className="mt-1 text-[10px] text-slate-400">Latest report date: {latestDate || '—'} · New entries: EQ/BE +4% and ₹1,000–₹2,900 · Existing stocks stay listed while price remains ₹1,000–₹2,900</p></div>
+        <div><h2 className="text-sm font-bold text-white">Weekly Movement & Breakout Candidates</h2><p className="mt-1 text-[10px] text-slate-400">Latest report date: {latestDate || '—'} · New entries: EQ/BE +4% and ₹1,501–₹3,200 · Existing stocks stay listed while price remains ₹1,501–₹3,200</p></div>
         <div className="flex items-center gap-3"><button type="button" onClick={exportCsv} disabled={!sortedCandidates.length} className="inline-flex items-center gap-1 rounded-lg bg-emerald-300 px-3 py-2 text-[11px] font-bold text-slate-950 hover:bg-emerald-200 disabled:cursor-not-allowed disabled:opacity-40"><Download className="h-3 w-3" /> Export CSV</button><button onClick={clearHistory} className="inline-flex items-center gap-1 text-[11px] text-slate-400 hover:text-white"><RefreshCw className="h-3 w-3" /> Clear history</button></div>
       </div>
       <div className="overflow-x-auto">
@@ -788,7 +788,7 @@ export const SwingScannerView: React.FC = () => {
             </tr>)}
           </tbody>
         </table>
-        {!candidates.length && <div className="p-8 text-center"><FileSpreadsheet className="mx-auto h-8 w-8 text-emerald-300" /><p className="mt-3 text-sm font-bold text-white">{candidates.length ? 'या filters मध्ये stock सापडला नाही' : 'NSE reports upload कर'}</p><p className="mt-2 text-xs text-slate-400">Top 20 CSV price range साठी, Volume Gainers CSV volume comparison साठी आणि Advances CSV मधील वाढणारे stocks शोधण्यासाठी वापरली जाईल. एकदा +4% वरून लिस्टमध्ये आलेला stock पुढे +4% खाली गेला तरी ₹1,000–₹2,900 रेंजमध्ये असेपर्यंत लिस्टमध्ये राहील.</p></div>}
+        {!candidates.length && <div className="p-8 text-center"><FileSpreadsheet className="mx-auto h-8 w-8 text-emerald-300" /><p className="mt-3 text-sm font-bold text-white">{candidates.length ? 'या filters मध्ये stock सापडला नाही' : 'NSE reports upload कर'}</p><p className="mt-2 text-xs text-slate-400">Top 20 CSV price range साठी, Volume Gainers CSV volume comparison साठी आणि Advances CSV मधील वाढणारे stocks शोधण्यासाठी वापरली जाईल. एकदा +4% वरून लिस्टमध्ये आलेला stock पुढे +4% खाली गेला तरी ₹1,501–₹3,200 रेंजमध्ये असेपर्यंत लिस्टमध्ये राहील.</p></div>}
       </div>
       <div className="border-t border-[#1e2e4f] bg-[#0a1220] px-4 py-3"><p className="text-[10px] text-slate-400">Showing all <span className="font-bold text-white">{candidates.length}</span> watchlist stocks on one page</p></div>
     </div>
@@ -807,7 +807,7 @@ export const SwingScannerView: React.FC = () => {
         <li>Volume analysis साठी फक्त Bhavcopy वापरली जाते: शेवटच्या उपलब्ध Bhavcopy session चा volume ÷ त्याआधीच्या 5 Bhavcopy sessions चा average. 5 जुने sessions किंवा volume data नसेल तर — दिसेल. Volume Gainers CSV या गणनेत वापरली जात नाही.</li>
         <li>Bhavcopy ZIP मधील रोजचे EQ/BE OHLCV रेकॉर्ड 5/10/20 Range Breakout आणि Darvas-style Box साठी वापरले जातात. जुन्या CSV-only डेटासाठी Top 20 appearances हा fallback आहे; त्या नोंदी सलग exchange sessions असतीलच असे नाही.</li>
         <li>NSE Cash Market Bhavcopy ZIP पूर्ण Cash Market universe मधील उपलब्ध EQ/BE records साठवण्यासाठी आहे. जुने Top 20/Volume Gainers/Advances reports स्वतंत्रपणे काम करत राहतात.</li>
-        <li>नवीन stock लिस्टमध्ये येण्यासाठी EQ/BE series, त्या दिवसाचा बदल किमान +4% आणि किंमत ₹1,000–₹2,900 आवश्यक आहे. एकदा आलेला stock रोज +4% राहण्याची गरज नाही; तो ₹1,000–₹2,900 रेंजमध्ये असेपर्यंत लिस्टमध्ये राहतो. रेंजच्या बाहेर तात्पुरता लपतो आणि परत रेंजमध्ये आल्यावर पुन्हा दिसतो.</li>
+        <li>नवीन stock लिस्टमध्ये येण्यासाठी EQ/BE series, त्या दिवसाचा बदल किमान +4% आणि किंमत ₹1,501–₹3,200 आवश्यक आहे. एकदा आलेला stock रोज +4% राहण्याची गरज नाही; तो ₹1,501–₹3,200 रेंजमध्ये असेपर्यंत लिस्टमध्ये राहतो. रेंजच्या बाहेर तात्पुरता लपतो आणि परत रेंजमध्ये आल्यावर पुन्हा दिसतो.</li>
       </ul>
     </div>
   </div>;
