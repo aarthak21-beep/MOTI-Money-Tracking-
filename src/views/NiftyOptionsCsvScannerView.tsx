@@ -459,6 +459,28 @@ const addOptionTrade=async()=>{const strike=number(tradeStrike),quantity=number(
   const detail=breakout?'मागील दिवसाच्या High वर Close · bullish breakout':breakdown?'मागील दिवसाच्या Low खाली Close · bearish breakdown':higherHigh&&higherLow?'Higher High + Higher Low':lowerHigh&&lowerLow?'Lower High + Lower Low':'स्पष्ट breakout किंवा सलग HH/HL-LH/LL नाही · neutral';
   return {ready:true,count:candles.length,direction,date:last.date,detail,open:last.open,high:last.high,low:last.low,close:last.close};
  },[niftyOhlcRows]);
+ const ohlcAdvanced=useMemo(()=>{
+  const candles=niftyOhlcRows.slice().sort((a,b)=>a.date.localeCompare(b.date));
+  if(!candles.length)return {count:0};
+  const last=candles[candles.length-1],prev=candles[candles.length-2];
+  const range=Math.max(0,last.high-last.low),body=Math.abs(last.close-last.open),upperWick=last.high-Math.max(last.open,last.close),lowerWick=Math.min(last.open,last.close)-last.low;
+  const bodyRatio=range>0?body/range:0,closeLocation=range>0?(last.close-last.low)/range:0.5,bullish=last.close>last.open,bearish=last.close<last.open;
+  const patterns:string[]=[];
+  if(range>0&&bodyRatio<=0.1)patterns.push('Doji');
+  if(range>0&&lowerWick>=body*2&&upperWick<=body*0.6&&closeLocation>=0.6)patterns.push('Hammer');
+  if(range>0&&upperWick>=body*2&&lowerWick<=body*0.6&&closeLocation<=0.4)patterns.push('Shooting Star');
+  if(prev){const pb=prev.close>prev.open,ps=prev.close<prev.open;if(ps&&bullish&&last.open<=prev.close&&last.close>=prev.open)patterns.push('Bullish Engulfing');if(pb&&bearish&&last.open>=prev.close&&last.close<=prev.open)patterns.push('Bearish Engulfing');}
+  const trs=candles.map((c,i)=>{const p=candles[i-1];return Math.max(c.high-c.low,p?Math.abs(c.high-p.close):0,p?Math.abs(c.low-p.close):0);});
+  const atrSlice=trs.slice(-14),atr=atrSlice.length===14?atrSlice.reduce((a,b)=>a+b,0)/14:undefined;
+  const ema=(period:number)=>{if(candles.length<period)return undefined;const alpha=2/(period+1);let v=candles.slice(0,period).reduce((n,c)=>n+c.close,0)/period;for(let i=period;i<candles.length;i++)v=candles[i].close*alpha+v*(1-alpha);return v;};
+  const ema20=ema(20),ema50=ema(50),inside=!!prev&&last.high<=prev.high&&last.low>=prev.low,outside=!!prev&&last.high>prev.high&&last.low<prev.low;
+  const p=prev?(prev.high+prev.low+prev.close)/3:undefined,r1=p!==undefined?2*p-prev!.low:undefined,s1=p!==undefined?2*p-prev!.high:undefined,r2=p!==undefined?p+(prev!.high-prev!.low):undefined,s2=p!==undefined?p-(prev!.high-prev!.low):undefined;
+  const hh=!!prev&&last.high>prev.high,hl=!!prev&&last.low>prev.low,lh=!!prev&&last.high<prev.high,ll=!!prev&&last.low<prev.low;
+  const structure=hh&&hl?'HH + HL':lh&&ll?'LH + LL':hh?'HH':hl?'HL':lh?'LH':ll?'LL':'Mixed';
+  const gapPct=prev&&prev.close>0?(last.open-prev.close)/prev.close*100:undefined;
+  const strength=bodyRatio>=0.65&&((bullish&&closeLocation>=0.8)||(bearish&&closeLocation<=0.2))?'Strong':bodyRatio>=0.4?'Moderate':'Weak';
+  return {count:candles.length,date:last.date,patterns,bodyRatio,strength,atr,ema20,ema50,inside,outside,pivot:p,r1,s1,r2,s2,structure,gapPct,trend:ema20!==undefined&&ema50!==undefined?(last.close>ema20&&ema20>ema50?'Bullish':last.close<ema20&&ema20<ema50?'Bearish':'Mixed'):'Need 50 candles'};
+ },[niftyOhlcRows]);
  const bestTradeEngine=useMemo(()=>{
   const spot=number(appliedSpotPrice);
   const points={bull:0,bear:0,available:0};
@@ -603,6 +625,21 @@ const addOptionTrade=async()=>{const strike=number(tradeStrike),quantity=number(
     <Upload className="h-7 w-7 text-emerald-300"/><span className="mt-2 text-sm font-bold text-white">Upload NIFTY option-chain CSV</span><span className="mt-1 text-xs text-slate-400">NSE option chain CSV किंवा CE/PE columns असलेली CSV</span><input type="file" accept=".csv,text/csv" className="nifty-csv-picker-input" onChange={e=>onFile(e.target.files?.[0])}/>
    </label>
    <section className="mt-4 rounded-xl border border-cyan-300/20 bg-cyan-300/[0.04] p-4"><h3 className="text-sm font-bold text-cyan-200">Manual NIFTY OHLC Entry</h3><p className="mt-1 text-xs text-slate-400">CSV नसेल तरी रोजचा NIFTY Open, High, Low, Close स्वतः भरा. ही नोंद D1 मध्ये save होईल आणि NIFTY OHLC history / backtest मध्ये वापरली जाईल.</p><div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-5"><label className="col-span-2 text-xs text-slate-300 sm:col-span-1">Date<input type="date" max={indiaDate()} value={manualOhlcDate} onChange={e=>setManualOhlcDate(e.target.value)} className="mt-1 w-full rounded-lg border border-white/10 bg-[#111e2d] px-2 py-2 text-sm text-white"/></label>{([{label:'Open',value:manualOhlcOpen,set:setManualOhlcOpen},{label:'High',value:manualOhlcHigh,set:setManualOhlcHigh},{label:'Low',value:manualOhlcLow,set:setManualOhlcLow},{label:'Close',value:manualOhlcClose,set:setManualOhlcClose}] as const).map(field=><label key={field.label} className="text-xs text-slate-300">{field.label}<input type="number" min="0.01" step="0.05" inputMode="decimal" value={field.value} onChange={e=>field.set(e.target.value)} placeholder={field.label} className="mt-1 w-full rounded-lg border border-white/10 bg-[#111e2d] px-2 py-2 text-sm text-white"/></label>)}</div><div className="mt-3 flex flex-wrap items-center gap-3"><button type="button" onClick={saveManualNiftyOhlc} disabled={tradeSaving||historyLoading} className="rounded-lg bg-cyan-300 px-4 py-2 text-sm font-bold text-slate-950 disabled:opacity-50">{tradeSaving?'Saving…':'Save Manual OHLC'}</button><span className="text-xs text-slate-400">{niftyOhlcRows.length} OHLC entries saved</span></div></section>
+   <section className="mt-3 rounded-xl border border-violet-300/20 bg-violet-300/[0.04] p-4">
+    <h3 className="text-sm font-bold text-violet-200">OHLC Advanced Analysis · 1–8</h3>
+    <p className="mt-1 text-xs text-slate-400">Latest candle: {ohlcAdvanced.date||'—'} · {ohlcAdvanced.count} saved daily candles.</p>
+    <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+     <div className="rounded-lg bg-black/20 p-3"><p className="text-[10px] text-slate-400">Candlestick Pattern</p><p className="mt-1 text-sm font-bold text-white">{ohlcAdvanced.patterns?.join(' / ')||'No clear pattern'}</p></div>
+     <div className="rounded-lg bg-black/20 p-3"><p className="text-[10px] text-slate-400">Breakout / Breakdown Strength</p><p className="mt-1 text-sm font-bold text-white">{ohlcAdvanced.strength||'Need OHLC'}</p><p className="text-[10px] text-slate-500">Body / Range {ohlcAdvanced.bodyRatio===undefined?'—':(ohlcAdvanced.bodyRatio*100).toFixed(0)+'%'}</p></div>
+     <div className="rounded-lg bg-black/20 p-3"><p className="text-[10px] text-slate-400">ATR 14 · Volatility</p><p className="mt-1 text-sm font-bold text-white">{fmt(ohlcAdvanced.atr)}</p></div>
+     <div className="rounded-lg bg-black/20 p-3"><p className="text-[10px] text-slate-400">OHLC EMA 20 / 50</p><p className="mt-1 text-sm font-bold text-white">{fmt(ohlcAdvanced.ema20)} / {fmt(ohlcAdvanced.ema50)}</p><p className="text-[10px] text-slate-500">{ohlcAdvanced.trend||'Need data'}</p></div>
+     <div className="rounded-lg bg-black/20 p-3"><p className="text-[10px] text-slate-400">Inside / Outside Bar</p><p className="mt-1 text-sm font-bold text-white">{ohlcAdvanced.inside?'Inside Bar':ohlcAdvanced.outside?'Outside Bar':'Neither / Need data'}</p></div>
+     <div className="rounded-lg bg-black/20 p-3"><p className="text-[10px] text-slate-400">Daily Pivot · P</p><p className="mt-1 text-sm font-bold text-white">{fmt(ohlcAdvanced.pivot)}</p><p className="text-[10px] text-slate-500">R1 {fmt(ohlcAdvanced.r1)} · S1 {fmt(ohlcAdvanced.s1)}</p><p className="text-[10px] text-slate-500">R2 {fmt(ohlcAdvanced.r2)} · S2 {fmt(ohlcAdvanced.s2)}</p></div>
+     <div className="rounded-lg bg-black/20 p-3"><p className="text-[10px] text-slate-400">Market Structure</p><p className="mt-1 text-sm font-bold text-white">{ohlcAdvanced.structure||'Need data'}</p></div>
+     <div className="rounded-lg bg-black/20 p-3"><p className="text-[10px] text-slate-400">Gap vs Previous Close</p><p className="mt-1 text-sm font-bold text-white">{ohlcAdvanced.gapPct===undefined?'—':(ohlcAdvanced.gapPct>0?'+':'')+ohlcAdvanced.gapPct.toFixed(2)+'%'}</p></div>
+    </div>
+    <p className="mt-3 text-[10px] leading-relaxed text-slate-500">ATR14 साठी 14 candles, EMA20 साठी 20 आणि EMA50 साठी 50 candles आवश्यक. Pivot मागील trading day च्या H/L/C वर आधारित. Pattern आणि candle strength heuristic आहेत; स्वतंत्र trade signal नाहीत.</p>
+   </section>
    <div className="mt-3 flex flex-wrap items-end gap-2"><label className="block w-full max-w-xs text-xs font-semibold text-slate-300">NIFTY Spot Price (उदा. 24312.40)<input type="number" inputMode="decimal" min="0.01" step="0.01" required value={spotPrice} onChange={e=>setSpotPrice(e.target.value)} placeholder="Spot Price टाका" className="mt-1 block w-full rounded-lg border border-white/10 bg-[#111e2d] px-3 py-2 text-sm text-white"/></label><button type="button" onClick={applySpotPrice} className="rounded-lg bg-emerald-400 px-4 py-2.5 text-sm font-bold text-slate-950">Apply Spot Price</button></div><p className="mt-2 text-xs text-cyan-200">{'संपूर्ण NSE CSV analysis · '+tableRows.length+' valid paired rows / '+expiryRows.length+' loaded rows'}</p>
    {historyLoading&&<p className="mt-3 text-xs text-slate-400">D1 मधून जुना CSV history load होत आहे…</p>}{fileName&&<p className="mt-3 flex items-center gap-2 text-xs text-emerald-300"><FileSpreadsheet className="h-4 w-4"/>{fileName} · {rows.length} option rows loaded</p>}
    {error&&<p role="alert" className="mt-3 rounded-lg border border-rose-400/30 bg-rose-400/10 p-3 text-sm text-rose-300">{error}</p>}
