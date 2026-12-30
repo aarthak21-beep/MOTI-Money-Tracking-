@@ -794,17 +794,6 @@ async function pruneExpiredNiftyCsvSnapshots(env, now = new Date()) {
 }
 
 export default {
-  async scheduled(controller, env, ctx) {
-    // Run after the NSE cash-market reports are normally published (23:30 IST).
-    ctx.waitUntil((async () => {
-      try {
-        const summary = await runWeeklyNseImport(env, { period: 'current-day' });
-        console.log('Daily NSE Bhavcopy import completed:', JSON.stringify(summary));
-      } catch (error) {
-        console.error('Daily NSE Bhavcopy import failed:', String(error?.message || error));
-      }
-    })());
-  },
   async fetch(request, env) {
     const url = new URL(request.url);
     const requestOrigin = request.headers.get('Origin') || '';
