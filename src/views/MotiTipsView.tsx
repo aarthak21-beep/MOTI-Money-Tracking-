@@ -361,7 +361,7 @@ export const MotiTipsView: React.FC = () => {
     </div>
 
     <div className="flex flex-wrap gap-2">
-      <button onClick={() => setShowFundamentals(true)} className="rounded-xl border border-sky-300/25 bg-sky-300/10 px-4 py-2 text-xs font-bold text-sky-100 hover:bg-sky-300/20">📊 Fundamental Analysis उघडा</button>
+      <a href="https://www.screener.in/" target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-2 rounded-xl border border-sky-300/25 bg-sky-300/10 px-4 py-2 text-xs font-bold text-sky-100 hover:bg-sky-300/20">📊 Screener.in उघडा ↗</a>
     </div>
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
       <div className="rounded-2xl border border-white/[0.08] bg-gradient-to-br from-[#111f2e] to-[#0a1420] p-4 shadow-lg shadow-black/20 transition hover:-translate-y-0.5 hover:border-emerald-300/20"><p className="text-xs text-slate-400">₹१२०–₹२५० शेअर्स</p><p className="mt-1 text-2xl font-black text-white">{visible.length}</p></div>
