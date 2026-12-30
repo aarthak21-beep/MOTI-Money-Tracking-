@@ -198,7 +198,6 @@ const parseBhavcopy = (text: string, date: string): DailyRow[] => {
     return [{ date, symbol, series, open: openCol >= 0 ? num(c[openCol]) : undefined, close, prevClose, high: num(c[highCol]), low: num(c[lowCol]), volume: num(c[volumeCol]), pctChange, sources: ['bhavcopy'] }];
   }).filter(r => r.open !== undefined && r.close !== undefined && r.high !== undefined && r.low !== undefined && r.volume !== undefined);
 };
-
 const mergeRows = (oldRows: DailyRow[], newRows: DailyRow[]) => {
   const map = new Map<string, DailyRow>();
   [...oldRows, ...newRows].forEach(rawRow => {
@@ -397,8 +396,7 @@ export const SwingScannerView: React.FC = () => {
         .filter(r => r.breakout && r.boxHigh !== undefined && latest.close !== undefined && r.boxHigh > 0)
         .map(r => ({ days: r.days, margin: ((latest.close! / r.boxHigh!) - 1) * 100 }))
         .sort((a, b) => b.margin - a.margin);
-      const bestBreakoutMargin = breakoutMargins[0]?.margin;
-      const breakoutStrength = bestBreakoutMargin === undefined
+      const bestBreakoutMargin = breakoutMargins[0]?.margin;      const breakoutStrength = bestBreakoutMargin === undefined
         ? 'No breakout'
         : bestBreakoutMargin >= 1
           ? 'Strong'
@@ -597,8 +595,7 @@ export const SwingScannerView: React.FC = () => {
         case 'sources': return item.sources.join(', ');
         default: return item.weekToDateChange ?? Number.NEGATIVE_INFINITY;
       }
-    };
-    const av = value(a), bv = value(b);
+    };    const av = value(a), bv = value(b);
     if (typeof av === 'string' && typeof bv === 'string') return direction * av.localeCompare(bv, undefined, { numeric: true, sensitivity: 'base' });
     return direction * ((av as number) - (bv as number));
   }), [candidates, sortConfig]);
@@ -747,7 +744,7 @@ export const SwingScannerView: React.FC = () => {
 
     <div className="grid gap-3 sm:grid-cols-2">
       <div className="rounded-xl border border-[#1e2e4f] bg-[#0d1527] p-4"><p className="text-xs text-slate-400">Filtered stocks (EQ/BE · +4% · ₹1,501–₹3,200)</p><p className="mt-1 text-2xl font-black text-white">{candidates.length}</p></div>
-      <div className="rounded-xl border border-[#1e2e4f] bg-[#0d1527] p-4"><p className="text-xs text-slate-400">Saved trading days</p><p className="mt-1 text-2xl font-black text-cyan-300">{new Set(records.map(r => r.date)).size}</p></div>
+      <div className="rounded-xl border border-[#1e2e4f] bg-[#0d1527] p-4"><p className="text-xs text-slate-400">Saved Bhavcopy trading days</p><p className="mt-1 text-2xl font-black text-cyan-300">{bhavcopySessionDates.length}</p><p className="mt-1 text-[10px] text-slate-500">Date range: {bhavcopySessionDates[0] || "—"} to {latestDate || "—"}</p></div>
     </div>
 
     {message && <div className="rounded-xl border border-emerald-300/20 bg-emerald-300/5 p-3 text-xs text-emerald-200">{message}</div>}
