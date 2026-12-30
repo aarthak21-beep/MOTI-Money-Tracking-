@@ -213,16 +213,50 @@ export const MotiTipsView: React.FC = () => {
   const unrealizedPnl = pricedHoldings.reduce((s,x) => s + x.pnl,0);
   const pricedInvestedValue = pricedHoldings.reduce((s,x) => s + x.avg * x.qty,0);
   const unrealizedPnlPct = pricedInvestedValue > 0 ? unrealizedPnl / pricedInvestedValue * 100 : 0;
-  // Monthly target uses all deposits recorded during the current calendar month.
-  // Actual P&L is the combined unrealized P&L of current open holdings, priced from the latest saved scanner close.
+  // Mirror Weekly Capital Growth: carry forward the prior target, add this period's deposits,
+  // calculate 10% on opening capital + additions, then compare actual capital with final target.
   const currentMonthKey = localDateKey(new Date()).slice(0, 7);
-  const monthlyDeposits = ledger
-    .filter(x => x.type === 'deposit' && x.date.slice(0, 7) === currentMonthKey)
-    .reduce((sum, x) => sum + x.amount, 0);
-  const monthlyGrowthTarget = monthlyDeposits * 0.10;
-  const monthlyActualPnl = unrealizedPnl;
-  const monthlyAheadBehind = monthlyActualPnl - monthlyGrowthTarget;
-  const monthlyActualPct = monthlyDeposits > 0 ? monthlyActualPnl / monthlyDeposits * 100 : 0;
+  const monthlyCapitalRows = useMemo(() => {
+    const additions = new Map<string, number>();
+    ledger.filter(x => x.type === 'deposit').forEach(x => {
+      const key = x.date.slice(0, 7);
+      if (key.length === 7 && key[4] === '-') additions.set(key, (additions.get(key) || 0) + x.amount);
+    });
+    if (!additions.has(currentMonthKey)) additions.set(currentMonthKey, 0);
+    const months = Array.from(additions.keys()).sort();
+    let runningTarget = 0;
+    let runningActual = 0;
+    const inventory = new Map<string, { qty: number; cost: number }>();
+    let realizedPnl = 0;
+    [...ledger].sort((a,b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id)).forEach(x => {
+      if (!x.symbol || !x.qty || !x.price) return;
+      const item = inventory.get(x.symbol) || { qty: 0, cost: 0 };
+      if (x.type === 'buy') { item.qty += x.qty; item.cost += x.amount; inventory.set(x.symbol, item); }
+      else if (x.type === 'sell') {
+        const sold = Math.min(item.qty, x.qty);
+        const avgCost = item.qty > 0 ? item.cost / item.qty : 0;
+        realizedPnl += x.amount - avgCost * sold;
+        item.qty -= sold; item.cost = Math.max(0, item.cost - avgCost * sold);
+        if (item.qty > 0) inventory.set(x.symbol, item); else inventory.delete(x.symbol);
+      }
+    });
+    const allPnl = realizedPnl + unrealizedPnl;
+    return months.map((month, index) => {
+      const openingCapital = index === 0 ? 0 : runningTarget;
+      const actualOpeningCapital = index === 0 ? 0 : runningActual;
+      const addition = additions.get(month) || 0;
+      const targetGrowth = (openingCapital + addition) * 0.10;
+      const finalTarget = openingCapital + addition + targetGrowth;
+      // Like Weekly Capital Growth, accumulated trade P&L is attributed to the first period.
+      const periodPnl = index === 0 ? allPnl : 0;
+      const actualCapital = actualOpeningCapital + addition + periodPnl;
+      const aheadShort = actualCapital - finalTarget;
+      runningTarget = finalTarget;
+      runningActual = actualCapital;
+      return { month, openingCapital, addition, targetGrowth, finalTarget, periodPnl, actualCapital, aheadShort };
+    });
+  }, [ledger, currentMonthKey, unrealizedPnl]);
+  const monthlyLatest = monthlyCapitalRows[monthlyCapitalRows.length - 1];
   const resetLedgerForm = () => {
     setEditingLedgerId(null); setKind('deposit'); setLedgerDate(new Date().toISOString().slice(0,10));
     setAmountInput(''); setSymbolInput(''); setQtyInput('1'); setPriceInput('');
@@ -338,16 +372,32 @@ export const MotiTipsView: React.FC = () => {
         </div>
         <section className="rounded-xl border border-cyan-300/20 bg-cyan-300/[0.04] p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div><h3 className="text-sm font-black text-white">Monthly Capital Growth · 10% Target</h3><p className="mt-1 text-[11px] text-slate-400">या महिन्यातील सर्व deposits एकत्र · दोन्ही/सर्व active holdings चा एकत्रित P&amp;L</p></div>
-            <span className="rounded-lg bg-cyan-300/10 px-3 py-1 text-xs font-bold text-cyan-200">{currentMonthKey}</span>
+            <div><h3 className="text-sm font-black text-white">MONTHLY CAPITAL GROWTH</h3><p className="mt-1 text-[11px] text-slate-400">Weekly Capital Growth प्रमाणे cumulative target · दरमहा 10%</p></div>
+            <span className="rounded-lg bg-cyan-300/10 px-3 py-1 text-xs font-bold text-cyan-200">10% Monthly</span>
           </div>
           <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
-            <div className="rounded-lg bg-white/[0.04] p-3"><p className="text-[11px] text-slate-400">या महिन्यात जमा</p><b className="text-white">{money(monthlyDeposits)}</b></div>
-            <div className="rounded-lg bg-white/[0.04] p-3"><p className="text-[11px] text-slate-400">10% Target</p><b className="text-cyan-200">{money(monthlyGrowthTarget)}</b></div>
-            <div className="rounded-lg bg-white/[0.04] p-3"><p className="text-[11px] text-slate-400">दोन्ही stocks चा P&amp;L</p><b className={monthlyActualPnl >= 0 ? 'text-emerald-300' : 'text-rose-300'}>{monthlyActualPnl >= 0 ? '+' : ''}{money(monthlyActualPnl)}</b><p className="mt-1 text-[10px] text-slate-500">{monthlyActualPct >= 0 ? '+' : ''}{monthlyActualPct.toFixed(2)}% of deposits</p></div>
-            <div className="rounded-lg bg-white/[0.04] p-3"><p className="text-[11px] text-slate-400">{monthlyAheadBehind >= 0 ? 'Target पेक्षा पुढे' : 'Target पेक्षा मागे'}</p><b className={monthlyAheadBehind >= 0 ? 'text-emerald-300' : 'text-rose-300'}>{monthlyAheadBehind >= 0 ? '+' : ''}{money(monthlyAheadBehind)}</b><p className="mt-1 text-[10px] text-slate-500">{monthlyAheadBehind >= 0 ? 'Target गाठला / पुढे' : 'आणखी ' + money(Math.abs(monthlyAheadBehind)) + ' P&L आवश्यक'}</p></div>
+            <div className="rounded-lg bg-white/[0.04] p-3"><p className="text-[11px] text-slate-400">Latest Final Target</p><b className="text-cyan-200">{money(monthlyLatest?.finalTarget || 0)}</b></div>
+            <div className="rounded-lg bg-white/[0.04] p-3"><p className="text-[11px] text-slate-400">Actual Capital</p><b className="text-white">{money(monthlyLatest?.actualCapital || 0)}</b></div>
+            <div className="rounded-lg bg-white/[0.04] p-3"><p className="text-[11px] text-slate-400">Ahead / Short</p><b className={(monthlyLatest?.aheadShort || 0) >= 0 ? 'text-emerald-300' : 'text-rose-300'}>{(monthlyLatest?.aheadShort || 0) >= 0 ? '+' : ''}{money(monthlyLatest?.aheadShort || 0)} {(monthlyLatest?.aheadShort || 0) >= 0 ? 'Ahead' : 'Short'}</b></div>
+            <div className="rounded-lg bg-white/[0.04] p-3"><p className="text-[11px] text-slate-400">Current Month Addition</p><b className="text-white">{money(ledger.filter(x => x.type === 'deposit' && x.date.slice(0,7) === currentMonthKey).reduce((s,x) => s+x.amount,0))}</b></div>
           </div>
-          {monthlyDeposits === 0 && <p className="mt-2 text-[11px] text-amber-200">या महिन्यात Deposit नोंद नाही; Deposit नोंदवल्यावर 10% target मोजला जाईल.</p>}
+          <div className="mt-3 overflow-x-auto">
+            <table className="w-full min-w-[850px] border-collapse text-left text-xs">
+              <thead className="text-[10px] uppercase tracking-wide text-slate-400"><tr>{['Month','Previous Capital','Extra Addition','Rate','Target Growth','Final Target','Portfolio P&L','Actual Capital','Ahead / Short'].map(label => <th key={label} className="px-2 py-2 text-right first:text-left">{label}</th>)}</tr></thead>
+              <tbody>{monthlyCapitalRows.map(r => <tr key={r.month} className="border-t border-white/[0.07]">
+                <td className="px-2 py-2 font-bold text-cyan-200">{r.month}</td>
+                <td className="px-2 py-2 text-right">{money(r.openingCapital)}</td>
+                <td className="px-2 py-2 text-right text-cyan-200">{money(r.addition)}</td>
+                <td className="px-2 py-2 text-right">10%</td>
+                <td className="px-2 py-2 text-right text-emerald-300">{money(r.targetGrowth)}</td>
+                <td className="px-2 py-2 text-right font-bold text-cyan-200">{money(r.finalTarget)}</td>
+                <td className={'px-2 py-2 text-right '+(r.periodPnl>=0?'text-emerald-300':'text-rose-300')}>{r.periodPnl>=0?'+':''}{money(r.periodPnl)}</td>
+                <td className="px-2 py-2 text-right font-bold text-white">{money(r.actualCapital)}</td>
+                <td className={'px-2 py-2 text-right font-semibold '+(r.aheadShort>=0?'text-emerald-300':'text-rose-300')}>{r.aheadShort>=0?'+':''}{money(r.aheadShort)} {r.aheadShort>=0?'Ahead':'Short'}</td>
+              </tr>)}</tbody>
+            </table>
+          </div>
+          <p className="mt-2 text-[10px] text-slate-500">Portfolio P&amp;L मध्ये closed trades चा realized P&amp;L आणि सध्याच्या holdings चा उपलब्ध scanner-close आधारित unrealized P&amp;L समाविष्ट. Scanner close live quote नाही. P&amp;L एकूण cumulative पद्धतीने पहिल्या महिन्यात दाखवला आहे; पुढील महिन्यांत actual capital carry forward होते.</p>
         </section>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <div className="rounded-xl border border-white/[0.08] bg-gradient-to-br from-white/[0.06] to-white/[0.02] p-4"><p className="text-xs text-slate-400">सध्याची गुंतवणूक (Cost)</p><b className="text-white">{money(investedValue)}</b></div>
