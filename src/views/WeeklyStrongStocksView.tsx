@@ -166,7 +166,7 @@ export const WeeklyStrongStocksView: React.FC = () => {
       const breakoutPct = priorFourWeekHigh > 0 ? (latest.close / priorFourWeekHigh - 1) * 100 : 0;
       const closeFromHighPct = latest.high > 0 ? (latest.high - latest.close) / latest.high * 100 : 0;
       const weeklySessionCount = (byWeek.get(latest.week) || []).length;
-      const signalReason = [breakout ? '4W resistance च्या वर close' : '4W breakout नाही', (weeklyChange ?? 0) >= 2 ? 'Weekly change ≥ 2%' : 'Weekly change 2% पेक्षा कमी', (volumeRatio ?? 0) >= 1.2 ? 'Volume ≥ 1.2x' : 'Volume 1.2x पेक्षा कमी', nearHigh ? 'Close weekly high च्या 3% आत' : 'Close weekly high पासून दूर'].join(' · ');
+      const signalReason = [breakout ? '4W resistance च्या वर close' : '4W breakout नाही', (weeklyChange ?? 0) >= 5 ? 'Weekly change ≥ 5%' : 'Weekly change 5% पेक्षा कमी', (volumeRatio ?? 0) >= 1.2 ? 'Volume ≥ 1.2x' : 'Volume 1.2x पेक्षा कमी', nearHigh ? 'Close weekly high च्या 3% आत' : 'Close weekly high पासून दूर'].join(' · ');
       const deliveryPct = latest.deliveryVolume > 0 ? latest.deliveryQty / latest.deliveryVolume * 100 : undefined;
       // Detect patterns only on the latest fully completed weekly candle.
       const candleRange = latest.high - latest.low;
@@ -182,7 +182,7 @@ export const WeeklyStrongStocksView: React.FC = () => {
       const candleBullish = latest.close > (latest.open ?? latest.close);
       const candleConfirmation: WeeklyStock['candleConfirmation'] = !candleBullish ? 'BEARISH'
         : candleBodyPct >= 50 && nearHigh ? 'CONFIRMED' : 'WEAK';
-      const strong = breakout && (weeklyChange ?? 0) >= 2 && (volumeRatio ?? 0) >= 1.2 && nearHigh && candleConfirmation === 'CONFIRMED';
+      const strong = breakout && (weeklyChange ?? 0) >= 5 && (volumeRatio ?? 0) >= 1.2 && nearHigh && candleConfirmation === 'CONFIRMED';
       // Compare the latest completed week with the preceding completed week using the same rules.
       const priorBar = bars[bars.length - 2];
       const priorBase = bars.slice(-6, -2);
@@ -195,7 +195,7 @@ export const WeeklyStrongStocksView: React.FC = () => {
       const priorRange = priorBar.high - priorBar.low;
       const priorBody = Math.abs(priorBar.close - (priorBar.open ?? priorBar.close));
       const priorCandleConfirmed = priorBar.close > (priorBar.open ?? priorBar.close) && priorRange > 0 && priorBody / priorRange >= 0.5 && priorBar.close >= priorBar.high * 0.97;
-      const wasStrong = priorBase.length === 4 && priorBreakout && (priorChange ?? 0) >= 2 && priorVolumeRatio >= 1.2 && priorNearHigh && priorCandleConfirmed;
+      const wasStrong = priorBase.length === 4 && priorBreakout && (priorChange ?? 0) >= 5 && priorVolumeRatio >= 1.2 && priorNearHigh && priorCandleConfirmed;
       const newStrong = strong && !wasStrong;
       const watch = !strong && (breakout || ((weeklyChange ?? -100) >= 1 && (volumeRatio ?? 0) >= 1.0 && nearHigh));
       const score = (breakout ? 35 : 0) + Math.min(25, Math.max(0, ((weeklyChange ?? 0) / 5) * 25)) + Math.min(25, Math.max(0, (((volumeRatio ?? 0) - 1) / 1) * 25)) + (nearHigh ? 15 : 0);
@@ -217,7 +217,7 @@ export const WeeklyStrongStocksView: React.FC = () => {
         const currentRange = current.high - current.low;
         const currentBody = Math.abs(current.close - (current.open ?? current.close));
         const currentCandleConfirmed = current.close > (current.open ?? current.close) && currentRange > 0 && currentBody / currentRange >= 0.5 && closesNearHigh;
-        if (!(isBreakout && change >= 2 && volRatio >= 1.2 && closesNearHigh && currentCandleConfirmed)) break;
+        if (!(isBreakout && change >= 5 && volRatio >= 1.2 && closesNearHigh && currentCandleConfirmed)) break;
         consecutiveStrongWeeks++;
       }
       result.push({ symbol, close: latest.close, weeklyOpen: latest.open, weeklyHigh: latest.high, weeklyLow: latest.low, weeklyChange, volumeRatio, breakout, deliveryPct, priorFourWeekHigh, breakoutPct, closeFromHighPct, averageFourWeekVolume: avgVolume, weeklySessionCount, signalReason, status: strong ? 'STRONG' : watch ? 'WATCH' : 'AVOID', score: Math.round(score), week: latest.week, newStrong, breakoutQuality, consecutiveStrongWeeks, candlePattern, candleBodyPct, candleBullish, candleConfirmation, earlyDistancePct: distanceToHighPct, earlyTrendUp: trendUp, earlyCompression: compression, earlyScore: Math.round(earlyScore) });
@@ -279,7 +279,7 @@ export const WeeklyStrongStocksView: React.FC = () => {
       </div>
       <div className="text-xs leading-6 text-slate-300">
         <p><span className="font-semibold text-emerald-200">New Strong stocks:</span> {stocks.filter(s => s.newStrong).map(s => s.symbol).join(', ') || 'या आठवड्यात नवीन Strong stock नाही.'}</p>
-        <p className="text-slate-400">Previous-week comparison समान weekly breakout, 2% change, 1.2x volume आणि weekly high जवळ close या निकषांवर आहे. Delivery आकडे CSV मध्ये उपलब्ध असतील तेव्हाच मोजले जातात.</p>
+        <p className="text-slate-400">Previous-week comparison समान weekly breakout, 5% change, 1.2x volume आणि weekly high जवळ close या निकषांवर आहे. Delivery आकडे CSV मध्ये उपलब्ध असतील तेव्हाच मोजले जातात.</p>
       </div>
     </section>
     <section className="rounded-xl border border-amber-300/20 bg-[#0b1421] p-4 space-y-3">
@@ -314,7 +314,7 @@ export const WeeklyStrongStocksView: React.FC = () => {
       {!loading && !error && visible.length === 0 && <div className="p-8 text-center text-sm text-slate-500">या filter साठी weekly stock उपलब्ध नाही. Smart Money Screener मध्ये पुरेसा NSE Bhavcopy history upload झाला आहे का तपासा.</div>}
     </div>
     <div className="rounded-xl border border-sky-300/15 bg-sky-300/[0.04] p-3 text-xs leading-6 text-slate-300"><div className="mb-1 flex items-center gap-2 font-bold text-sky-200"><Info className="h-4 w-4"/> Weekly-only methodology</div>
-      Price filter: latest completed weekly close ₹1,000 ते ₹2,900 (दोन्ही मर्यादा समाविष्ट). STRONG = मागील 4 उपलब्ध पूर्ण आठवड्यांच्या High पेक्षा weekly close वर + weekly change किमान 2% + weekly volume मागील 4 उपलब्ध आठवड्यांच्या सरासरीपेक्षा किमान 1.2x + close हा आठवड्याच्या high च्या 3% आत + bullish candle body हा weekly range च्या किमान 50% आणि close weekly high पासून 3% आत. Candle confirmation नसेल तर breakout असूनही WATCH. WATCH = यापैकी काही weekly अटी पूर्ण. बाकी AVOID. किमान 5 पूर्ण आठवड्यांचा इतिहास आणि प्रत्येक वापरलेल्या आठवड्यात किमान 3 valid trading sessions आवश्यक. Delivery % उपलब्ध असल्यास माहिती म्हणून दाखवला आहे; तो Strong score मध्ये नाही. Details मधून 4W resistance, breakout %, weekly high पासून अंतर, average volume आणि sessions दिसतात. Breakout Quality ही विद्यमान निकषांवर आधारित अतिरिक्त श्रेणी आहे. Strong Weeks सलग पूर्ण आठवड्यांची संख्या आहे. Universe RS हा या saved stock universe मधील weekly return percentile आहे; तो NIFTY 50 विरुद्धचा RS नाही.
+      Price filter: latest completed weekly close ₹1,000 ते ₹2,900 (दोन्ही मर्यादा समाविष्ट). STRONG = मागील 4 उपलब्ध पूर्ण आठवड्यांच्या High पेक्षा weekly close वर + weekly change किमान 5% + weekly volume मागील 4 उपलब्ध आठवड्यांच्या सरासरीपेक्षा किमान 1.2x + close हा आठवड्याच्या high च्या 3% आत + bullish candle body हा weekly range च्या किमान 50% आणि close weekly high पासून 3% आत. Candle confirmation नसेल तर breakout असूनही WATCH. WATCH = यापैकी काही weekly अटी पूर्ण. बाकी AVOID. किमान 5 पूर्ण आठवड्यांचा इतिहास आणि प्रत्येक वापरलेल्या आठवड्यात किमान 3 valid trading sessions आवश्यक. Delivery % उपलब्ध असल्यास माहिती म्हणून दाखवला आहे; तो Strong score मध्ये नाही. Details मधून 4W resistance, breakout %, weekly high पासून अंतर, average volume आणि sessions दिसतात. Breakout Quality ही विद्यमान निकषांवर आधारित अतिरिक्त श्रेणी आहे. Strong Weeks सलग पूर्ण आठवड्यांची संख्या आहे. Universe RS हा या saved stock universe मधील weekly return percentile आहे; तो NIFTY 50 विरुद्धचा RS नाही.
       <p className="mt-1 text-slate-500">डेटा: Swing Scanner + Smart Money Screener मध्ये साठवलेले NSE EQ Bhavcopy rows (duplicate date-symbol rows एकत्र केले जातात). Updated: {updated || '—'}</p>
     </div>
     {loading && <p className="text-center text-sm text-slate-400">Weekly data लोड होत आहे...</p>}
