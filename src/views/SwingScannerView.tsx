@@ -198,6 +198,7 @@ const parseBhavcopy = (text: string, date: string): DailyRow[] => {
     return [{ date, symbol, series, open: openCol >= 0 ? num(c[openCol]) : undefined, close, prevClose, high: num(c[highCol]), low: num(c[lowCol]), volume: num(c[volumeCol]), pctChange, sources: ['bhavcopy'] }];
   }).filter(r => r.open !== undefined && r.close !== undefined && r.high !== undefined && r.low !== undefined && r.volume !== undefined);
 };
+
 const mergeRows = (oldRows: DailyRow[], newRows: DailyRow[]) => {
   const map = new Map<string, DailyRow>();
   [...oldRows, ...newRows].forEach(rawRow => {
@@ -396,7 +397,8 @@ export const SwingScannerView: React.FC = () => {
         .filter(r => r.breakout && r.boxHigh !== undefined && latest.close !== undefined && r.boxHigh > 0)
         .map(r => ({ days: r.days, margin: ((latest.close! / r.boxHigh!) - 1) * 100 }))
         .sort((a, b) => b.margin - a.margin);
-      const bestBreakoutMargin = breakoutMargins[0]?.margin;      const breakoutStrength = bestBreakoutMargin === undefined
+      const bestBreakoutMargin = breakoutMargins[0]?.margin;
+      const breakoutStrength = bestBreakoutMargin === undefined
         ? 'No breakout'
         : bestBreakoutMargin >= 1
           ? 'Strong'
@@ -595,7 +597,8 @@ export const SwingScannerView: React.FC = () => {
         case 'sources': return item.sources.join(', ');
         default: return item.weekToDateChange ?? Number.NEGATIVE_INFINITY;
       }
-    };    const av = value(a), bv = value(b);
+    };
+    const av = value(a), bv = value(b);
     if (typeof av === 'string' && typeof bv === 'string') return direction * av.localeCompare(bv, undefined, { numeric: true, sensitivity: 'base' });
     return direction * ((av as number) - (bv as number));
   }), [candidates, sortConfig]);
