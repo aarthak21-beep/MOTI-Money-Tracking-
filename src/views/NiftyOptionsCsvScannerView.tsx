@@ -324,7 +324,7 @@ const addOptionTrade=async()=>{const strike=number(tradeStrike),quantity=number(
    const priorSpot=number(previous?.spotPrice);
    const priorRows=getAnalyzableOptionRows(previous?.rows||[]).filter(r=>r.side==='PE'&&r.oi!==undefined&&Number.isFinite(r.oi)&&r.oi>0);
    const breakdownLevel=priorSpot===undefined?undefined:[...priorRows].filter(r=>r.strike<priorSpot&&r.strike>=priorSpot-200).sort((a,b)=>(b.oi||0)-(a.oi||0))[0]?.strike;
-   const candlesAfterPrior=previous&&breakdownLevel!==undefined?niftyOhlcRows.filter(c=>c.date>previous.date):[];
+   const candlesAfterPrior=previous&&breakdownLevel!==undefined?niftyOhlcRows.filter(c=>c.date>previous.date&&c.date<=latest.date):[];
    const breakdownCandle=breakdownLevel===undefined?undefined:candlesAfterPrior.find(c=>c.close<breakdownLevel);
    const retestCandle=breakdownCandle&&breakdownLevel!==undefined?candlesAfterPrior.find(c=>c.date>breakdownCandle.date&&c.high>=breakdownLevel-25&&c.close<breakdownLevel):undefined;
    const confirmationCandle=retestCandle?candlesAfterPrior.find(c=>c.date>retestCandle.date&&c.close<retestCandle.low):undefined;
