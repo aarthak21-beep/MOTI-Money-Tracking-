@@ -630,6 +630,9 @@ const addOptionTrade=async()=>{const strike=number(tradeStrike),quantity=number(
    #moti-nifty-options-scanner tbody tr{transition:background .15s ease;}
    #moti-nifty-options-scanner tbody tr:hover{background:rgba(34,211,238,.055);}
    #moti-nifty-options-scanner tbody tr+tr td{border-top:1px solid rgba(148,163,184,.075);}
+   #moti-nifty-options-scanner>section{border-color:rgba(148,163,184,.16);box-shadow:0 12px 34px rgba(0,0,0,.18),inset 0 1px rgba(255,255,255,.025);transition:border-color .2s ease,transform .2s ease;}
+   #moti-nifty-options-scanner>section:hover{border-color:rgba(34,211,238,.24);}
+   #moti-nifty-options-scanner>section h2{letter-spacing:-.025em;}
    #moti-nifty-options-scanner tbody td{white-space:nowrap;}
    #moti-nifty-options-scanner tbody tr:last-child td[colspan]{white-space:normal;padding:22px 12px;color:#94a3b8;background:rgba(15,23,42,.32);}
    #moti-nifty-options-scanner .overflow-x-auto{scrollbar-width:thin;scrollbar-color:rgba(34,211,238,.35) rgba(15,23,42,.5);border-radius:12px;}
@@ -638,6 +641,14 @@ const addOptionTrade=async()=>{const strike=number(tradeStrike),quantity=number(
    @media(max-width:640px){#moti-nifty-options-scanner{padding-left:0;padding-right:0;}#moti-nifty-options-scanner>section:first-of-type{border-radius:16px;padding:13px;}#moti-nifty-options-scanner>section:first-of-type>div:first-child>div:last-child{width:100%;}#moti-nifty-options-scanner>section:first-of-type>div:first-child>div:last-child>div{padding:10px 7px;}#moti-nifty-options-scanner input,#moti-nifty-options-scanner select{font-size:13px;}#moti-nifty-options-scanner h3{font-size:13px;}}
    @media(prefers-reduced-motion:reduce){#moti-nifty-options-scanner *{transition:none!important;}}
   `}</style>
+  <div className="relative overflow-hidden rounded-2xl border border-cyan-300/20 bg-gradient-to-br from-[#102638] via-[#0b1725] to-[#101b29] px-4 py-5 shadow-[0_18px_55px_rgba(0,0,0,.28)] sm:px-6 sm:py-6">
+   <div className="pointer-events-none absolute -right-12 -top-20 h-56 w-56 rounded-full bg-cyan-400/10 blur-3xl"/>
+   <div className="pointer-events-none absolute -bottom-24 left-1/3 h-48 w-48 rounded-full bg-emerald-400/10 blur-3xl"/>
+   <div className="relative flex flex-wrap items-center justify-between gap-4">
+    <div><div className="flex flex-wrap items-center gap-2"><span className="rounded-full border border-cyan-300/25 bg-cyan-300/10 px-2.5 py-1 text-[9px] font-black tracking-[.2em] text-cyan-200">MOTI · MARKET INTELLIGENCE</span><span className="text-[10px] font-semibold tracking-wider text-slate-500">INDIA · NSE</span></div><h1 className="mt-3 text-2xl font-black tracking-tight text-white sm:text-3xl">NIFTY <span className="text-cyan-300">OPTIONS</span> <span className="text-slate-300">DESK</span></h1><p className="mt-1 max-w-2xl text-xs leading-relaxed text-slate-400 sm:text-sm">Option Chain · EOD Intelligence · OHLC Technicals · Trade Planning</p></div>
+    <div className="grid min-w-[190px] grid-cols-2 gap-2"><div className="rounded-xl border border-emerald-300/15 bg-emerald-300/[.06] px-3 py-2"><p className="text-[9px] font-bold tracking-widest text-emerald-200/70">ENGINE</p><p className="mt-1 text-xs font-black text-emerald-200">MOTI ANALYTICS</p></div><div className="rounded-xl border border-cyan-300/15 bg-cyan-300/[.06] px-3 py-2"><p className="text-[9px] font-bold tracking-widest text-cyan-200/70">DATA MODE</p><p className="mt-1 text-xs font-black text-cyan-200">EOD · OHLC</p></div></div>
+   </div><div className="relative mt-4 h-px bg-gradient-to-r from-cyan-300/50 via-emerald-300/20 to-transparent"/>
+  </div>
   <section className="rounded-2xl border border-amber-300/25 bg-gradient-to-r from-[#211b10] via-[#101b28] to-[#0b1721] p-4">
    <div className="flex flex-wrap items-end gap-3">
     <div className="min-w-[220px] flex-1"><p className="text-[10px] font-black tracking-[.18em] text-amber-200">OPTION CHAIN DISPLAY FILTER</p><label className="mt-1 block text-xs font-semibold text-slate-300">Spot Price (फक्त Strike display filter साठी)<input type="number" inputMode="decimal" min="0.01" step="0.05" value={chainRangeSpot} onChange={e=>setChainRangeSpot(e.target.value)} placeholder="उदा. 25000" className="mt-1 block w-full rounded-lg border border-white/10 bg-[#111e2d] px-3 py-2 text-sm text-white"/></label></div>
