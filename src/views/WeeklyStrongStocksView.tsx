@@ -1,4 +1,5 @@
 import { CommonStockAnalysisPanel } from '../components/CommonStockAnalysisPanel';
+import { ChartPatternPanel } from '../components/ChartPatternPanel';
 import React, { useEffect, useMemo, useState } from 'react';
 import { loadScannerData } from '../services/cloudScannerStorage';
 import { Activity, RefreshCw, Search, Info, Download, Trash2 } from 'lucide-react';
@@ -253,6 +254,7 @@ export const WeeklyStrongStocksView: React.FC = () => {
   };
   return <div className="moti-weekly-movement-page mx-auto max-w-7xl space-y-5">
     <CommonStockAnalysisPanel rows={rows} title="Common Stock Analysis · Weekly Strong" minPrice={1501} maxPrice={3200} minChange5d={10} />
+    <ChartPatternPanel rows={rows} timeframe="weekly" title="Weekly Candlestick Chart" />
     <div className="flex flex-wrap items-start justify-between gap-3">
       <div><div className="flex items-center gap-2"><Activity className="h-5 w-5 text-emerald-300"/><h1 className="text-xl font-black text-white">Weekly Strong Stocks</h1></div>
         <p className="mt-1 text-sm text-slate-400">फक्त पूर्ण झालेल्या आठवड्यांवर आधारित shortlist. Daily signals या विभागात वापरलेले नाहीत.</p></div>
