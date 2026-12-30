@@ -441,9 +441,11 @@ async function runWeeklyNseImportAttempt(env, options = {}) {
           const count = new Date(Date.UTC(year, month, 0)).getUTCDate();
           return Array.from({ length: count }, (_, i) => new Date(Date.UTC(year, month - 1, i + 1)).toISOString().slice(0, 10));
         })()
-      : options.period === 'current-week'
-        ? Array.from({ length: Math.max(0, Math.min(5, Math.floor((todayUtc.getTime() - thisMonday.getTime()) / 86400000) + 1)) }, (_, i) => new Date(thisMonday.getTime() + i * 86400000).toISOString().slice(0, 10))
-        : Array.from({ length: 5 }, (_, i) => new Date(thisMonday.getTime() - (7 - i) * 86400000).toISOString().slice(0, 10));
+      : options.period === 'current-day'
+        ? [indiaToday]
+        : options.period === 'current-week'
+          ? Array.from({ length: Math.max(0, Math.min(5, Math.floor((todayUtc.getTime() - thisMonday.getTime()) / 86400000) + 1)) }, (_, i) => new Date(thisMonday.getTime() + i * 86400000).toISOString().slice(0, 10))
+          : Array.from({ length: 5 }, (_, i) => new Date(thisMonday.getTime() - (7 - i) * 86400000).toISOString().slice(0, 10));
   const updatedAt = new Date().toISOString();
   const summary = { datesChecked: dates, datesImported: [], rowsImported: 0, skipped: [], errors: [] };
 
@@ -792,6 +794,17 @@ async function pruneExpiredNiftyCsvSnapshots(env, now = new Date()) {
 }
 
 export default {
+  async scheduled(controller, env, ctx) {
+    // Run after the NSE cash-market reports are normally published (23:30 IST).
+    ctx.waitUntil((async () => {
+      try {
+        const summary = await runWeeklyNseImport(env, { period: 'current-day' });
+        console.log('Daily NSE Bhavcopy import completed:', JSON.stringify(summary));
+      } catch (error) {
+        console.error('Daily NSE Bhavcopy import failed:', String(error?.message || error));
+      }
+    })());
+  },
   async fetch(request, env) {
     const url = new URL(request.url);
     const requestOrigin = request.headers.get('Origin') || '';
@@ -989,7 +1002,7 @@ export default {
         return response({ error: 'Sign in with an approved MOTI Finova account to continue.' }, 401, origin);
       }
       try {
-        const summary = await runWeeklyNseImport(env, { period: 'current-week' });
+        const summary = await runWeeklyNseImport(env, { period: 'current-day' });
         return response({ status: summary.errors.length ? 'warning' : 'success', lastRunAt: new Date().toISOString(), summary }, 200, origin);
       } catch (error) {
         const message = String(error?.message || error);

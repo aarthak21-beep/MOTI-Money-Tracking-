@@ -17,4 +17,6 @@ class_name = "FyersCoordinator"
 tag = "v1"
 new_sqlite_classes = ["FyersCoordinator"]
 
-# Scheduled Cron triggers intentionally removed; imports are manual only.
+# Import the current NSE trading day's Bhavcopy + delivery data after reports are published.
+[triggers]
+crons = ["0 18 * * 1-5"] # 23:30 Asia/Kolkata, Monday-Friday
