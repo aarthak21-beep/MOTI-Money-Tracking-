@@ -44,6 +44,6 @@ export const ChartPatternPanel: React.FC<{ rows: PatternOHLC[]; timeframe?: 'dai
         {latestCandle&&<div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 border-t border-white/[.06] pt-2 text-[10px]"><span className="text-slate-400">{latestCandle.date} latest</span><span className="text-slate-300">O <b className="text-white">{latestCandle.open.toFixed(2)}</b></span><span className="text-slate-300">H <b className="text-emerald-300">{latestCandle.high.toFixed(2)}</b></span><span className="text-slate-300">L <b className="text-rose-300">{latestCandle.low.toFixed(2)}</b></span><span className="text-slate-300">C <b className="text-white">{latestCandle.close.toFixed(2)}</b></span></div>}
       </div>
     </>}
-    <p className="text-[10px] leading-relaxed text-slate-500">Pattern हे heuristic / possible detections आहेत; trend context, volume आणि breakout confirmation तपासा. अपूर्ण history किंवा missing OHLC मुळे detection मर्यादित असू शकते. हे buy/sell recommendation नाही.</p>
+    <p className="text-[10px] leading-relaxed text-slate-500">Candlestick chart हा उपलब्ध CSV मधील OHLC इतिहास दाखवतो. अपूर्ण history किंवा missing OHLC मुळे chart मर्यादित असू शकतो.</p>
   </section>;
 };
