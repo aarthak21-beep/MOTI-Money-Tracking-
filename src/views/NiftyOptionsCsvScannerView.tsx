@@ -524,7 +524,7 @@ const addOptionTrade=async()=>{const strike=number(tradeStrike),quantity=number(
   const strength=bodyRatio>=0.65&&((bullish&&closeLocation>=0.8)||(bearish&&closeLocation<=0.2))?'Strong':bodyRatio>=0.4?'Moderate':'Weak';
   return {count:candles.length,date:last.date,patterns,bodyRatio,strength,atr,ema20,ema50,rsi,macd,macdSignal,macdHistogram,inside,outside,pivot:p,r1,s1,r2,s2,structure,structureDetail,gapPct,trend:ema20!==undefined&&ema50!==undefined?(last.close>ema20&&ema20>ema50?'Bullish':last.close<ema20&&ema20<ema50?'Bearish':'Mixed'):'Need 50 candles'};
  },[niftyOhlcRows]);
- const pivotReferenceSpot=number(appliedSpotPrice)>0?number(appliedSpotPrice):number(ohlcAdvanced.close)>0?number(ohlcAdvanced.close):undefined;
+ const pivotReferenceSpot:number|undefined=number(appliedSpotPrice)>0?number(appliedSpotPrice):niftyOhlcRows.length>0?niftyOhlcRows[niftyOhlcRows.length-1].close:undefined;
  const pivotLevelStatus=(level:number|undefined)=>level===undefined||pivotReferenceSpot===undefined?'Spot needed':level>pivotReferenceSpot?'Above Spot · Resistance':level<pivotReferenceSpot?'Below Spot · Support':'At Spot';
  const bestTradeEngine=useMemo(()=>{
   const spot=number(appliedSpotPrice);
