@@ -747,7 +747,7 @@ export const SwingScannerView: React.FC = () => {
 
     <div className="grid gap-3 sm:grid-cols-2">
       <div className="rounded-xl border border-[#1e2e4f] bg-[#0d1527] p-4"><p className="text-xs text-slate-400">Filtered stocks (EQ/BE · +4% · ₹1,501–₹3,200)</p><p className="mt-1 text-2xl font-black text-white">{candidates.length}</p></div>
-      <div className="rounded-xl border border-[#1e2e4f] bg-[#0d1527] p-4"><p className="text-xs text-slate-400">Saved trading days</p><p className="mt-1 text-2xl font-black text-cyan-300">{new Set(records.map(r => r.date)).size}</p></div>
+      <div className="rounded-xl border border-[#1e2e4f] bg-[#0d1527] p-4"><p className="text-xs text-slate-400">Saved Bhavcopy trading days</p><p className="mt-1 text-2xl font-black text-cyan-300">{bhavcopySessionDates.length}</p><p className="mt-1 text-[10px] text-slate-500">Date range: {bhavcopySessionDates[0] || "—"} to {latestDate || "—"}</p></div>
     </div>
 
     {message && <div className="rounded-xl border border-emerald-300/20 bg-emerald-300/5 p-3 text-xs text-emerald-200">{message}</div>}
