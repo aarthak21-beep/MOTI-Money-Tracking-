@@ -475,8 +475,31 @@ const addOptionTrade=async()=>{const strike=number(tradeStrike),quantity=number(
   const ema=(period:number)=>{if(candles.length<period)return undefined;const alpha=2/(period+1);let v=candles.slice(0,period).reduce((n,c)=>n+c.close,0)/period;for(let i=period;i<candles.length;i++)v=candles[i].close*alpha+v*(1-alpha);return v;};
   const ema20=ema(20),ema50=ema(50),inside=!!prev&&last.high<=prev.high&&last.low>=prev.low,outside=!!prev&&last.high>prev.high&&last.low<prev.low;
   const p=prev?(prev.high+prev.low+prev.close)/3:undefined,r1=p!==undefined?2*p-prev!.low:undefined,s1=p!==undefined?2*p-prev!.high:undefined,r2=p!==undefined?p+(prev!.high-prev!.low):undefined,s2=p!==undefined?p-(prev!.high-prev!.low):undefined;
-  const hh=!!prev&&last.high>prev.high,hl=!!prev&&last.low>prev.low,lh=!!prev&&last.high<prev.high,ll=!!prev&&last.low<prev.low;
-  const structure=hh&&hl?'HH + HL':lh&&ll?'LH + LL':hh?'HH':hl?'HL':lh?'LH':ll?'LL':'Mixed';
+  // Confirmed 5-candle swing structure: two candles on each side of a pivot.
+  // Compare the latest two confirmed swing highs and lows, not just yesterday vs today.
+  const swingHighs=candles.flatMap((c,i)=>{
+   if(i<2||i>=candles.length-2)return [];
+   const neighbors=[candles[i-2],candles[i-1],candles[i+1],candles[i+2]];
+   return neighbors.every(n=>c.high>=n.high)&&neighbors.some(n=>c.high>n.high)?[{date:c.date,price:c.high}]:[];
+  });
+  const swingLows=candles.flatMap((c,i)=>{
+   if(i<2||i>=candles.length-2)return [];
+   const neighbors=[candles[i-2],candles[i-1],candles[i+1],candles[i+2]];
+   return neighbors.every(n=>c.low<=n.low)&&neighbors.some(n=>c.low<n.low)?[{date:c.date,price:c.low}]:[];
+  });
+  const lastTwoHighs=swingHighs.slice(-2),lastTwoLows=swingLows.slice(-2);
+  const highTrend=lastTwoHighs.length===2?(lastTwoHighs[1].price>lastTwoHighs[0].price?'HH':lastTwoHighs[1].price<lastTwoHighs[0].price?'LH':'Equal High'):undefined;
+  const lowTrend=lastTwoLows.length===2?(lastTwoLows[1].price>lastTwoLows[0].price?'HL':lastTwoLows[1].price<lastTwoLows[0].price?'LL':'Equal Low'):undefined;
+  const structure=highTrend&&lowTrend
+   ?highTrend==='HH'&&lowTrend==='HL'?'Bullish · HH + HL'
+    :highTrend==='LH'&&lowTrend==='LL'?'Bearish · LH + LL'
+    :highTrend+' + '+lowTrend+' · Mixed'
+   :highTrend?'Developing · '+highTrend+' (swing low confirmation pending)'
+    :lowTrend?'Developing · '+lowTrend+' (swing high confirmation pending)'
+    :'Need 2 confirmed swing highs and lows';
+  const structureDetail='5-candle confirmed pivots · Swing Highs: '+swingHighs.length+' · Swing Lows: '+swingLows.length
+   +(lastTwoHighs.length===2?' · Latest Highs '+lastTwoHighs[0].price.toFixed(2)+' → '+lastTwoHighs[1].price.toFixed(2):'')
+   +(lastTwoLows.length===2?' · Latest Lows '+lastTwoLows[0].price.toFixed(2)+' → '+lastTwoLows[1].price.toFixed(2):'');
   const gapPct=prev&&prev.close>0?(last.open-prev.close)/prev.close*100:undefined;
   const strength=bodyRatio>=0.65&&((bullish&&closeLocation>=0.8)||(bearish&&closeLocation<=0.2))?'Strong':bodyRatio>=0.4?'Moderate':'Weak';
   return {count:candles.length,date:last.date,patterns,bodyRatio,strength,atr,ema20,ema50,inside,outside,pivot:p,r1,s1,r2,s2,structure,gapPct,trend:ema20!==undefined&&ema50!==undefined?(last.close>ema20&&ema20>ema50?'Bullish':last.close<ema20&&ema20<ema50?'Bearish':'Mixed'):'Need 50 candles'};
@@ -635,10 +658,10 @@ const addOptionTrade=async()=>{const strike=number(tradeStrike),quantity=number(
      <div className="rounded-lg bg-black/20 p-3"><p className="text-[10px] text-slate-400">OHLC EMA 20 / 50</p><p className="mt-1 text-sm font-bold text-white">{fmt(ohlcAdvanced.ema20)} / {fmt(ohlcAdvanced.ema50)}</p><p className="text-[10px] text-slate-500">{ohlcAdvanced.trend||'Need data'}</p></div>
      <div className="rounded-lg bg-black/20 p-3"><p className="text-[10px] text-slate-400">Inside / Outside Bar</p><p className="mt-1 text-sm font-bold text-white">{ohlcAdvanced.inside?'Inside Bar':ohlcAdvanced.outside?'Outside Bar':'Neither / Need data'}</p></div>
      <div className="rounded-lg bg-black/20 p-3"><p className="text-[10px] text-slate-400">Daily Pivot · P</p><p className="mt-1 text-sm font-bold text-white">{fmt(ohlcAdvanced.pivot)}</p><p className="text-[10px] text-slate-500">R1 {fmt(ohlcAdvanced.r1)} · S1 {fmt(ohlcAdvanced.s1)}</p><p className="text-[10px] text-slate-500">R2 {fmt(ohlcAdvanced.r2)} · S2 {fmt(ohlcAdvanced.s2)}</p></div>
-     <div className="rounded-lg bg-black/20 p-3"><p className="text-[10px] text-slate-400">Market Structure</p><p className="mt-1 text-sm font-bold text-white">{ohlcAdvanced.structure||'Need data'}</p></div>
+     <div className="rounded-lg bg-black/20 p-3"><p className="text-[10px] text-slate-400">Market Structure · 5-Candle Swing</p><p className="mt-1 text-sm font-bold text-white">{ohlcAdvanced.structure||'Need data'}</p><p className="mt-1 text-[10px] leading-relaxed text-slate-500">{ohlcAdvanced.structureDetail||'किमान 5 candles आवश्यक.'}</p></div>
      <div className="rounded-lg bg-black/20 p-3"><p className="text-[10px] text-slate-400">Gap vs Previous Close</p><p className="mt-1 text-sm font-bold text-white">{ohlcAdvanced.gapPct===undefined?'—':(ohlcAdvanced.gapPct>0?'+':'')+ohlcAdvanced.gapPct.toFixed(2)+'%'}</p></div>
     </div>
-    <p className="mt-3 text-[10px] leading-relaxed text-slate-500">ATR14 साठी 14 candles, EMA20 साठी 20 आणि EMA50 साठी 50 candles आवश्यक. Pivot मागील trading day च्या H/L/C वर आधारित. Pattern आणि candle strength heuristic आहेत; स्वतंत्र trade signal नाहीत.</p>
+    <p className="mt-3 text-[10px] leading-relaxed text-slate-500">ATR14 साठी 14 candles, EMA20 साठी 20 आणि EMA50 साठी 50 candles आवश्यक. Market Structure मध्ये pivot च्या आधीच्या 2 आणि नंतरच्या 2 candles वापरून swing confirm होतो; शेवटच्या 2 candles चे swing अजून confirm नसू शकतात. Pivot मागील trading day च्या H/L/C वर आधारित. Pattern आणि candle strength heuristic आहेत; स्वतंत्र trade signal नाहीत.</p>
    </section>
    <div className="mt-3 flex flex-wrap items-end gap-2"><label className="block w-full max-w-xs text-xs font-semibold text-slate-300">NIFTY Spot Price (उदा. 24312.40)<input type="number" inputMode="decimal" min="0.01" step="0.01" required value={spotPrice} onChange={e=>setSpotPrice(e.target.value)} placeholder="Spot Price टाका" className="mt-1 block w-full rounded-lg border border-white/10 bg-[#111e2d] px-3 py-2 text-sm text-white"/></label><button type="button" onClick={applySpotPrice} className="rounded-lg bg-emerald-400 px-4 py-2.5 text-sm font-bold text-slate-950">Apply Spot Price</button></div><p className="mt-2 text-xs text-cyan-200">{'संपूर्ण NSE CSV analysis · '+tableRows.length+' valid paired rows / '+expiryRows.length+' loaded rows'}</p>
    {historyLoading&&<p className="mt-3 text-xs text-slate-400">D1 मधून जुना CSV history load होत आहे…</p>}{fileName&&<p className="mt-3 flex items-center gap-2 text-xs text-emerald-300"><FileSpreadsheet className="h-4 w-4"/>{fileName} · {rows.length} option rows loaded</p>}
