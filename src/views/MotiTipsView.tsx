@@ -12,7 +12,7 @@ type Row = {
 };
 type Backtest = { signals: number; wins: number; avgReturn: number };
 type WalletEntry = { symbol: string; entryPrice: number; entryDate: string; addedAt: string };
-type LedgerEntry = { id: string; type: 'deposit' | 'buy' | 'sell'; symbol?: string; qty?: number; price?: number; amount: number; date: string };
+type LedgerEntry = { id: string; type: 'deposit' | 'buy' | 'sell'; symbol?: string; qty?: number; price?: number; amount: number; date: string; transferredToTrading?: boolean };
 const LEDGER_KEY = 'moti-investment-ledger-v1';
 const WALLET_KEY = 'moti-tips-wallet-v1';
 const WATCH_KEY = 'moti-tips-watchlist-v1';
@@ -282,6 +282,10 @@ export const MotiTipsView: React.FC = () => {
     setPriceInput(entry.price === undefined ? '' : String(entry.price));
     setLedgerMsg('व्यवहारात बदल करा आणि Update सेव्ह करा.');
   };
+  const toggleTradingTransfer = (entryId: string, transferred: boolean) => {
+    setLedger(current => current.map(item => item.id === entryId ? { ...item, transferredToTrading: transferred } : item));
+  };
+
   const deleteLedgerEntry = (entry: LedgerEntry) => {
     const label = entry.type === 'deposit' ? 'जमा' : entry.type === 'buy' ? 'खरेदी' : 'विक्री';
     if (!window.confirm(`ही transaction delete करायची का?\n${entry.date} · ${label} · ${money(entry.amount)}\nDelete केल्यावर सर्व संबंधित balances आणि reports पुन्हा calculate होतील.`)) return;
@@ -301,7 +305,7 @@ export const MotiTipsView: React.FC = () => {
     const oldCashEffect = existing ? (existing.type === 'deposit' || existing.type === 'sell' ? existing.amount : -existing.amount) : 0;
     const newCashEffect = kind === 'deposit' || kind === 'sell' ? amount : -amount;
     if (cashBalance - oldCashEffect + newCashEffect < 0) { setLedgerMsg('या बदलानंतर Cash Balance ऋण होईल. आधी Deposit वाढवा किंवा खरेदी कमी करा.'); return; }
-    const updated: LedgerEntry = {id: editingLedgerId || String(Date.now()),type:kind,symbol:kind === 'deposit' ? undefined : symbolInput.trim().toUpperCase(),qty:kind === 'deposit' ? undefined : qty,price:kind === 'deposit' ? undefined : price,amount,date:ledgerDate};
+    const updated: LedgerEntry = {id: editingLedgerId || String(Date.now()),type:kind,symbol:kind === 'deposit' ? undefined : symbolInput.trim().toUpperCase(),qty:kind === 'deposit' ? undefined : qty,price:kind === 'deposit' ? undefined : price,amount,date:ledgerDate,transferredToTrading: kind === 'deposit' ? (existing?.transferredToTrading || false) : undefined};
     setLedger(old => existing ? old.map(x => x.id === existing.id ? updated : x) : [...old, updated]);
     setLedgerMsg(existing ? 'व्यवहार अपडेट झाला.' : 'व्यवहाराची नोंद सेव्ह झाली.');
     resetLedgerForm();
@@ -444,7 +448,7 @@ export const MotiTipsView: React.FC = () => {
           {holdings.length ? <div className="overflow-x-auto"><table className="w-full min-w-[760px] text-left text-xs [&_tbody_tr]:transition-colors [&_tbody_tr:hover]:bg-emerald-300/[0.045] [&_th]:font-semibold [&_th]:tracking-wide"><thead className="text-slate-400"><tr><th className="p-2">शेअर</th><th className="p-2">Qty</th><th className="p-2">Avg Buy</th><th className="p-2">Latest Close</th><th className="p-2">+10% Target</th><th className="p-2">+12% Target</th><th className="p-2">+15% Target</th><th className="p-2">+20% Target</th><th className="p-2">Value</th><th className="p-2">P/L</th><th className="p-2">Action</th></tr></thead><tbody>{holdings.map(h => <tr key={h.symbol} className="border-t border-white/[0.06]"><td className="p-2 font-bold text-white">{h.symbol}</td><td className="p-2">{h.qty}</td><td className="p-2">{money(h.avg)}</td><td className="p-2">{money(h.close)}</td><td className="p-2">{money(h.avg * 1.10)}</td><td className="p-2">{money(h.avg * 1.12)}</td><td className="p-2">{money(h.avg * 1.15)}</td><td className="p-2">{money(h.avg * 1.20)}</td><td className="p-2">{money(h.value)}</td><td className={"p-2 font-bold " + (h.pnl >= 0 ? "text-emerald-300" : "text-rose-300")}>{money(h.pnl)}</td><td className="p-2"><button onClick={() => { setKind("sell"); setSymbolInput(h.symbol); setQtyInput(String(h.qty)); setPriceInput(String(h.close)); setShowWallet(true); setLedgerMsg("पूर्ण विक्रीसाठी प्रत्यक्ष Sell Price तपासा आणि नोंद सेव्ह करा."); }} className="rounded-md border border-rose-300/25 px-2 py-1 text-rose-200">Full Exit</button></td></tr>)}</tbody></table></div> : <p className="text-xs text-slate-400">खरेदी नोंदवल्यावर Holdings दिसतील.</p>}
         </div>
         <div><h3 className="mb-2 text-sm font-bold text-white">Transaction History</h3>
-          {ledger.length ? [...ledger].sort((a,b) => b.date.localeCompare(a.date)).map(x => <div key={x.id} className="flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.06] py-2 text-xs"><span className="text-slate-300">{x.date} · {x.type === 'deposit' ? 'जमा' : x.type === 'buy' ? 'खरेदी' : 'विक्री'} {x.symbol || ''} {x.qty ? '× ' + x.qty : ''}{x.price !== undefined ? ' @ ' + money(x.price) : ''}</span><div className="flex items-center gap-3"><b className="text-white">{money(x.amount)}</b><button type="button" onClick={() => startEditLedger(x)} className="rounded-md border border-sky-300/25 px-2 py-1 font-semibold text-sky-200 hover:bg-sky-300/10">Edit</button><button type="button" onClick={() => deleteLedgerEntry(x)} className="rounded-md border border-rose-300/25 px-2 py-1 font-semibold text-rose-200 hover:bg-rose-300/10">Delete</button></div></div>) : <p className="text-xs text-slate-400">अजून नोंदी नाहीत.</p>}
+          {ledger.length ? [...ledger].sort((a,b) => b.date.localeCompare(a.date)).map(x => <div key={x.id} className="flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.06] py-2 text-xs"><span className="text-slate-300">{x.date} · {x.type === 'deposit' ? 'जमा' : x.type === 'buy' ? 'खरेदी' : 'विक्री'} {x.symbol || ''} {x.qty ? '× ' + x.qty : ''}{x.price !== undefined ? ' @ ' + money(x.price) : ''}</span><div className="flex flex-wrap items-center gap-3">{x.type === 'deposit' && <label className="flex items-center gap-1.5 text-[11px] text-slate-300"><input type="checkbox" checked={Boolean(x.transferredToTrading)} onChange={event => toggleTradingTransfer(x.id, event.target.checked)} className="h-4 w-4 accent-emerald-400" />{x.transferredToTrading ? 'Trading ला Transfer झाले' : 'Trading ला Transfer केले?'}</label>}<b className="text-white">{money(x.amount)}</b><button type="button" onClick={() => startEditLedger(x)} className="rounded-md border border-sky-300/25 px-2 py-1 font-semibold text-sky-200 hover:bg-sky-300/10">Edit</button><button type="button" onClick={() => deleteLedgerEntry(x)} className="rounded-md border border-rose-300/25 px-2 py-1 font-semibold text-rose-200 hover:bg-rose-300/10">Delete</button></div></div>) : <p className="text-xs text-slate-400">अजून नोंदी नाहीत.</p>}
         </div>
         <p className="text-[10px] leading-4 text-slate-500">ही Real Buy/Sell नोंदवही आहे. Broker App मध्ये केलेले व्यवहार येथे manually नोंदवा; MOTI मधून थेट ऑर्डर execute होत नाही. Latest Close हा उपलब्ध scanner data आहे, live quote नाही. Brokerage/taxes समाविष्ट नाहीत. डेटा सध्या या browser/device मध्ये localStorage मध्ये सेव्ह होतो; cloud sync नाही. आधीचा Scanner/D1 डेटा बदललेला नाही.</p>
       </div>}
