@@ -220,9 +220,9 @@ export const MotiTipsView: React.FC = () => {
     const additions = new Map<string, number>();
     ledger.filter(x => x.type === 'deposit').forEach(x => {
       const key = x.date.slice(0, 7);
-      if (/^\\d{4}-\\d{2}$/.test(key)) additions.set(key, (additions.get(key) || 0) + x.amount);
+      if (/^\d{4}-\d{2}$/.test(key)) additions.set(key, (additions.get(key) || 0) + x.amount);
     });
-    const validMonths = ledger.map(x => x.date.slice(0, 7)).filter(key => /^\\d{4}-\\d{2}$/.test(key));
+    const validMonths = ledger.map(x => x.date.slice(0, 7)).filter(key => /^\d{4}-\d{2}$/.test(key));
     validMonths.push(currentMonthKey);
     const sortedMonths = validMonths.sort();
     const firstMonth = sortedMonths[0] || currentMonthKey;
