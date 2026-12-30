@@ -220,42 +220,56 @@ export const MotiTipsView: React.FC = () => {
     const additions = new Map<string, number>();
     ledger.filter(x => x.type === 'deposit').forEach(x => {
       const key = x.date.slice(0, 7);
-      if (key.length === 7 && key[4] === '-') additions.set(key, (additions.get(key) || 0) + x.amount);
+      if (/^\\d{4}-\\d{2}$/.test(key)) additions.set(key, (additions.get(key) || 0) + x.amount);
     });
-    if (!additions.has(currentMonthKey)) additions.set(currentMonthKey, 0);
-    const months = Array.from(additions.keys()).sort();
-    let runningTarget = 0;
-    let runningActual = 0;
+    const validMonths = ledger.map(x => x.date.slice(0, 7)).filter(key => /^\\d{4}-\\d{2}$/.test(key));
+    validMonths.push(currentMonthKey);
+    const sortedMonths = validMonths.sort();
+    const firstMonth = sortedMonths[0] || currentMonthKey;
+    const lastMonth = sortedMonths[sortedMonths.length - 1] || currentMonthKey;
+    const months: string[] = [];
+    const cursor = new Date(firstMonth + '-01T12:00:00');
+    const end = new Date(lastMonth + '-01T12:00:00');
+    while (cursor <= end) {
+      months.push(cursor.getFullYear() + '-' + String(cursor.getMonth() + 1).padStart(2, '0'));
+      cursor.setMonth(cursor.getMonth() + 1);
+    }
+
+    const realizedProfitByMonth = new Map<string, number>();
     const inventory = new Map<string, { qty: number; cost: number }>();
-    let realizedPnl = 0;
     [...ledger].sort((a,b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id)).forEach(x => {
       if (!x.symbol || !x.qty || !x.price) return;
       const item = inventory.get(x.symbol) || { qty: 0, cost: 0 };
-      if (x.type === 'buy') { item.qty += x.qty; item.cost += x.amount; inventory.set(x.symbol, item); }
-      else if (x.type === 'sell') {
+      if (x.type === 'buy') {
+        item.qty += x.qty; item.cost += x.amount; inventory.set(x.symbol, item);
+      } else if (x.type === 'sell') {
         const sold = Math.min(item.qty, x.qty);
         const avgCost = item.qty > 0 ? item.cost / item.qty : 0;
-        realizedPnl += x.amount - avgCost * sold;
+        const realizedProfit = Math.max(0, x.amount - avgCost * sold);
+        const month = x.date.slice(0, 7);
+        realizedProfitByMonth.set(month, (realizedProfitByMonth.get(month) || 0) + realizedProfit);
         item.qty -= sold; item.cost = Math.max(0, item.cost - avgCost * sold);
         if (item.qty > 0) inventory.set(x.symbol, item); else inventory.delete(x.symbol);
       }
     });
-    const allPnl = realizedPnl + unrealizedPnl;
+
+    let runningTarget = 0;
+    let runningActual = 0;
     return months.map((month, index) => {
       const openingCapital = index === 0 ? 0 : runningTarget;
       const actualOpeningCapital = index === 0 ? 0 : runningActual;
       const addition = additions.get(month) || 0;
+      const periodPnl = realizedProfitByMonth.get(month) || 0;
       const targetGrowth = (openingCapital + addition) * 0.10;
       const finalTarget = openingCapital + addition + targetGrowth;
-      // Like Weekly Capital Growth, accumulated trade P&L is attributed to the first period.
-      const periodPnl = index === 0 ? allPnl : 0;
+      // Unsold holdings' mark-to-market losses are not deducted; only booked sell profit is added.
       const actualCapital = actualOpeningCapital + addition + periodPnl;
       const aheadShort = actualCapital - finalTarget;
       runningTarget = finalTarget;
       runningActual = actualCapital;
       return { month, openingCapital, addition, targetGrowth, finalTarget, periodPnl, actualCapital, aheadShort };
     });
-  }, [ledger, currentMonthKey, unrealizedPnl]);
+  }, [ledger, currentMonthKey]);
   const monthlyLatest = monthlyCapitalRows[monthlyCapitalRows.length - 1];
   const resetLedgerForm = () => {
     setEditingLedgerId(null); setKind('deposit'); setLedgerDate(new Date().toISOString().slice(0,10));
