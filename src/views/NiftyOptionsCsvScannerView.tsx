@@ -474,6 +474,26 @@ const addOptionTrade=async()=>{const strike=number(tradeStrike),quantity=number(
   const atrSlice=trs.slice(-14),atr=atrSlice.length===14?atrSlice.reduce((a,b)=>a+b,0)/14:undefined;
   const ema=(period:number)=>{if(candles.length<period)return undefined;const alpha=2/(period+1);let v=candles.slice(0,period).reduce((n,c)=>n+c.close,0)/period;for(let i=period;i<candles.length;i++)v=candles[i].close*alpha+v*(1-alpha);return v;};
   const ema20=ema(20),ema50=ema(50),inside=!!prev&&last.high<=prev.high&&last.low>=prev.low,outside=!!prev&&last.high>prev.high&&last.low<prev.low;
+  // RSI 14 using Wilder smoothing; derived only from daily OHLC closes.
+  let rsi:number|undefined;
+  if(candles.length>=15){
+   const changes=candles.slice(1).map((c,i)=>c.close-candles[i].close);
+   let avgGain=changes.slice(0,14).reduce((n,v)=>n+Math.max(0,v),0)/14;
+   let avgLoss=changes.slice(0,14).reduce((n,v)=>n+Math.max(0,-v),0)/14;
+   for(const change of changes.slice(14)){avgGain=(avgGain*13+Math.max(0,change))/14;avgLoss=(avgLoss*13+Math.max(0,-change))/14;}
+   rsi=avgLoss===0?100:100-(100/(1+avgGain/avgLoss));
+  }
+  // MACD 12/26/9 calculated from close prices only.
+  const emaSeries=(period:number)=>{if(candles.length<period)return [] as number[];const alpha=2/(period+1);const values=candles.slice(0,period).map(c=>c.close);let value=values.reduce((n,v)=>n+v,0)/period;const out=Array(period-1).fill(undefined) as number[];out.push(value);for(let i=period;i<candles.length;i++){value=candles[i].close*alpha+value*(1-alpha);out.push(value);}return out;};
+  const fastEma=emaSeries(12),slowEma=emaSeries(26);
+  const macdLine=fastEma.map((v,i)=>i>=25&&Number.isFinite(v)&&Number.isFinite(slowEma[i])?v-slowEma[i]:undefined);
+  const macdValues=macdLine.filter((v):v is number=>v!==undefined);
+  let macd:number|undefined,macdSignal:number|undefined,macdHistogram:number|undefined;
+  if(macdValues.length>=9){
+   const alpha=2/10;let signal=macdValues.slice(0,9).reduce((n,v)=>n+v,0)/9;
+   for(const value of macdValues.slice(9))signal=value*alpha+signal*(1-alpha);
+   macd=macdValues[macdValues.length-1];macdSignal=signal;macdHistogram=macd-signal;
+  }
   const p=prev?(prev.high+prev.low+prev.close)/3:undefined,r1=p!==undefined?2*p-prev!.low:undefined,s1=p!==undefined?2*p-prev!.high:undefined,r2=p!==undefined?p+(prev!.high-prev!.low):undefined,s2=p!==undefined?p-(prev!.high-prev!.low):undefined;
   // Confirmed 5-candle swing structure: two candles on each side of a pivot.
   // Compare the latest two confirmed swing highs and lows, not just yesterday vs today.
@@ -502,7 +522,7 @@ const addOptionTrade=async()=>{const strike=number(tradeStrike),quantity=number(
    +(lastTwoLows.length===2?' · Latest Lows '+lastTwoLows[0].price.toFixed(2)+' → '+lastTwoLows[1].price.toFixed(2):'');
   const gapPct=prev&&prev.close>0?(last.open-prev.close)/prev.close*100:undefined;
   const strength=bodyRatio>=0.65&&((bullish&&closeLocation>=0.8)||(bearish&&closeLocation<=0.2))?'Strong':bodyRatio>=0.4?'Moderate':'Weak';
-  return {count:candles.length,date:last.date,patterns,bodyRatio,strength,atr,ema20,ema50,inside,outside,pivot:p,r1,s1,r2,s2,structure,structureDetail,gapPct,trend:ema20!==undefined&&ema50!==undefined?(last.close>ema20&&ema20>ema50?'Bullish':last.close<ema20&&ema20<ema50?'Bearish':'Mixed'):'Need 50 candles'};
+  return {count:candles.length,date:last.date,patterns,bodyRatio,strength,atr,ema20,ema50,rsi,macd,macdSignal,macdHistogram,inside,outside,pivot:p,r1,s1,r2,s2,structure,structureDetail,gapPct,trend:ema20!==undefined&&ema50!==undefined?(last.close>ema20&&ema20>ema50?'Bullish':last.close<ema20&&ema20<ema50?'Bearish':'Mixed'):'Need 50 candles'};
  },[niftyOhlcRows]);
  const bestTradeEngine=useMemo(()=>{
   const spot=number(appliedSpotPrice);
@@ -527,13 +547,16 @@ const addOptionTrade=async()=>{const strike=number(tradeStrike),quantity=number(
   const structureDirection=ohlcAdvanced.structure?.startsWith('Bullish · HH + HL')?1:ohlcAdvanced.structure?.startsWith('Bearish · LH + LL')?-1:0;
   const structureReady=structureDirection!==0;
   add(structureDirection,10,structureReady);
+  const momentumDirection=ohlcAdvanced.rsi!==undefined&&ohlcAdvanced.macdHistogram!==undefined&&ohlcAdvanced.rsi>=55&&ohlcAdvanced.macdHistogram>0?1:ohlcAdvanced.rsi!==undefined&&ohlcAdvanced.macdHistogram!==undefined&&ohlcAdvanced.rsi<=45&&ohlcAdvanced.macdHistogram<0?-1:0;
+  const momentumReady=momentumDirection!==0;
+  add(momentumDirection,10,momentumReady);
   const direction=points.bull>points.bear?'BULLISH':points.bear>points.bull?'BEARISH':'NEUTRAL';
   const winning=Math.max(points.bull,points.bear);
   const quality=points.available?Math.round(winning/points.available*100):0;
   const grade=quality>=80?'A':quality>=65?'B':quality>=50?'C':'WAIT';
   // Hard risk gate: a directional score alone must never be treated as an entry signal.
   const directionalLead=winning-Math.min(points.bull,points.bear);
-  const trendDirections=[spotTrend.count>=5?spotTrend.direction:0,emaTrend.ready?emaTrend.direction:0,niftyCandleTrend.ready?niftyCandleTrend.direction:0,structureReady?structureDirection:0].filter(Boolean);
+  const trendDirections=[spotTrend.count>=5?spotTrend.direction:0,emaTrend.ready?emaTrend.direction:0,niftyCandleTrend.ready?niftyCandleTrend.direction:0,structureReady?structureDirection:0,momentumReady?momentumDirection:0].filter(Boolean);
   const alignedTrends=direction==='BULLISH'?trendDirections.filter(x=>x>0).length:direction==='BEARISH'?trendDirections.filter(x=>x<0).length:0;
   const opposingTrends=direction==='BULLISH'?trendDirections.filter(x=>x<0).length:direction==='BEARISH'?trendDirections.filter(x=>x>0).length:0;
   const gateReasons:string[]=[];
@@ -550,12 +573,13 @@ const addOptionTrade=async()=>{const strike=number(tradeStrike),quantity=number(
   const emaText=emaTrend.ready?'EMA20 '+fmt(emaTrend.ema20)+' · EMA50 '+fmt(emaTrend.ema50)+' · '+(emaTrend.direction>0?'bullish alignment':emaTrend.direction<0?'bearish alignment':'mixed alignment')+'.':'EMA20/50: किमान 50 unique saved NIFTY EOD close sessions (OHLC + सर्व Expiry CSV मिळून) आवश्यक ('+emaTrend.count+'/50).';
   const candleText=niftyCandleTrend.ready?'Daily OHLC '+niftyCandleTrend.date+': '+niftyCandleTrend.detail+'.':'Daily OHLC: '+niftyCandleTrend.detail;
   const structureText='5-Candle Market Structure: '+ohlcAdvanced.structure+'. '+(structureReady?'Confirmed structure adds '+(structureDirection>0?'+10 bullish':'-10 bearish')+' points.':'Mixed/Developing structure excluded from score.')+' '+ohlcAdvanced.structureDetail;
-  const confirmation=trendText+' '+emaText+' '+candleText+' '+structureText+' '+(direction==='BULLISH'? (analytics.resistance!==undefined?'Nearest Resistance '+fmt(analytics.resistance)+' ('+fmt(analytics.resistanceDistance)+' points) वर EOD close आणि पुढील session confirmation आवश्यक.':'200 points च्या आत Nearest Resistance उपलब्ध नाही.') : direction==='BEARISH'?(analytics.support!==undefined?'Nearest Support '+fmt(analytics.support)+' ('+fmt(analytics.supportDistance)+' points दूर) खाली EOD close आणि पुढील session confirmation आवश्यक.':'200 points च्या आत Nearest Support उपलब्ध नाही; Major Support '+fmt(analytics.majorSupport)+' दूर आहे.'):'PCR/OI/Volume मध्ये एकाच दिशेची पुष्टी मिळेपर्यंत trade टाळा.');
+  const momentumText='OHLC RSI14 '+(ohlcAdvanced.rsi===undefined?'Need 15 candles':ohlcAdvanced.rsi.toFixed(1))+' · MACD Histogram '+fmt(ohlcAdvanced.macdHistogram)+' · '+(momentumReady?(momentumDirection>0?'Bullish momentum +10':'Bearish momentum -10'):'Momentum confirmation unavailable/mixed; excluded from score.');
+  const confirmation=trendText+' '+emaText+' '+candleText+' '+structureText+' '+momentumText+' '+(direction==='BULLISH'? (analytics.resistance!==undefined?'Nearest Resistance '+fmt(analytics.resistance)+' ('+fmt(analytics.resistanceDistance)+' points) वर EOD close आणि पुढील session confirmation आवश्यक.':'200 points च्या आत Nearest Resistance उपलब्ध नाही.') : direction==='BEARISH'?(analytics.support!==undefined?'Nearest Support '+fmt(analytics.support)+' ('+fmt(analytics.supportDistance)+' points दूर) खाली EOD close आणि पुढील session confirmation आवश्यक.':'200 points च्या आत Nearest Support उपलब्ध नाही; Major Support '+fmt(analytics.majorSupport)+' दूर आहे.'):'PCR/OI/Volume मध्ये एकाच दिशेची पुष्टी मिळेपर्यंत trade टाळा.');
   const gateStatus=setupEligible?'SETUP WATCH · price confirmation बाकी':'NO TRADE';
   const gateDetail=setupEligible?'Quality आणि trend gate pass; तरीही level breakout/breakdown व पुढील session confirmation शिवाय entry नाही.':gateReasons.join(' · ')||'Quality score 65 पेक्षा कमी';
-  const coverageDetails=[`PCR: ${analytics.pcr===undefined||!analytics.oiCoverageComplete?'अपूर्ण':'उपलब्ध'}`,`OI Addition: ${oiReady?Math.round((tradeDecision.oiEvidenceCoverage||0)*100)+'% coverage':'अपूर्ण'}`,`Volume PCR: ${volumeReady?'उपलब्ध':'अपूर्ण'}`,`Premium Movement: ${premiumReady?'उपलब्ध':'अपूर्ण'}`,`Support/Resistance: ${levelReady?'उपलब्ध':'अपूर्ण'}`,`5D Trend: ${spotTrend.count>=5?'उपलब्ध':spotTrend.count+'/5'}`,`EMA20/50: ${emaTrend.ready?'उपलब्ध':emaTrend.count+'/50'}`,`Daily OHLC: ${niftyCandleTrend.ready?'उपलब्ध':niftyCandleTrend.count+'/3'}`,`5-Candle Structure: ${structureReady?(structureDirection>0?'Bullish +10':'Bearish -10'):'Excluded · '+ohlcAdvanced.structure}`];
+  const coverageDetails=[`PCR: ${analytics.pcr===undefined||!analytics.oiCoverageComplete?'अपूर्ण':'उपलब्ध'}`,`OI Addition: ${oiReady?Math.round((tradeDecision.oiEvidenceCoverage||0)*100)+'% coverage':'अपूर्ण'}`,`Volume PCR: ${volumeReady?'उपलब्ध':'अपूर्ण'}`,`Premium Movement: ${premiumReady?'उपलब्ध':'अपूर्ण'}`,`Support/Resistance: ${levelReady?'उपलब्ध':'अपूर्ण'}`,`5D Trend: ${spotTrend.count>=5?'उपलब्ध':spotTrend.count+'/5'}`,`EMA20/50: ${emaTrend.ready?'उपलब्ध':emaTrend.count+'/50'}`,`Daily OHLC: ${niftyCandleTrend.ready?'उपलब्ध':niftyCandleTrend.count+'/3'}`,`5-Candle Structure: ${structureReady?(structureDirection>0?'Bullish +10':'Bearish -10'):'Excluded · '+ohlcAdvanced.structure}`,`OHLC RSI/MACD: ${momentumReady?(momentumDirection>0?'Bullish +10':'Bearish -10'):'Excluded · need agreement'}`];
   return {direction,quality,grade,setup,confirmation,gateStatus,gateDetail,setupEligible,bull:points.bull,bear:points.bear,available:points.available,coverageDetails,ivCoverage:ivIntelligence.count,ivMedian:ivIntelligence.median,emaTrend,candleTrend:niftyCandleTrend};
- },[appliedSpotPrice,analytics,tradeDecision,levelWatch,ivIntelligence,spotTrend,emaTrend,niftyCandleTrend,ohlcAdvanced.structure,ohlcAdvanced.structureDetail]);
+ },[appliedSpotPrice,analytics,tradeDecision,levelWatch,ivIntelligence,spotTrend,emaTrend,niftyCandleTrend,ohlcAdvanced.structure,ohlcAdvanced.structureDetail,ohlcAdvanced.rsi,ohlcAdvanced.macdHistogram]);
  const marketReading=useMemo(()=>{
   const bullish=tradeDecision.breakdown.filter(x=>x.points>0).map(x=>x.name);
   const bearish=tradeDecision.breakdown.filter(x=>x.points<0).map(x=>x.name);
@@ -660,12 +684,14 @@ const addOptionTrade=async()=>{const strike=number(tradeStrike),quantity=number(
      <div className="rounded-lg bg-black/20 p-3"><p className="text-[10px] text-slate-400">Breakout / Breakdown Strength</p><p className="mt-1 text-sm font-bold text-white">{ohlcAdvanced.strength||'Need OHLC'}</p><p className="text-[10px] text-slate-500">Body / Range {ohlcAdvanced.bodyRatio===undefined?'—':(ohlcAdvanced.bodyRatio*100).toFixed(0)+'%'}</p></div>
      <div className="rounded-lg bg-black/20 p-3"><p className="text-[10px] text-slate-400">ATR 14 · Volatility</p><p className="mt-1 text-sm font-bold text-white">{fmt(ohlcAdvanced.atr)}</p></div>
      <div className="rounded-lg bg-black/20 p-3"><p className="text-[10px] text-slate-400">OHLC EMA 20 / 50</p><p className="mt-1 text-sm font-bold text-white">{fmt(ohlcAdvanced.ema20)} / {fmt(ohlcAdvanced.ema50)}</p><p className="text-[10px] text-slate-500">{ohlcAdvanced.trend||'Need data'}</p></div>
+     <div className="rounded-lg bg-black/20 p-3"><p className="text-[10px] text-slate-400">RSI 14 · Momentum</p><p className="mt-1 text-sm font-bold text-white">{ohlcAdvanced.rsi===undefined?'Need 15 candles':ohlcAdvanced.rsi.toFixed(1)}</p><p className="text-[10px] text-slate-500">{ohlcAdvanced.rsi===undefined?'':ohlcAdvanced.rsi>=70?'Overbought':ohlcAdvanced.rsi<=30?'Oversold':ohlcAdvanced.rsi>=55?'Bullish zone':ohlcAdvanced.rsi<=45?'Bearish zone':'Neutral zone'}</p></div>
+     <div className="rounded-lg bg-black/20 p-3"><p className="text-[10px] text-slate-400">MACD 12 / 26 / 9</p><p className="mt-1 text-sm font-bold text-white">{fmt(ohlcAdvanced.macd)}</p><p className="text-[10px] text-slate-500">Signal {fmt(ohlcAdvanced.macdSignal)} · Hist {fmt(ohlcAdvanced.macdHistogram)}</p></div>
      <div className="rounded-lg bg-black/20 p-3"><p className="text-[10px] text-slate-400">Inside / Outside Bar</p><p className="mt-1 text-sm font-bold text-white">{ohlcAdvanced.inside?'Inside Bar':ohlcAdvanced.outside?'Outside Bar':'Neither / Need data'}</p></div>
      <div className="rounded-lg bg-black/20 p-3"><p className="text-[10px] text-slate-400">Daily Pivot · P</p><p className="mt-1 text-sm font-bold text-white">{fmt(ohlcAdvanced.pivot)}</p><p className="text-[10px] text-slate-500">R1 {fmt(ohlcAdvanced.r1)} · S1 {fmt(ohlcAdvanced.s1)}</p><p className="text-[10px] text-slate-500">R2 {fmt(ohlcAdvanced.r2)} · S2 {fmt(ohlcAdvanced.s2)}</p></div>
      <div className="rounded-lg bg-black/20 p-3"><p className="text-[10px] text-slate-400">Market Structure · 5-Candle Swing</p><p className="mt-1 text-sm font-bold text-white">{ohlcAdvanced.structure||'Need data'}</p><p className="mt-1 text-[10px] leading-relaxed text-slate-500">{ohlcAdvanced.structureDetail||'किमान 5 candles आवश्यक.'}</p></div>
      <div className="rounded-lg bg-black/20 p-3"><p className="text-[10px] text-slate-400">Gap vs Previous Close</p><p className="mt-1 text-sm font-bold text-white">{ohlcAdvanced.gapPct===undefined?'—':(ohlcAdvanced.gapPct>0?'+':'')+ohlcAdvanced.gapPct.toFixed(2)+'%'}</p></div>
     </div>
-    <p className="mt-3 text-[10px] leading-relaxed text-slate-500">ATR14 साठी 14 candles, EMA20 साठी 20 आणि EMA50 साठी 50 candles आवश्यक. Market Structure मध्ये pivot च्या आधीच्या 2 आणि नंतरच्या 2 candles वापरून swing confirm होतो; शेवटच्या 2 candles चे swing अजून confirm नसू शकतात. Pivot मागील trading day च्या H/L/C वर आधारित. Pattern आणि candle strength heuristic आहेत; स्वतंत्र trade signal नाहीत.</p>
+    <p className="mt-3 text-[10px] leading-relaxed text-slate-500">ATR14 साठी 14 candles, RSI14 साठी 15, MACD साठी किमान 34 आणि EMA20/50 साठी 20/50 candles आवश्यक. RSI/MACD फक्त daily OHLC close वरून मोजले जातात; दोन्ही एकाच दिशेला पुष्टी देतात तेव्हाच score मध्ये +10/-10 जोडले जातात. Market Structure मध्ये pivot च्या आधीच्या 2 आणि नंतरच्या 2 candles वापरून swing confirm होतो; शेवटच्या 2 candles चे swing अजून confirm नसू शकतात. Pivot मागील trading day च्या H/L/C वर आधारित. Pattern आणि candle strength heuristic आहेत; स्वतंत्र trade signal नाहीत.</p>
    </section>
    <div className="mt-3 flex flex-wrap items-end gap-2"><label className="block w-full max-w-xs text-xs font-semibold text-slate-300">NIFTY Spot Price (उदा. 24312.40)<input type="number" inputMode="decimal" min="0.01" step="0.01" required value={spotPrice} onChange={e=>setSpotPrice(e.target.value)} placeholder="Spot Price टाका" className="mt-1 block w-full rounded-lg border border-white/10 bg-[#111e2d] px-3 py-2 text-sm text-white"/></label><button type="button" onClick={applySpotPrice} className="rounded-lg bg-emerald-400 px-4 py-2.5 text-sm font-bold text-slate-950">Apply Spot Price</button></div><p className="mt-2 text-xs text-cyan-200">{'संपूर्ण NSE CSV analysis · '+tableRows.length+' valid paired rows / '+expiryRows.length+' loaded rows'}</p>
    {historyLoading&&<p className="mt-3 text-xs text-slate-400">D1 मधून जुना CSV history load होत आहे…</p>}{fileName&&<p className="mt-3 flex items-center gap-2 text-xs text-emerald-300"><FileSpreadsheet className="h-4 w-4"/>{fileName} · {rows.length} option rows loaded</p>}
