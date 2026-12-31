@@ -19,4 +19,4 @@ new_sqlite_classes = ["FyersCoordinator"]
 
 # NSE Bhavcopy imports are manual-only; an empty list removes deployed Cron Triggers.
 [triggers]
-crons = []
+crons = ["40 17 * * 1-5"]
