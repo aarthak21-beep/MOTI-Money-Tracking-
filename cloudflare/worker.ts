@@ -3016,6 +3016,26 @@ export default {
 
     return response({ error: 'Method not allowed' }, 405, origin);
   },
+
+  async scheduled(controller, env, ctx) {
+    // Cloudflare Cron is configured for 23:10 Asia/Kolkata (17:40 UTC), weekdays.
+    // Guard against unexpected/manual trigger dates before requesting the NSE archive.
+    const india = indiaTradingDateParts(new Date(controller.scheduledTime));
+    if (!isNseFoTradingDay(new Date(controller.scheduledTime), env)) {
+      console.log('NSE EQ scheduled import skipped: non-trading day', india.date);
+      return;
+    }
+    const task = (async () => {
+      try {
+        const summary = await runWeeklyNseImport(env, { period: 'current-day' });
+        const status = summary.errors.length || summary.rowsImported === 0 ? 'warning' : 'success';
+        console.log('NSE EQ scheduled import completed', JSON.stringify({ date: india.date, status, rowsImported: summary.rowsImported, datesImported: summary.datesImported, skipped: summary.skipped, errors: summary.errors }));
+      } catch (error) {
+        console.error('NSE EQ scheduled import failed', india.date, String(error?.message || error));
+      }
+    })();
+    ctx.waitUntil(task);
+  },
 };
 
 
