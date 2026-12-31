@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { FundamentalAnalysisView } from './FundamentalAnalysisView';
-import { Activity, RefreshCw, Search, Info, Star, Bell, BarChart3, Trash2, Download } from 'lucide-react';
+import { Activity, RefreshCw, Search, Info, Bell, BarChart3, Trash2, Download } from 'lucide-react';
 import { loadScannerData, saveScannerData, loadNseIndustryMap, deleteScannerSymbol } from '../services/cloudScannerStorage';
 
 type Source = 'Swing' | 'Smart Money';
@@ -38,7 +38,6 @@ export const MotiTipsView: React.FC = () => {
   const [watchlist, setWatchlist] = useState<string[]>(() => {
     try { return JSON.parse(localStorage.getItem(WATCH_KEY) || '[]') as string[]; } catch { return []; }
   });
-  const [showWatchlist, setShowWatchlist] = useState(false);
   const [wallet, setWallet] = useState<WalletEntry[]>(() => {
     try { return JSON.parse(localStorage.getItem(WALLET_KEY) || '[]') as WalletEntry[]; } catch { return []; }
   });
@@ -201,13 +200,12 @@ export const MotiTipsView: React.FC = () => {
   const visible = useMemo(() => rows
     .filter(row => row.close >= 151 && row.close <= 199)
     .filter(row => row.symbol.includes(query.trim().toUpperCase()))
-    .filter(row => !showWatchlist || watchlist.includes(row.symbol))
     .sort((a, b) => {
       const av = sortBy === 'symbol' ? a.symbol : (a[sortBy] ?? Number.NEGATIVE_INFINITY);
       const bv = sortBy === 'symbol' ? b.symbol : (b[sortBy] ?? Number.NEGATIVE_INFINITY);
       const result = typeof av === 'string' && typeof bv === 'string' ? av.localeCompare(bv) : Number(av) - Number(bv);
       return (sortDirection === 'desc' ? -1 : 1) * result || a.symbol.localeCompare(b.symbol);
-    }), [rows, query, sortBy, sortDirection, showWatchlist, watchlist]);
+    }), [rows, query, sortBy, sortDirection]);
 
   const getHoldLabel = (row: Row) => {
     if (row.qualityScore >= 70 && row.breakout20 && (row.volumeRatio ?? 0) >= 1.5) return 'TOP TECHNICAL CANDIDATE';
@@ -508,7 +506,6 @@ export const MotiTipsView: React.FC = () => {
         <option value="qualityScore">Quality Score</option><option value="strength30">30D Breakout</option><option value="strength20">20D Breakout</option><option value="strength10">10D Breakout</option><option value="volumeRatio">Volume ratio</option><option value="close">Share price</option><option value="symbol">Stock name</option>
       </select>
       <button onClick={() => setSortDirection(value => value === 'desc' ? 'asc' : 'desc')} className="rounded-xl border border-white/10 bg-[#0b1421] px-4 py-3 text-sm font-semibold text-white">{sortDirection === 'desc' ? 'High → Low' : 'Low → High'}</button>
-      <button onClick={() => setShowWatchlist(value => !value)} className={`inline-flex items-center justify-center gap-2 rounded-xl border px-4 py-3 text-sm font-semibold ${showWatchlist ? 'border-amber-300/40 bg-amber-300/10 text-amber-200' : 'border-white/10 bg-[#0b1421] text-white'}`}><Star className="h-4 w-4" /> {showWatchlist ? 'सर्व शेअर्स' : 'Watchlist'}</button>
       <button onClick={exportFyersWatchlist} disabled={rows.length === 0} title="MOTI Tips मधील सर्व शेअर्स FYERS साठी export" className="inline-flex items-center justify-center gap-2 rounded-xl border border-emerald-300/30 bg-gradient-to-r from-emerald-300/15 to-cyan-300/10 px-4 py-3 text-sm font-bold text-emerald-100 shadow-lg shadow-emerald-950/20 transition hover:border-emerald-200/60 hover:from-emerald-300/25 hover:to-cyan-300/20 disabled:cursor-not-allowed disabled:opacity-40"><Download className="h-4 w-4" />Export All MOTI Tips Shares → FYERS</button>
     </div>
 
@@ -522,16 +519,16 @@ export const MotiTipsView: React.FC = () => {
         visible.length === 0 ? <div className="p-8 text-center text-sm text-slate-400">या फिल्टरमध्ये शेअर्स सापडले नाहीत.</div> :
         <>
           <div className="space-y-3 p-3 sm:hidden">{visible.map(row => <article key={row.symbol} className="rounded-xl border border-white/10 bg-gradient-to-br from-[#122536] to-[#0a1420] p-3 shadow-lg">
-            <div className="flex items-start justify-between gap-3"><div className="min-w-0"><div className="flex items-center gap-2">{showWatchlist && <span className="rounded-md bg-amber-300/10 px-2 py-0.5 text-[10px] font-black text-amber-200">#{visible.findIndex(item => item.symbol === row.symbol) + 1}</span>}<h3 className="truncate text-base font-black text-white">{row.symbol}</h3><span className="rounded-full bg-white/[0.06] px-2 py-0.5 text-[10px] text-slate-400">{dateLabel(row.date)}</span></div><p className="mt-1 text-lg font-black text-emerald-300">{money(row.close)}</p></div><div className="flex shrink-0 items-center gap-2"><button onClick={() => toggleWatch(row.symbol)} aria-label={watchlist.includes(row.symbol) ? 'Remove from watchlist' : 'Add to watchlist'} className={watchlist.includes(row.symbol) ? 'rounded-lg bg-amber-300/10 p-2 text-amber-300' : 'rounded-lg bg-white/[0.05] p-2 text-slate-400'}><Star className="h-4 w-4" fill={watchlist.includes(row.symbol) ? 'currentColor' : 'none'} /></button><span className={`rounded-lg px-2 py-1 text-xs font-black ${row.qualityScore >= 70 ? 'bg-emerald-300/10 text-emerald-300' : row.qualityScore >= 40 ? 'bg-amber-300/10 text-amber-200' : 'bg-white/[0.06] text-slate-300'}`}>{row.qualityScore}/100</span></div></div>
+            <div className="flex items-start justify-between gap-3"><div className="min-w-0"><div className="flex items-center gap-2"><span className="rounded-md bg-sky-300/10 px-2 py-0.5 text-[10px] font-black text-sky-200">#{visible.findIndex(item => item.symbol === row.symbol) + 1}</span><h3 className="truncate text-base font-black text-white">{row.symbol}</h3><span className="rounded-full bg-white/[0.06] px-2 py-0.5 text-[10px] text-slate-400">{dateLabel(row.date)}</span></div><p className="mt-1 text-lg font-black text-emerald-300">{money(row.close)}</p></div><div className="flex shrink-0 items-center gap-2"><span className={`rounded-lg px-2 py-1 text-xs font-black ${row.qualityScore >= 70 ? 'bg-emerald-300/10 text-emerald-300' : row.qualityScore >= 40 ? 'bg-amber-300/10 text-amber-200' : 'bg-white/[0.06] text-slate-300'}`}>{row.qualityScore}/100</span></div></div>
             <p className="mt-2 text-[10px] font-bold tracking-wide text-slate-400">{getHoldLabel(row)}</p>
             <div className="mt-3 grid grid-cols-2 gap-2"><div className="rounded-lg bg-white/[0.04] p-2"><p className="text-[10px] text-slate-500">Breakout</p><div className="mt-1 flex gap-2 text-xs">{(['10D','20D','30D'] as const).map((label,i) => { const ok=[row.breakout10,row.breakout20,row.breakout30][i]; return <span key={label} className={ok ? 'font-bold text-emerald-300' : 'text-slate-500'}>{label}{ok ? ' ✓' : ' —'}</span>; })}</div></div><div className="rounded-lg bg-white/[0.04] p-2"><p className="text-[10px] text-slate-500">Volume ratio</p><p className={`mt-1 text-xs font-bold ${row.volumeRatio !== undefined && row.volumeRatio >= 1.5 ? 'text-emerald-300' : 'text-slate-300'}`}>{row.volumeRatio === undefined ? 'N/A' : row.volumeRatio.toFixed(2)+'x'+(row.volumeRatio >= 1.5 ? ' · SURGE' : '')}</p></div></div>
             <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[11px]"><span className={row.retest ? 'font-bold text-emerald-300' : 'text-slate-500'}>{row.retest ? 'RETEST ✓' : 'Retest —'}{(row.breakout10 || row.breakout20 || row.breakout30 || (row.volumeRatio ?? 0) >= 1.5) ? ' · Signal' : ''}</span><span className="text-slate-500">{row.sources.join(' + ')}</span></div>
             <div className="mt-3 flex gap-2">{wallet.some(item => item.symbol === row.symbol) ? <span className="flex-1 rounded-lg border border-emerald-300/20 bg-emerald-300/[0.06] px-3 py-2 text-center text-xs font-bold text-emerald-300">In Wallet ✓</span> : <button onClick={() => { setKind('buy'); setSymbolInput(row.symbol); setPriceInput(String(row.close)); setLedgerMsg('Buy entry तयार आहे. प्रत्यक्ष खरेदी केल्यानंतर Quantity भरून नोंद सेव्ह कर.'); setShowWallet(true); }} className="flex-1 rounded-lg bg-emerald-300 px-3 py-2 text-xs font-bold text-slate-950">Buy Entry</button>}<button type="button" onClick={() => void deleteStock(row.symbol)} disabled={loading} className="inline-flex items-center gap-1 rounded-lg border border-rose-300/20 px-3 py-2 text-xs font-semibold text-rose-300 disabled:opacity-50"><Trash2 className="h-3.5 w-3.5"/>Delete</button></div>
           </article>)}</div>
           <div className="hidden overflow-x-auto sm:block"><table className="w-full min-w-[850px] text-left text-xs [&_tbody_tr]:transition-colors [&_tbody_tr:hover]:bg-emerald-300/[0.045] [&_th]:font-semibold [&_th]:tracking-wide">
-          <thead className="bg-white/[0.03] text-slate-400"><tr>{showWatchlist && <th className="px-3 py-3">Rank</th>}<th className="px-3 py-3">★</th><th className="px-3 py-3">शेअर / Close</th><th className="px-3 py-3">Wallet</th><th className="px-3 py-3">तारीख</th><th className="px-3 py-3">Score / Status</th><th className="px-3 py-3">Breakout</th><th className="px-3 py-3">Volume alert</th><th className="px-3 py-3">Retest / Alert</th><th className="px-3 py-3">Sources</th><th className="px-3 py-3">Delete</th></tr></thead>
+          <thead className="bg-white/[0.03] text-slate-400"><tr><th className="px-3 py-3">क्रमांक</th><th className="px-3 py-3">शेअर / Close</th><th className="px-3 py-3">Wallet</th><th className="px-3 py-3">तारीख</th><th className="px-3 py-3">Score / Status</th><th className="px-3 py-3">Breakout</th><th className="px-3 py-3">Volume alert</th><th className="px-3 py-3">Retest / Alert</th><th className="px-3 py-3">Sources</th><th className="px-3 py-3">Delete</th></tr></thead>
           <tbody>{visible.map((row, index) => <tr key={row.symbol} className="border-t border-white/[0.06]">
-            {showWatchlist && <td className="px-3 py-3 font-black text-amber-200">#{index + 1}</td>}<td className="px-3 py-3"><button onClick={() => toggleWatch(row.symbol)} aria-label={watchlist.includes(row.symbol) ? 'Remove from watchlist' : 'Add to watchlist'} className={watchlist.includes(row.symbol) ? 'text-amber-300' : 'text-slate-500'}><Star className="h-4 w-4" fill={watchlist.includes(row.symbol) ? 'currentColor' : 'none'} /></button></td>
+            <td className="px-3 py-3 font-black text-sky-200">#{index + 1}</td>
             <td className="px-3 py-3"><div className="font-bold text-white">{row.symbol}</div><div className="font-semibold text-emerald-300">{money(row.close)}</div></td>
             <td className="px-3 py-3">{wallet.some(item => item.symbol === row.symbol) ? <span className="font-bold text-emerald-300">In Wallet ✓</span> : <button onClick={() => { setKind('buy'); setSymbolInput(row.symbol); setPriceInput(String(row.close)); setLedgerMsg('Buy entry तयार आहे. प्रत्यक्ष खरेदी केल्यानंतर Quantity भरून नोंद सेव्ह कर.'); setShowWallet(true); }} className="rounded-md border border-emerald-300/30 px-2 py-1 font-semibold text-emerald-200">Buy Entry</button>}</td>
             <td className="px-3 py-3 text-slate-300">{dateLabel(row.date)}</td>
