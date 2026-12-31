@@ -417,7 +417,6 @@ export const MotiTipsView: React.FC = () => {
     </div>
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
       <div className="rounded-2xl border border-white/[0.08] bg-gradient-to-br from-[#111f2e] to-[#0a1420] p-4 shadow-lg shadow-black/20 transition hover:-translate-y-0.5 hover:border-emerald-300/20"><p className="text-xs text-slate-400">₹१५१–₹१९९ शेअर्स</p><p className="mt-1 text-2xl font-black text-white">{visible.length}</p></div>
-      <div className="rounded-xl border border-white/10 bg-[#0b1421] p-3"><p className="text-xs text-slate-400">Watchlist</p><p className="mt-1 text-2xl font-black text-white">{watchlist.length}</p></div>
       <div className="rounded-xl border border-white/10 bg-[#0b1421] p-3"><p className="text-xs text-slate-400">NSE Industry data</p><p className="mt-1 text-lg font-black text-white">{sectorStats.length ? sectorStats.length + ' sectors' : 'Unavailable'}</p></div>
       <div className="rounded-xl border border-white/10 bg-[#0b1421] p-3"><p className="text-xs text-slate-400">शेवटचे वाचन</p><p className="mt-1 text-sm font-bold text-white">{updated || '—'}</p></div>
     </div>
