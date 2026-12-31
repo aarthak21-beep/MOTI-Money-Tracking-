@@ -475,7 +475,7 @@ async function runWeeklyNseImportAttempt(env, options = {}) {
       clearTimeout(nseTimeout);
     }
     if (!response) { summary.errors.push(date + ': NSE returned no response'); continue; }
-    if (response.status === 404 || response.status === 400) { summary.skipped.push(date + ': no NSE report (holiday/non-trading day)'); continue; }
+    if (response.status === 404 || response.status === 400) { const day = new Date(date + 'T00:00:00Z').getUTCDay(); const extraHolidays = String(env.NSE_FO_HOLIDAYS || '').split(',').map(value => value.trim()).filter(Boolean); const knownNonTradingDay = day === 0 || day === 6 || NSE_FO_HOLIDAYS_2026.has(date) || extraHolidays.includes(date); if (knownNonTradingDay) summary.skipped.push(date + ': NSE holiday/non-trading day (report not expected)'); else summary.errors.push(date + ': NSE report not available yet or archive returned HTTP ' + response.status + '; retry this date later'); continue; }
     if (!response.ok) { summary.errors.push(date + ': NSE HTTP ' + response.status); continue; }
     const lines = csv.replace(/^\uFEFF/, '').split(/\r?\n/).filter(line => line.trim());
     if (lines.length < 100) { summary.errors.push(date + ': NSE CSV too short; rejected'); continue; }
@@ -964,7 +964,7 @@ export default {
           return response({ error: 'Historical import batches are limited to 7 calendar days.' }, 400, origin);
         }
         const summary = await runWeeklyNseImport(env, { startDate, endDate, skipRetention: true });
-        return response({ status: summary.errors.length ? 'warning' : 'success', lastRunAt: new Date().toISOString(), summary }, 200, origin);
+        return response({ status: summary.errors.length || summary.rowsImported === 0 ? 'warning' : 'success', lastRunAt: new Date().toISOString(), summary }, 200, origin);
       } catch (error) {
         return response({ status: 'error', error: String(error?.message || error) }, 502, origin);
       }
@@ -981,7 +981,7 @@ export default {
         const start = new Date(startDate + 'T00:00:00Z'); const end = new Date(endDate + 'T00:00:00Z');
         if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || start > end || (end - start) / 86400000 > 6) return response({ error: 'Batches are limited to 7 calendar days.' }, 400, origin);
         const summary = await runWeeklyNseImport(env, { startDate, endDate, skipRetention: true, targetScanner: 'technical-wealth' });
-        return response({ status: summary.errors.length ? 'warning' : 'success', summary }, 200, origin);
+        return response({ status: summary.errors.length || summary.rowsImported === 0 ? 'warning' : 'success', summary }, 200, origin);
       } catch (error) { return response({ status: 'error', error: String(error?.message || error) }, 502, origin); }
     }
 
