@@ -3039,6 +3039,7 @@ export default {
 };
 
 
+// NSE EQ scheduled import is configured in wrangler.toml for 23:10 IST on weekdays.
 // One globally named Durable Object coordinates every FYERS market-data call
 // from every Finova device. It enforces a conservative 45/minute budget plus
 // 1.3 seconds between requests, caches successful responses,
